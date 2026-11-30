@@ -30,6 +30,14 @@
         });
     }
 
+    function colorWithOpacity(color, opacity) {
+        const hex = String(color || '').replace(/^#/, '');
+        const expanded = hex.length === 3 ? hex.split('').map((part) => part + part).join('') : hex;
+        if (!/^[0-9a-f]{6}$/i.test(expanded)) return color;
+        const value = parseInt(expanded, 16);
+        return `rgba(${value >> 16},${(value >> 8) & 255},${value & 255},${opacity})`;
+    }
+
     function layer(title, style) {
         const source = new ol.source.Vector({ wrapX: false });
         const result = new ol.layer.Vector({ source, visible: false, style });
@@ -104,9 +112,18 @@
             if (kind === 'PIREP') position = F.pirepPosition(F.parsePirep(item.text), decoder);
             if (!position) continue;
             const itemColor = kind === 'METAR' ? (METAR_COLORS[item.category] || '#888') : color;
+            let html = `<b>${escapeHtml(kind)} ${escapeHtml(item.id)}</b><pre>${escapeHtml(item.text)}</pre>`;
+            if (kind === 'METAR' || kind === 'TAF') {
+                const weather = [...decoder.texts.values()]
+                    .filter((candidate) => candidate.id === item.id && (candidate.kind === 'METAR' || candidate.kind === 'TAF'))
+                    .sort((a, b) => (a.kind === 'METAR' ? -1 : 1) - (b.kind === 'METAR' ? -1 : 1));
+                html = weather.map((candidate) =>
+                    `<b>${escapeHtml(candidate.kind)} ${escapeHtml(candidate.id)}</b><pre>${escapeHtml(candidate.text)}</pre>`
+                ).join('');
+            }
             output.push(feature(new ol.geom.Point(project(position)), {
                 color: itemColor, symbol, label: item.id,
-                html: `<b>${escapeHtml(kind)} ${escapeHtml(item.id)}</b><pre>${escapeHtml(item.text)}</pre>`,
+                html,
             }));
         }
         return output;
@@ -164,20 +181,53 @@
         map.addControl(new ol.control.Control({ element }));
     }
 
+    function addLegendControl(map) {
+        const element = document.createElement('div');
+        element.className = 'ol-unselectable ol-control fisb-legend';
+        element.style.cssText = 'right:.5em;bottom:.5em;max-height:70%;overflow:auto;background:#fff;color:#111;padding:4px 7px;font:12px/1.4 sans-serif;text-align:left';
+        element.innerHTML = `<details><summary style="cursor:pointer;font-weight:bold">FIS-B legend</summary>
+          <div style="min-width:220px;padding-top:4px">
+            <b>Stations and reports</b><br>
+            <span style="color:#24a148">●</span> METAR VFR &nbsp; <span style="color:#1976d2">●</span> MVFR &nbsp;
+            <span style="color:#e53935">●</span> IFR &nbsp; <span style="color:#b42fb4">●</span> LIFR<br>
+            <b>T</b> TAF &nbsp; <b style="color:#e80">◆</b> PIREP &nbsp; <b>W</b> winds aloft &nbsp; <b>▲</b> ground station<br>
+            <b>Advisory outlines</b><br>
+            <span style="color:#d22">N</span> NOTAM &nbsp; <span style="color:#f00">T</span> TFR &nbsp;
+            <span style="color:#e60">S</span> SIGMET &nbsp; <span style="color:#d90">A</span> AIRMET<br>
+            <span style="color:#a4c">C</span> CWA &nbsp; <span style="color:#777">U</span> SUA<br>
+            <b>Gridded weather</b><br>
+            <span style="color:#080">━</span><span style="color:#ed3">━</span><span style="color:#f93">━</span><span style="color:#e01">━</span> increasing radar/turbulence intensity<br>
+            <span style="color:#7cf">━</span><span style="color:#38e">━</span><span style="color:#8040c0">━</span> icing / cloud products<br>
+            Lightning uses colored stripes; icing and turbulence use the selected altitude.
+          </div></details>`;
+        element.addEventListener('click', (event) => event.stopPropagation());
+        map.addControl(new ol.control.Control({ element }));
+    }
+
     function addPopup(map) {
         const target = map.getTargetElement();
         const popup = document.createElement('div');
         popup.className = 'readsbee-fisb-popup';
         popup.style.cssText = 'display:none;position:absolute;z-index:10000;max-width:480px;max-height:320px;overflow:auto;background:#fff;color:#111;border:1px solid #555;border-radius:3px;padding:8px;font:12px sans-serif;white-space:normal';
-        popup.addEventListener('click', (event) => event.stopPropagation());
+        let pinned = false;
+        popup.addEventListener('click', (event) => { event.stopPropagation(); pinned = true; });
         target.appendChild(popup);
-        map.on('singleclick', (event) => {
-            const found = map.forEachFeatureAtPixel(event.pixel, (candidate) => candidate.get('fisb') && candidate);
+        const featureAt = (pixel) => map.forEachFeatureAtPixel(pixel, (candidate) => candidate.get('fisb') && candidate);
+        const show = (found, pixel) => {
             if (!found) { popup.style.display = 'none'; return; }
             popup.innerHTML = found.get('html') || escapeHtml(found.get('label'));
-            popup.style.left = `${Math.min(event.pixel[0] + 12, target.clientWidth - 300)}px`;
-            popup.style.top = `${Math.min(event.pixel[1] + 12, target.clientHeight - 180)}px`;
+            popup.style.left = `${Math.min(pixel[0] + 12, target.clientWidth - 300)}px`;
+            popup.style.top = `${Math.min(pixel[1] + 12, target.clientHeight - 180)}px`;
             popup.style.display = 'block';
+        };
+        map.on('pointermove', (event) => {
+            if (pinned || event.dragging) return;
+            show(featureAt(event.pixel), event.pixel);
+        });
+        map.on('singleclick', (event) => {
+            const found = featureAt(event.pixel);
+            pinned = !!found;
+            show(found, event.pixel);
         });
     }
 
@@ -194,8 +244,7 @@
         const area = (candidate) => shapeStyle(candidate.get('color') || '#777');
         const grid = (candidate) => {
             const color = candidate.get('color');
-            const rgba = ol.color.asArray(color).slice();
-            rgba[3] = candidate.get('opacity') || .65;
+            const rgba = colorWithOpacity(color, candidate.get('opacity') || .65);
             return new ol.style.Style({ stroke: new ol.style.Stroke({ color: rgba, width: 5 }) });
         };
 
@@ -276,6 +325,7 @@
             decoder.ingestUplink(payload, { timestampMs: message.received_ms });
         };
         try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
+        try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
         try { addPopup(map); } catch (error) { console.warn('FIS-B popup unavailable', error); }
         return { decoder, layers, layerGroup, events, connection, refresh, close: () => events.close() };
     }

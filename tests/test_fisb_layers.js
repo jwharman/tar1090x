@@ -23,7 +23,7 @@ global.document = { scripts: [], createElement: element };
 
 class VectorSource { clear() {} addFeatures() {} }
 class VectorLayer {
-    constructor(options) { this.source = options.source; this.visible = options.visible; this.properties = {}; }
+    constructor(options) { this.source = options.source; this.visible = options.visible; this.style = options.style; this.properties = {}; }
     set(key, value) { this.properties[key] = value; }
     get(key) { return this.properties[key]; }
     setZIndex() {}
@@ -51,7 +51,6 @@ global.ol = {
     geom: { Point: Passthrough, LineString: Passthrough },
     proj: { fromLonLat: (coordinate) => coordinate },
     control: { Control: Passthrough },
-    color: { asArray: () => [0, 0, 0, 1] },
 };
 
 class FakeEventSource {
@@ -76,6 +75,10 @@ assert.strictEqual(parent.getLayers().getLength(), 1);
 assert.strictEqual(attached.layerGroup.get('title'), 'FIS-B / UAT weather');
 assert.strictEqual(new Set(Object.values(attached.layers).map((item) => item.get('name'))).size, 16);
 assert.ok(Object.values(attached.layers).every((item) => item.get('type') === 'overlay'));
+const turbulenceStyle = attached.layers.turbulence.style({
+    get(key) { return key === 'color' ? '#cf7' : key === 'opacity' ? 0.6 : undefined; },
+});
+assert.strictEqual(turbulenceStyle.stroke.color, 'rgba(204,255,119,0.6)');
 assert.strictEqual(attached.events.url, '/test/events');
 assert.strictEqual(attached.connection.state, 'connecting');
 attached.close();

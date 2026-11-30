@@ -47,6 +47,11 @@ All FIS-B layers start hidden. Their visibility and the selected icing/
 turbulence altitude are stored in browser local storage. They appear together
 under **FIS-B / UAT weather** in tar1090's Map Layers control.
 
+Hovering a METAR or TAF station displays all currently received METAR and TAF
+text for that station. Clicking pins the details until another map click.
+A collapsible on-map legend explains the station symbols, advisory outlines,
+flight categories, and gridded weather colors.
+
 Area products use closed outlines and gridded products use colored stripes.
 This is compatible with tar1090's compact OpenLayers build, which intentionally
 does not export polygon geometry.
