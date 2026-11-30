@@ -51,6 +51,8 @@ Hovering a METAR or TAF station displays all currently received METAR and TAF
 text for that station. Clicking pins the details until another map click.
 Station interaction uses a generous screen-space hit radius so text-only symbols
 remain selectable with tar1090's compact canvas renderer.
+Map-dependent controls attach after tar1090 finishes creating `OLMap`; product
+decoding can begin earlier while the main interface is still initializing.
 An on-map **FIS-B legend** button opens a detailed interpretation guide for the
 station symbols, advisory outlines, flight categories, gridded weather colors,
 altitude selection, product availability, and operational limitations. Hovering

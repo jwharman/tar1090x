@@ -394,19 +394,34 @@
             const payload = F.deinterleave(message.hex);
             decoder.ingestUplink(payload, { timestampMs: message.received_ms });
         };
-        try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
-        try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
         try { addLayerTooltips(layers); } catch (error) { console.warn('FIS-B layer tooltips unavailable', error); }
-        try { addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
-        return { decoder, layers, layerGroup, events, connection, refresh, close: () => events.close() };
+        let uiTimer = null;
+        let uiAttached = false;
+        const attachMapUi = () => {
+            const readyMap = map || (options.getMap && options.getMap());
+            if (!readyMap || uiAttached) return false;
+            map = readyMap;
+            uiAttached = true;
+            try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
+            try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
+            try { addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
+            if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
+            return true;
+        };
+        if (!attachMapUi()) uiTimer = setInterval(attachMapUi, 100);
+        return {
+            decoder, layers, layerGroup, events, connection, refresh, attachMapUi,
+            close: () => { events.close(); if (uiTimer) clearInterval(uiTimer); },
+        };
     }
 
     root.ReadsbeeFisbTar1090 = { attach };
 
     if (typeof FisbEnabled !== 'undefined' && FisbEnabled) {
-        root.readsbeeFisb = attach(OLMap, {
+        root.readsbeeFisb = attach(typeof OLMap !== 'undefined' ? OLMap : null, {
             eventUrl: typeof FisbEventsUrl !== 'undefined' ? FisbEventsUrl : defaultEventUrl(),
             group: typeof layers_group !== 'undefined' ? layers_group : null,
+            getMap: () => typeof OLMap !== 'undefined' ? OLMap : null,
         });
     }
 })(window);
