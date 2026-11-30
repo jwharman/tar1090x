@@ -32,11 +32,20 @@ class VectorLayer {
     on() {}
     getSource() { return this.source; }
 }
+class Collection {
+    constructor(items) { this.items = items || []; }
+    push(item) { this.items.push(item); }
+    getLength() { return this.items.length; }
+}
+class GroupLayer extends VectorLayer {
+    constructor(options) { super(options); this.collection = options.layers; Object.assign(this.properties, options); }
+    getLayers() { return this.collection; }
+}
 class Passthrough { constructor(options) { Object.assign(this, options); } }
 class Feature extends Passthrough { get(key) { return this[key]; } }
 
 global.ol = {
-    source: { Vector: VectorSource }, layer: { Vector: VectorLayer }, Feature,
+    Collection, source: { Vector: VectorSource }, layer: { Vector: VectorLayer, Group: GroupLayer }, Feature,
     style: { Style: Passthrough, Text: Passthrough, Fill: Passthrough, Stroke: Passthrough },
     // Match tar1090's compact OpenLayers bundle: Polygon is not exported.
     geom: { Point: Passthrough, LineString: Passthrough },
@@ -60,10 +69,13 @@ const map = {
     getTargetElement() { return element(); },
     on() {}, forEachFeatureAtPixel() { return null; },
 };
-const attached = global.ReadsbeeFisbTar1090.attach(map, { eventUrl: '/test/events' });
-assert.strictEqual(map.layers.length, 16);
-assert.strictEqual(new Set(map.layers.map((item) => item.get('name'))).size, 16);
-assert.ok(map.layers.every((item) => item.get('type') === 'overlay'));
+const parent = new GroupLayer({ layers: new Collection() });
+const attached = global.ReadsbeeFisbTar1090.attach(map, { eventUrl: '/test/events', group: parent });
+assert.strictEqual(map.layers.length, 0);
+assert.strictEqual(parent.getLayers().getLength(), 1);
+assert.strictEqual(attached.layerGroup.get('title'), 'FIS-B / UAT weather');
+assert.strictEqual(new Set(Object.values(attached.layers).map((item) => item.get('name'))).size, 16);
+assert.ok(Object.values(attached.layers).every((item) => item.get('type') === 'overlay'));
 assert.strictEqual(attached.events.url, '/test/events');
 attached.close();
 assert.ok(attached.events.closed);

@@ -217,7 +217,17 @@
             turbulence: layer('FIS-B · Turbulence', grid),
             stations: layer('FIS-B · Ground stations', point(SYMBOLS.stations)),
         };
-        Object.values(layers).forEach((item) => map.addLayer(item));
+        const layerItems = Object.values(layers);
+        let layerGroup = null;
+        if (options.group && options.group.getLayers) {
+            layerGroup = new ol.layer.Group({
+                name: 'fisb', title: 'FIS-B / UAT weather', fold: 'open',
+                layers: new ol.Collection(layerItems),
+            });
+            options.group.getLayers().push(layerGroup);
+        } else {
+            layerItems.forEach((item) => map.addLayer(item));
+        }
 
         let timer = null;
         const refresh = () => {
@@ -263,7 +273,7 @@
             const payload = F.deinterleave(message.hex);
             decoder.ingestUplink(payload, { timestampMs: message.received_ms });
         };
-        return { decoder, layers, events, refresh, close: () => events.close() };
+        return { decoder, layers, layerGroup, events, refresh, close: () => events.close() };
     }
 
     root.ReadsbeeFisbTar1090 = { attach };
@@ -271,6 +281,7 @@
     if (typeof FisbEnabled !== 'undefined' && FisbEnabled) {
         root.readsbeeFisb = attach(OLMap, {
             eventUrl: typeof FisbEventsUrl !== 'undefined' ? FisbEventsUrl : defaultEventUrl(),
+            group: typeof layers_group !== 'undefined' ? layers_group : null,
         });
     }
 })(window);

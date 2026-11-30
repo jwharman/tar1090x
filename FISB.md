@@ -44,7 +44,8 @@ FisbEventsUrl = "/fisb/events";
 ```
 
 All FIS-B layers start hidden. Their visibility and the selected icing/
-turbulence altitude are stored in browser local storage.
+turbulence altitude are stored in browser local storage. They appear together
+under **FIS-B / UAT weather** in tar1090's Map Layers control.
 
 Area products use closed outlines and gridded products use colored stripes.
 This is compatible with tar1090's compact OpenLayers build, which intentionally
