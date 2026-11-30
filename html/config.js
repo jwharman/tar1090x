@@ -501,6 +501,10 @@ tableColorsDark = {
 //
 // dynGlobeRate = false; // enable use of globeRates.json in index.html directory to steer client refresh rate
 
+// SmoothMovementEnabled = true;
+// SmoothMovementDuration = 240;
+// SmoothMovementMaxJumpNm = 10;
+
 // !!! Please set the latitude / longitude in the decoder rather than
 // setting it here !!!
 // (graphs1090 will get the location from the decoder)

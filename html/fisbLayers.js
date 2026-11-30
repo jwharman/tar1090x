@@ -201,10 +201,10 @@
 
     function addLegendControl(map) {
         const element = document.createElement('div');
-        element.className = 'ol-unselectable ol-control fisb-legend';
-        element.style.cssText = 'right:.5em;bottom:.5em;background:transparent;color:#111;font:12px/1.4 sans-serif;text-align:left';
-        element.innerHTML = `<button type="button" title="Open the FIS-B interpretation guide" style="float:right;width:auto;height:30px;padding:0 8px;font-weight:bold">FIS-B legend</button>
-          <div class="fisb-legend-panel" style="display:none;clear:both;width:min(430px,80vw);max-height:65vh;overflow:auto;background:#fff;border:1px solid #555;border-radius:3px;padding:9px;box-shadow:0 2px 8px #0006">
+        element.className = 'ol-unselectable fisb-legend';
+        element.style.cssText = 'position:absolute;left:50%;bottom:.75em;transform:translateX(-50%);z-index:20000;color:#111;font:12px/1.4 sans-serif;text-align:left';
+        element.innerHTML = `<button type="button" title="Open the FIS-B interpretation guide" style="display:block;width:auto;height:32px;padding:0 10px;border:1px solid #555;border-radius:4px;background:#fff;color:#111;font-weight:bold;box-shadow:0 1px 5px #0007;cursor:pointer">FIS-B legend</button>
+          <div class="fisb-legend-panel" style="display:none;position:absolute;left:50%;bottom:38px;transform:translateX(-50%);width:min(430px,80vw);max-height:65vh;overflow:auto;background:#fff;border:1px solid #555;border-radius:3px;padding:9px;box-shadow:0 2px 8px #0006">
             <div style="display:flex;justify-content:space-between"><b>FIS-B interpretation guide</b><button type="button" class="fisb-legend-close" aria-label="Close">×</button></div>
             <p><b>Advisory use only.</b> FIS-B supports strategic situational awareness, not close tactical maneuvering around weather. Product age can exceed the displayed age; verify NOTAMs, TFRs, and critical weather through FAA/FSS/ATC.</p>
             <b>Stations and observations</b>
@@ -228,7 +228,7 @@
         button.addEventListener('click', () => { panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
         close.addEventListener('click', () => { panel.style.display = 'none'; });
         element.addEventListener('click', (event) => event.stopPropagation());
-        map.addControl(new ol.control.Control({ element }));
+        map.getTargetElement().appendChild(element);
     }
 
     function addLayerTooltips(layers) {

@@ -494,6 +494,11 @@ let prefer978 = 0;
 
 let dynGlobeRate = false; // enable use of globeRates.json in index.html directory to steer client refresh rate
 
+// Smooth marker geometry between live receiver updates. Reported positions and tracks are unchanged.
+let SmoothMovementEnabled = true;
+let SmoothMovementDuration = 240; // milliseconds; slightly shorter than a 250 ms receiver refresh
+let SmoothMovementMaxJumpNm = 10; // larger jumps snap immediately
+
 let multiOutline = false;
 let inhibitIframe = false;
 

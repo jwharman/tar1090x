@@ -12,4 +12,5 @@ registrations.js
 fisb_stations.js
 fisb.js
 fisbLayers.js
+smoothMovement.js
 style.css

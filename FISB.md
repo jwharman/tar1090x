@@ -54,6 +54,14 @@ station symbols, advisory outlines, flight categories, gridded weather colors,
 altitude selection, product availability, and operational limitations. Hovering
 each FIS-B entry in the Map Layers menu displays a concise product explanation.
 
+## Smooth live movement
+
+The readsbeex branch optionally interpolates only the displayed aircraft marker
+between live receiver updates. Received coordinates, timestamps, and tracks are
+not modified, and large position jumps snap immediately. Configure it with
+`SmoothMovementEnabled`, `SmoothMovementDuration`, and `SmoothMovementMaxJumpNm`
+in `html/config.js`.
+
 Area products use closed outlines and gridded products use colored stripes.
 This is compatible with tar1090's compact OpenLayers build, which intentionally
 does not export polygon geometry.
