@@ -416,6 +416,10 @@
         const connection = { state: 'connecting', lastMessageMs: 0, error: null };
         events.onopen = () => { connection.state = 'open'; connection.error = null; };
         events.onerror = () => { connection.state = 'error'; connection.error = 'EventSource connection failed'; };
+        events.addEventListener('replay-complete', () => {
+            decoder.expire(Date.now());
+            refresh();
+        });
         events.onmessage = (event) => {
             let message;
             try { message = JSON.parse(event.data); } catch (_) { return; }
@@ -424,6 +428,7 @@
             const payload = F.deinterleave(message.hex);
             decoder.ingestUplink(payload, { timestampMs: message.received_ms });
         };
+        const expiryTimer = setInterval(() => decoder.expire(Date.now()), 30000);
         try { addLayerTooltips(layers); } catch (error) { console.warn('FIS-B layer tooltips unavailable', error); }
         let uiTimer = null;
         let uiAttached = false;
@@ -441,7 +446,7 @@
         if (!attachMapUi()) uiTimer = setInterval(attachMapUi, 100);
         return {
             decoder, layers, layerGroup, events, connection, refresh, attachMapUi,
-            close: () => { events.close(); if (uiTimer) clearInterval(uiTimer); },
+            close: () => { events.close(); clearInterval(expiryTimer); if (uiTimer) clearInterval(uiTimer); },
         };
     }
 

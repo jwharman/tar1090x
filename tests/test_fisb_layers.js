@@ -63,7 +63,9 @@ global.ol = {
 };
 
 class FakeEventSource {
-    constructor(url) { this.url = url; }
+    constructor(url) { this.url = url; this.listeners = {}; }
+    addEventListener(name, listener) { this.listeners[name] = listener; }
+    dispatch(name) { if (this.listeners[name]) this.listeners[name]({ data: '{}' }); }
     close() { this.closed = true; }
 }
 global.EventSource = FakeEventSource;
@@ -92,6 +94,7 @@ const turbulenceStyle = attached.layers.turbulence.style({
 assert.strictEqual(turbulenceStyle.stroke.color, 'rgba(204,255,119,0.6)');
 assert.strictEqual(attached.events.url, '/test/events');
 assert.strictEqual(attached.connection.state, 'connecting');
+attached.events.dispatch('replay-complete');
 attached.close();
 assert.ok(attached.events.closed);
 console.log('tar1090 FIS-B adapter smoke tests passed');
