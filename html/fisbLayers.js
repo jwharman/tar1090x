@@ -263,17 +263,21 @@
         };
 
         decoder.on(refresh);
-        addAltitudeControl(map, state, refresh);
-        addPopup(map);
         const events = new EventSource(options.eventUrl || defaultEventUrl());
+        const connection = { state: 'connecting', lastMessageMs: 0, error: null };
+        events.onopen = () => { connection.state = 'open'; connection.error = null; };
+        events.onerror = () => { connection.state = 'error'; connection.error = 'EventSource connection failed'; };
         events.onmessage = (event) => {
             let message;
             try { message = JSON.parse(event.data); } catch (_) { return; }
             if (!message.hex || message.hex.length !== 1104) return;
+            connection.lastMessageMs = Date.now();
             const payload = F.deinterleave(message.hex);
             decoder.ingestUplink(payload, { timestampMs: message.received_ms });
         };
-        return { decoder, layers, layerGroup, events, refresh, close: () => events.close() };
+        try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
+        try { addPopup(map); } catch (error) { console.warn('FIS-B popup unavailable', error); }
+        return { decoder, layers, layerGroup, events, connection, refresh, close: () => events.close() };
     }
 
     root.ReadsbeeFisbTar1090 = { attach };

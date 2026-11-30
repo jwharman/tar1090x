@@ -77,6 +77,7 @@ assert.strictEqual(attached.layerGroup.get('title'), 'FIS-B / UAT weather');
 assert.strictEqual(new Set(Object.values(attached.layers).map((item) => item.get('name'))).size, 16);
 assert.ok(Object.values(attached.layers).every((item) => item.get('type') === 'overlay'));
 assert.strictEqual(attached.events.url, '/test/events');
+assert.strictEqual(attached.connection.state, 'connecting');
 attached.close();
 assert.ok(attached.events.closed);
 console.log('tar1090 FIS-B adapter smoke tests passed');
