@@ -248,7 +248,7 @@
         }
     }
 
-    function addPopup(map) {
+    function addPopup(map, layers) {
         const target = map.getTargetElement();
         const popup = document.createElement('div');
         popup.className = 'readsbee-fisb-popup';
@@ -256,17 +256,42 @@
         let pinned = false;
         popup.addEventListener('click', (event) => { event.stopPropagation(); pinned = true; });
         target.appendChild(popup);
-        const featureAt = (pixel) => map.forEachFeatureAtPixel(pixel, (candidate) => candidate.get('fisb') && candidate);
+        const featureAt = (pixel) => {
+            const direct = map.forEachFeatureAtPixel(
+                pixel, (candidate) => candidate.get('fisb') && candidate,
+                { hitTolerance: 12 }
+            );
+            if (direct) return direct;
+            // Text-only point symbols are not consistently hit-detectable in tar1090's
+            // compact canvas renderer. Fall back to screen-distance from visible points.
+            let nearest = null, nearestDistance = 18;
+            for (const item of Object.values(layers)) {
+                if (!item.getVisible()) continue;
+                for (const candidate of item.getSource().getFeatures()) {
+                    const geometry = candidate.getGeometry && candidate.getGeometry();
+                    if (!geometry || typeof geometry.getCoordinates !== 'function') continue;
+                    const coordinates = geometry.getCoordinates();
+                    if (!coordinates || typeof coordinates[0] !== 'number') continue;
+                    const candidatePixel = map.getPixelFromCoordinate(coordinates);
+                    if (!candidatePixel) continue;
+                    const distance = Math.hypot(candidatePixel[0] - pixel[0], candidatePixel[1] - pixel[1]);
+                    if (distance < nearestDistance) { nearest = candidate; nearestDistance = distance; }
+                }
+            }
+            return nearest;
+        };
         const show = (found, pixel) => {
             if (!found) { popup.style.display = 'none'; return; }
             popup.innerHTML = found.get('html') || escapeHtml(found.get('label'));
-            popup.style.left = `${Math.min(pixel[0] + 12, target.clientWidth - 300)}px`;
-            popup.style.top = `${Math.min(pixel[1] + 12, target.clientHeight - 180)}px`;
+            popup.style.left = `${Math.max(4, Math.min(pixel[0] + 12, target.clientWidth - 300))}px`;
+            popup.style.top = `${Math.max(4, Math.min(pixel[1] + 12, target.clientHeight - 180))}px`;
             popup.style.display = 'block';
         };
         map.on('pointermove', (event) => {
             if (pinned || event.dragging) return;
-            show(featureAt(event.pixel), event.pixel);
+            const found = featureAt(event.pixel);
+            target.style.cursor = found ? 'pointer' : '';
+            show(found, event.pixel);
         });
         map.on('singleclick', (event) => {
             const found = featureAt(event.pixel);
@@ -372,7 +397,7 @@
         try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
         try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
         try { addLayerTooltips(layers); } catch (error) { console.warn('FIS-B layer tooltips unavailable', error); }
-        try { addPopup(map); } catch (error) { console.warn('FIS-B popup unavailable', error); }
+        try { addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
         return { decoder, layers, layerGroup, events, connection, refresh, close: () => events.close() };
     }
 
