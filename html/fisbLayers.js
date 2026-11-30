@@ -32,6 +32,20 @@
         12: 'SIGMET: significant hazardous weather such as severe icing or turbulence, convection, dust, or volcanic ash.',
         14: 'G-AIRMET: graphical forecast of moderate or widespread aviation hazards over the shown area.',
     };
+    const GAIRMET_HAZARDS = {
+        TURB: ['Tango', 'Moderate turbulence'],
+        LLWS: ['Tango', 'Low-level wind shear below 2,000 ft AGL'],
+        SFC: ['Tango', 'Sustained surface winds of 30 kt or greater'],
+        ICING: ['Zulu', 'Moderate icing'],
+        FRZLVL: ['Zulu', 'Freezing-level information'],
+        IFR: ['Sierra', 'Widespread ceilings below 1,000 ft and/or visibility below 3 statute miles'],
+        MTN: ['Sierra', 'Mountain obscuration'],
+        TFR: ['G-AIRMET', 'Graphical aviation hazard area'],
+    };
+    const GAIRMET_CONDITIONS = {
+        PCPN: 'precipitation', BR: 'mist', FG: 'fog', HZ: 'haze', FU: 'smoke',
+        BLSN: 'blowing snow', CLDS: 'clouds', DU: 'dust', ASH: 'volcanic ash',
+    };
 
     const escapeHtml = (value) => String(value == null ? '' : value)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -105,10 +119,44 @@
 
     function reportHtml(report, outline) {
         const alt = outline && outline.hi ? `\n${outline.lo || 0}–${outline.hi} ft${outline.agl ? ' AGL' : ''}` : '';
+        const gairmet = report.productId === 14 && outline ? gairmetDetails(report, outline) : '';
         return `<b>${escapeHtml(report.product || F.PRODUCT_NAMES[report.productId] || 'FIS-B')}</b>` +
             (report.location ? ` · ${escapeHtml(report.location)}` : '') +
             (PRODUCT_GUIDANCE[report.productId] ? `<div><b>What it conveys:</b> ${escapeHtml(PRODUCT_GUIDANCE[report.productId])}</div>` : '') +
-            `<pre>${escapeHtml((report.text || '').trim() + alt)}</pre>`;
+            gairmet + `<pre>${escapeHtml((report.text || '').trim() + (gairmet ? '' : alt))}</pre>`;
+    }
+
+    function formatUtc(timeMs) {
+        if (!timeMs) return 'open-ended';
+        return new Date(timeMs).toISOString().slice(5, 16).replace('T', ' ') + 'Z';
+    }
+
+    function formatAltitude(outline) {
+        const lo = Number.isFinite(outline.lo) ? outline.lo : 0;
+        const hi = Number.isFinite(outline.hi) && outline.hi > 0 ? outline.hi : 0;
+        const datum = outline.agl ? ' AGL' : ' MSL';
+        if (!hi) return lo ? `${lo.toLocaleString()} ft${datum} and above` : `Surface${datum}`;
+        if (!lo) return `Surface–${hi.toLocaleString()} ft${datum}`;
+        return `${lo.toLocaleString()}–${hi.toLocaleString()} ft${datum}`;
+    }
+
+    function gairmetDetails(report, outline) {
+        const hazard = GAIRMET_HAZARDS[outline.element] || ['G-AIRMET', outline.element || 'Graphical hazard'];
+        const conditions = (outline.conditions || []).map((item) => GAIRMET_CONDITIONS[item] || item.toLowerCase());
+        const now = Date.now();
+        const periods = (outline.times || []).map(([start, stop]) => {
+            const state = start && now < start ? 'upcoming' : stop && now >= stop ? 'ended' : 'active';
+            return `${formatUtc(start)}–${formatUtc(stop)} (${state})`;
+        });
+        const shape = outline.shape === 'polygon' ? `Outlined area (${(outline.points || []).length} vertices)`
+            : outline.shape === 'circle' ? `Circle, ${outline.radiusNm || 0} NM radius`
+                : outline.shape === 'line' ? 'Forecast contour line' : outline.shape;
+        return `<div style="margin-top:4px"><b>Hazard:</b> ${escapeHtml(hazard[0])} — ${escapeHtml(hazard[1])}</div>` +
+            (conditions.length ? `<div><b>Conditions:</b> ${escapeHtml(conditions.join(', '))}</div>` : '') +
+            `<div><b>Vertical extent:</b> ${escapeHtml(formatAltitude(outline))}</div>` +
+            (periods.length ? `<div><b>Valid:</b> ${periods.map(escapeHtml).join('<br>')}</div>` : '') +
+            `<div><b>Area:</b> ${escapeHtml(shape || 'Graphical area')}</div>` +
+            (report.rxMs ? `<div><b>Received:</b> ${escapeHtml(formatUtc(report.rxMs))}</div>` : '');
     }
 
     function reportFeatures(decoder, predicate, color) {

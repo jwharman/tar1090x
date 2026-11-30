@@ -801,8 +801,9 @@
             let o = outlines.get(key);
             if (!o) {
                 outlines.set(key, o = { shape: s.shape, points: s.points, center: s.center, radiusNm: s.radiusNm, element: s.element,
-                                        conditions: s.conditions, lo: Infinity, hi: 0, times: [] });
+                                        conditions: s.conditions, agl: false, lo: Infinity, hi: 0, times: [] });
             }
+            o.agl = o.agl || !!s.agl;
             // Altitudes above ground level only mark the surface here.
             if (!s.agl || s.hi) { o.lo = Math.min(o.lo, s.lo); o.hi = Math.max(o.hi, s.hi); } else o.lo = 0;
             if (s.startMs || s.stopMs) {
