@@ -27,6 +27,11 @@
         turbulence: 'Forecast turbulence at the selected altitude using eddy dissipation rate ×100. Green/yellow is lower; orange/red/dark red is stronger.',
         stations: 'UAT ground station broadcasting the received FIS-B products. Reception and available products depend on line of sight and broadcast cycle.',
     };
+    const PRODUCT_GUIDANCE = {
+        11: 'AIRMET: widespread moderate icing, turbulence, strong winds, IFR, or mountain-obscuration conditions.',
+        12: 'SIGMET: significant hazardous weather such as severe icing or turbulence, convection, dust, or volcanic ash.',
+        14: 'G-AIRMET: graphical forecast of moderate or widespread aviation hazards over the shown area.',
+    };
 
     const escapeHtml = (value) => String(value == null ? '' : value)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -102,6 +107,7 @@
         const alt = outline && outline.hi ? `\n${outline.lo || 0}–${outline.hi} ft${outline.agl ? ' AGL' : ''}` : '';
         return `<b>${escapeHtml(report.product || F.PRODUCT_NAMES[report.productId] || 'FIS-B')}</b>` +
             (report.location ? ` · ${escapeHtml(report.location)}` : '') +
+            (PRODUCT_GUIDANCE[report.productId] ? `<div><b>What it conveys:</b> ${escapeHtml(PRODUCT_GUIDANCE[report.productId])}</div>` : '') +
             `<pre>${escapeHtml((report.text || '').trim() + alt)}</pre>`;
     }
 
@@ -147,7 +153,20 @@
         return output;
     }
 
-    function gridFeatures(decoder, grid, altitudeFt) {
+    function gridDescription(name, value, altitudeFt) {
+        if (name === 'icing') {
+            const severity = ['none', 'trace', 'light', 'moderate', 'severe', 'heavy'][(value >> 3) & 7] || 'unknown';
+            const droplets = (value >> 6) % 3 ? ' Large-droplet indication present.' : '';
+            return `Forecast icing at ${altitudeFt} ft MSL: ${severity}.${droplets}`;
+        }
+        if (name === 'turbulence') return `Forecast turbulence at ${altitudeFt} ft MSL: eddy dissipation rate ×100 approximately ${value * 7}.`;
+        if (name === 'radar') return `NEXRAD precipitation reflectivity class ${value}; higher classes and warmer colors indicate stronger returns. Not for tactical avoidance.`;
+        if (name === 'lightning') return `Detected lightning strike-count class ${value & 7}; warmer colors indicate more strikes.`;
+        if (name === 'cloudTops') return `Estimated cloud-top altitude class ${value}; warmer colors indicate higher tops.`;
+        return '';
+    }
+
+    function gridFeatures(decoder, grid, altitudeFt, name) {
         const output = [];
         for (const productId of grid.products) {
             for (const block of (decoder.grids.get(productId) || new Map()).values()) {
@@ -171,7 +190,7 @@
                             output.push(feature(new ol.geom.LineString(stripe), {
                                 color, opacity: grid.opacity || 0.65,
                                 html: `<b>${escapeHtml(F.PRODUCT_NAMES[productId])}</b>` +
-                                    (block.altitudeFt ? `<br>${block.altitudeFt} ft` : ''),
+                                    `<div>${escapeHtml(gridDescription(name, value, block.altitudeFt || altitudeFt))}</div>`,
                             }));
                         }
                         column = end;
@@ -283,6 +302,12 @@
         const show = (found, pixel) => {
             if (!found) { popup.style.display = 'none'; return; }
             popup.innerHTML = found.get('html') || escapeHtml(found.get('label'));
+            popup.querySelectorAll('pre').forEach((report) => {
+                report.style.whiteSpace = 'pre-wrap';
+                report.style.overflowWrap = 'anywhere';
+                report.style.wordBreak = 'normal';
+                report.style.maxWidth = '100%';
+            });
             popup.style.left = `${Math.max(4, Math.min(pixel[0] + 12, target.clientWidth - 300))}px`;
             popup.style.top = `${Math.max(4, Math.min(pixel[1] + 12, target.clientHeight - 180))}px`;
             popup.style.display = 'block';
@@ -310,7 +335,12 @@
         const decoder = new F.Decoder();
         const state = { altitudeFt: +(localStorage.getItem('fisbAltitudeFt') || 8000) };
         const point = (symbol) => (candidate) => pointStyle(candidate.get('symbol') || symbol, candidate.get('color') || '#555');
-        const area = (candidate) => shapeStyle(candidate.get('color') || '#777');
+        const advisory = (symbol) => (candidate) => {
+            const geometry = candidate.getGeometry && candidate.getGeometry();
+            return geometry && geometry.getType() === 'Point'
+                ? pointStyle(symbol, candidate.get('color') || '#777')
+                : shapeStyle(candidate.get('color') || '#777');
+        };
         const grid = (candidate) => {
             const color = candidate.get('color');
             const rgba = colorWithOpacity(color, candidate.get('opacity') || .65);
@@ -321,12 +351,12 @@
             metar: layer('FIS-B · METAR', point(SYMBOLS.metar)),
             taf: layer('FIS-B · TAF', point(SYMBOLS.taf)),
             pirep: layer('FIS-B · PIREP', point(SYMBOLS.pirep)),
-            notam: layer('FIS-B · NOTAM', area),
-            tfr: layer('FIS-B · TFR', area),
-            sigmet: layer('FIS-B · SIGMET', area),
-            airmet: layer('FIS-B · AIRMET / G-AIRMET', area),
-            cwa: layer('FIS-B · CWA', area),
-            sua: layer('FIS-B · SUA', area),
+            notam: layer('FIS-B · NOTAM', advisory(SYMBOLS.notam)),
+            tfr: layer('FIS-B · TFR', advisory(SYMBOLS.tfr)),
+            sigmet: layer('FIS-B · SIGMET', advisory(SYMBOLS.sigmet)),
+            airmet: layer('FIS-B · AIRMET / G-AIRMET', advisory(SYMBOLS.airmet)),
+            cwa: layer('FIS-B · CWA', advisory(SYMBOLS.cwa)),
+            sua: layer('FIS-B · SUA', advisory(SYMBOLS.sua)),
             winds: layer('FIS-B · Winds aloft', point(SYMBOLS.winds)),
             radar: layer('FIS-B · NEXRAD radar', grid),
             lightning: layer('FIS-B · Lightning', grid),
@@ -367,7 +397,7 @@
                 for (const name in reports) { layers[name].getSource().clear(); layers[name].getSource().addFeatures(reports[name]); }
                 for (const name of ['radar', 'lightning', 'cloudTops', 'icing', 'turbulence']) {
                     layers[name].getSource().clear();
-                    layers[name].getSource().addFeatures(gridFeatures(decoder, F.GRIDS[name], state.altitudeFt));
+                    layers[name].getSource().addFeatures(gridFeatures(decoder, F.GRIDS[name], state.altitudeFt, name));
                 }
                 const stations = [];
                 for (const station of decoder.stations.values()) {
