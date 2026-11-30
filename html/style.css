@@ -612,6 +612,21 @@ table.infoSectionTable tr td {
     padding-right: calc( 7px * var(--SCALE));
 }
 
+/* Keep highlighted aircraft rows aligned when altitude includes a climb/descent arrow. */
+#highlighted_infoblock .infoBlockSection:not(.highlightedTitle) > div:not(.rSpacer) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: calc( 8px * var(--SCALE));
+    align-items: baseline;
+}
+
+#highlighted_infoblock .infoData {
+    float: none;
+    min-width: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
 .largeText a {
     font-weight: bold;
     color: var(--TXTCOLOR1);
