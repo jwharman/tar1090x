@@ -49,8 +49,10 @@ under **FIS-B / UAT weather** in tar1090's Map Layers control.
 
 Hovering a METAR or TAF station displays all currently received METAR and TAF
 text for that station. Clicking pins the details until another map click.
-A collapsible on-map legend explains the station symbols, advisory outlines,
-flight categories, and gridded weather colors.
+An on-map **FIS-B legend** button opens a detailed interpretation guide for the
+station symbols, advisory outlines, flight categories, gridded weather colors,
+altitude selection, product availability, and operational limitations. Hovering
+each FIS-B entry in the Map Layers menu displays a concise product explanation.
 
 Area products use closed outlines and gridded products use colored stripes.
 This is compatible with tar1090's compact OpenLayers build, which intentionally

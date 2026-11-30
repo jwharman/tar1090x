@@ -9,6 +9,24 @@
     const METAR_COLORS = { VFR: '#24a148', MVFR: '#1976d2', IFR: '#e53935', LIFR: '#b42fb4' };
     const PRODUCT_COLORS = { notam: '#d22', tfr: '#f00', sigmet: '#e60', airmet: '#d90', cwa: '#a4c', sua: '#777' };
     const SYMBOLS = { metar: '●', taf: 'T', pirep: '◆', notam: 'N', tfr: 'T', sigmet: 'S', airmet: 'A', cwa: 'C', sua: 'U', winds: 'W', stations: '▲' };
+    const LAYER_HELP = {
+        metar: 'Current observed airport weather. Marker color is VFR (green), MVFR (blue), IFR (red), or LIFR (magenta). Hover for received METAR and TAF text.',
+        taf: 'Terminal Aerodrome Forecast: expected conditions near an airport, commonly covering 24–30 hours. Hover for received TAF and METAR text.',
+        pirep: 'Pilot report of encountered conditions such as turbulence, icing, clouds, visibility, winds, and temperature.',
+        notam: 'Notice to Air Missions affecting airports, facilities, procedures, or airspace. FIS-B NOTAM coverage is incomplete; verify officially.',
+        tfr: 'Temporary Flight Restriction boundary. For situational awareness only; verify current dimensions and validity with FAA/FSS/ATC.',
+        sigmet: 'Significant hazardous weather warning, potentially including severe turbulence, severe icing, convection, dust, or volcanic ash.',
+        airmet: 'AIRMET or G-AIRMET advisory for moderate icing/turbulence, IFR, mountain obscuration, strong winds, or freezing levels.',
+        cwa: 'Center Weather Advisory: short-duration regional warning for developing or immediate hazards, generally valid for up to two hours.',
+        sua: 'Special-use airspace status or boundary. Activity status and times must be independently verified.',
+        winds: 'Forecast wind direction, speed, and temperature at specified altitudes above mean sea level.',
+        radar: 'NEXRAD precipitation reflectivity. Green is lighter; yellow, orange, red, and magenta are progressively stronger returns. Not tactical radar.',
+        lightning: 'Detected lightning strike-count classes. Warmer colors indicate more strikes in the grid cell.',
+        cloudTops: 'Estimated cloud-top altitude. Colors progress from lower/cooler colors to warmer colors for higher tops.',
+        icing: 'Forecast icing severity at the selected altitude: trace, light, moderate, severe, or heavy. Large-droplet indications require extra caution.',
+        turbulence: 'Forecast turbulence at the selected altitude using eddy dissipation rate ×100. Green/yellow is lower; orange/red/dark red is stronger.',
+        stations: 'UAT ground station broadcasting the received FIS-B products. Reception and available products depend on line of sight and broadcast cycle.',
+    };
 
     const escapeHtml = (value) => String(value == null ? '' : value)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -184,24 +202,50 @@
     function addLegendControl(map) {
         const element = document.createElement('div');
         element.className = 'ol-unselectable ol-control fisb-legend';
-        element.style.cssText = 'right:.5em;bottom:.5em;max-height:70%;overflow:auto;background:#fff;color:#111;padding:4px 7px;font:12px/1.4 sans-serif;text-align:left';
-        element.innerHTML = `<details><summary style="cursor:pointer;font-weight:bold">FIS-B legend</summary>
-          <div style="min-width:220px;padding-top:4px">
-            <b>Stations and reports</b><br>
-            <span style="color:#24a148">●</span> METAR VFR &nbsp; <span style="color:#1976d2">●</span> MVFR &nbsp;
-            <span style="color:#e53935">●</span> IFR &nbsp; <span style="color:#b42fb4">●</span> LIFR<br>
-            <b>T</b> TAF &nbsp; <b style="color:#e80">◆</b> PIREP &nbsp; <b>W</b> winds aloft &nbsp; <b>▲</b> ground station<br>
-            <b>Advisory outlines</b><br>
-            <span style="color:#d22">N</span> NOTAM &nbsp; <span style="color:#f00">T</span> TFR &nbsp;
-            <span style="color:#e60">S</span> SIGMET &nbsp; <span style="color:#d90">A</span> AIRMET<br>
-            <span style="color:#a4c">C</span> CWA &nbsp; <span style="color:#777">U</span> SUA<br>
-            <b>Gridded weather</b><br>
-            <span style="color:#080">━</span><span style="color:#ed3">━</span><span style="color:#f93">━</span><span style="color:#e01">━</span> increasing radar/turbulence intensity<br>
-            <span style="color:#7cf">━</span><span style="color:#38e">━</span><span style="color:#8040c0">━</span> icing / cloud products<br>
-            Lightning uses colored stripes; icing and turbulence use the selected altitude.
-          </div></details>`;
+        element.style.cssText = 'right:.5em;bottom:.5em;background:transparent;color:#111;font:12px/1.4 sans-serif;text-align:left';
+        element.innerHTML = `<button type="button" title="Open the FIS-B interpretation guide" style="float:right;width:auto;height:30px;padding:0 8px;font-weight:bold">FIS-B legend</button>
+          <div class="fisb-legend-panel" style="display:none;clear:both;width:min(430px,80vw);max-height:65vh;overflow:auto;background:#fff;border:1px solid #555;border-radius:3px;padding:9px;box-shadow:0 2px 8px #0006">
+            <div style="display:flex;justify-content:space-between"><b>FIS-B interpretation guide</b><button type="button" class="fisb-legend-close" aria-label="Close">×</button></div>
+            <p><b>Advisory use only.</b> FIS-B supports strategic situational awareness, not close tactical maneuvering around weather. Product age can exceed the displayed age; verify NOTAMs, TFRs, and critical weather through FAA/FSS/ATC.</p>
+            <b>Stations and observations</b>
+            <p><span style="color:#24a148">●</span> METAR VFR &nbsp; <span style="color:#1976d2">●</span> MVFR &nbsp; <span style="color:#e53935">●</span> IFR &nbsp; <span style="color:#b42fb4">●</span> LIFR<br>
+            <b>T</b> TAF forecast &nbsp; <b style="color:#e80">◆</b> PIREP encountered conditions<br><b>W</b> winds/temperature aloft &nbsp; <b>▲</b> broadcasting UAT ground station</p>
+            <b>Airspace and advisories</b>
+            <p><span style="color:#d22">N</span> NOTAM: operational notice. <span style="color:#f00">T</span> TFR: temporary restriction.<br>
+            <span style="color:#e60">S</span> SIGMET: significant hazardous weather. <span style="color:#d90">A</span> AIRMET/G-AIRMET: moderate or widespread hazards.<br>
+            <span style="color:#a4c">C</span> CWA: short-duration Center warning. <span style="color:#777">U</span> SUA: special-use airspace.</p>
+            <b>Gridded weather</b>
+            <p><b>NEXRAD:</b> <span style="color:#5d5">━ light</span> <span style="color:#fe0">━ moderate</span> <span style="color:#f90">━ strong</span> <span style="color:#e00">━ very strong</span> <span style="color:#d0d">━ extreme</span>. Reflectivity is delayed and is not a tactical avoidance display.<br>
+            <b>Lightning:</b> yellow through magenta represents increasing strike-count classes (1, 2, 3–5, 6–10, 11–15, 16+).<br>
+            <b>Cloud tops:</b> cooler colors are lower estimated tops; warmer colors are higher, roughly 1,500 through 24,000+ ft.<br>
+            <b>Icing:</b> <span style="color:#bef">━ trace</span> <span style="color:#7bf">━ light</span> <span style="color:#36d">━ moderate</span> <span style="color:#a0c">━ severe</span> <span style="color:#208">━ heavy</span> at the selected MSL altitude.<br>
+            <b>Turbulence:</b> <span style="color:#cf7">━ lower</span> <span style="color:#ed3">━</span> <span style="color:#f93">━</span> <span style="color:#e01">━</span> <span style="color:#400">━ stronger</span>; values represent eddy dissipation rate ×100 at the selected MSL altitude.</p>
+            <p>Hover map features for decoded text and details. A blank layer can mean that product or altitude is not currently present in the received broadcast.</p>
+          </div>`;
+        const button = element.querySelector('button');
+        const panel = element.querySelector('.fisb-legend-panel');
+        const close = element.querySelector('.fisb-legend-close');
+        button.addEventListener('click', () => { panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
+        close.addEventListener('click', () => { panel.style.display = 'none'; });
         element.addEventListener('click', (event) => event.stopPropagation());
         map.addControl(new ol.control.Control({ element }));
+    }
+
+    function addLayerTooltips(layers) {
+        const apply = () => {
+            const labels = document.querySelectorAll('.layer-switcher label');
+            for (const label of labels) {
+                for (const [name, item] of Object.entries(layers)) {
+                    if (label.textContent.trim() === item.get('title')) label.title = LAYER_HELP[name];
+                }
+            }
+        };
+        apply();
+        if (root.MutationObserver) {
+            const observer = new root.MutationObserver(apply);
+            observer.observe(document.body, { childList: true, subtree: true });
+            setTimeout(() => observer.disconnect(), 30000);
+        }
     }
 
     function addPopup(map) {
@@ -266,6 +310,7 @@
             turbulence: layer('FIS-B · Turbulence', grid),
             stations: layer('FIS-B · Ground stations', point(SYMBOLS.stations)),
         };
+        for (const [name, item] of Object.entries(layers)) item.set('help', LAYER_HELP[name]);
         const layerItems = Object.values(layers);
         let layerGroup = null;
         if (options.group && options.group.getLayers) {
@@ -326,6 +371,7 @@
         };
         try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
         try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
+        try { addLayerTooltips(layers); } catch (error) { console.warn('FIS-B layer tooltips unavailable', error); }
         try { addPopup(map); } catch (error) { console.warn('FIS-B popup unavailable', error); }
         return { decoder, layers, layerGroup, events, connection, refresh, close: () => events.close() };
     }

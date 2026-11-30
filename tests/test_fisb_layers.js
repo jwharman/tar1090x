@@ -13,13 +13,22 @@ global.localStorage = {
 
 function element() {
     const select = { appendChild() {}, addEventListener() {}, value: '8000' };
+    const button = { style: {}, addEventListener() {} };
+    const panel = { style: { display: 'none' } };
+    const close = { style: {}, addEventListener() {} };
     return {
         style: {}, appendChild() {}, addEventListener() {},
-        querySelector(name) { return name === 'select' ? select : null; },
+        querySelector(name) {
+            if (name === 'select') return select;
+            if (name === 'button') return button;
+            if (name === '.fisb-legend-panel') return panel;
+            if (name === '.fisb-legend-close') return close;
+            return null;
+        },
         set innerHTML(value) { this._html = value; }, get innerHTML() { return this._html; },
     };
 }
-global.document = { scripts: [], createElement: element };
+global.document = { scripts: [], body: element(), createElement: element, querySelectorAll() { return []; } };
 
 class VectorSource { clear() {} addFeatures() {} }
 class VectorLayer {
@@ -75,6 +84,8 @@ assert.strictEqual(parent.getLayers().getLength(), 1);
 assert.strictEqual(attached.layerGroup.get('title'), 'FIS-B / UAT weather');
 assert.strictEqual(new Set(Object.values(attached.layers).map((item) => item.get('name'))).size, 16);
 assert.ok(Object.values(attached.layers).every((item) => item.get('type') === 'overlay'));
+assert.match(attached.layers.radar.get('help'), /NEXRAD precipitation/);
+assert.match(attached.layers.turbulence.get('help'), /eddy dissipation rate/);
 const turbulenceStyle = attached.layers.turbulence.style({
     get(key) { return key === 'color' ? '#cf7' : key === 'opacity' ? 0.6 : undefined; },
 });
