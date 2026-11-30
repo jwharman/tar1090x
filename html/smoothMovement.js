@@ -18,7 +18,7 @@
         const now = options.now || (() => root.performance.now());
         const requestFrame = options.requestFrame || ((callback) => root.requestAnimationFrame(callback));
         const enabled = options.enabled || (() => true);
-        const duration = options.duration || (() => 240);
+        const duration = options.duration || (() => 950);
         const maxJumpNm = options.maxJumpNm || (() => 10);
         const liveMode = options.liveMode || (() => true);
         let framePending = false;
@@ -82,7 +82,7 @@
     if (typeof PlaneObject !== 'undefined' && typeof g !== 'undefined') {
         install(PlaneObject, () => g.planesOrdered || [], {
             enabled: () => typeof SmoothMovementEnabled === 'undefined' || SmoothMovementEnabled,
-            duration: () => typeof SmoothMovementDuration === 'undefined' ? 240 : SmoothMovementDuration,
+            duration: () => typeof SmoothMovementDuration === 'undefined' ? 950 : SmoothMovementDuration,
             maxJumpNm: () => typeof SmoothMovementMaxJumpNm === 'undefined' ? 10 : SmoothMovementMaxJumpNm,
             liveMode: () => !(replay || showTrace || pTracks || heatmap),
         });

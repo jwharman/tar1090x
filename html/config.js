@@ -502,7 +502,7 @@ tableColorsDark = {
 // dynGlobeRate = false; // enable use of globeRates.json in index.html directory to steer client refresh rate
 
 // SmoothMovementEnabled = true;
-// SmoothMovementDuration = 240;
+// SmoothMovementDuration = 950;
 // SmoothMovementMaxJumpNm = 10;
 
 // !!! Please set the latitude / longitude in the decoder rather than
