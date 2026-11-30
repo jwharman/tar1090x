@@ -61,6 +61,9 @@
 
 // which map is displayed to new visitors
 // MapType_tar1090 = "osm";
+// Enable radio-received UAT/FIS-B layers supplied by the readsbee companion.
+// FisbEnabled = true;
+// FisbEventsUrl = "/fisb/events";
 //
 // valid values for the above setting:
 // osm

@@ -467,6 +467,13 @@ sudo cp /usr/local/share/tar1090/html/upintheair.json /usr/local/share/tar1090/h
 ```
 
 
+## UAT/FIS-B weather layers
+
+An optional integration can display radio-received METAR, TAF, NOTAM, PIREP,
+TFR, SIGMET, AIRMET/G-AIRMET, NEXRAD, lightning, cloud tops, icing, turbulence
+and related UAT/FIS-B products as independent map overlays. It uses a readsbee
+UAT replay bridge and is disabled by default. See [FISB.md](FISB.md).
+
 ## readsb wiedehopf fork --heatmap feature:
 
 /var/globe_history needs to be a directory writeable by the user readsb.

@@ -68,6 +68,11 @@ let actual_range_show = true;
 // which map is displayed to new visitors
 let MapType_tar1090 = "osm";
 let defaultOverlays = [];
+
+// UAT/FIS-B weather from a readsbee replay bridge. Each product is registered
+// as an independent overlay. See FISB.md in the source repository.
+let FisbEnabled = false;
+let FisbEventsUrl = "/fisb/events";
 let dwdLayers = 'dwd:RADOLAN-RY';
 
 // Default map dim state
