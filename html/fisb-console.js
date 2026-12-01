@@ -61,12 +61,25 @@
     }
     function filterAll() { [...log.children].forEach(applyFilter); }
 
-    function stateItem(title, meta, body) {
+    function openDetail(title, detail) {
+        byId('detail-title').textContent = title;
+        byId('detail-content').textContent = json(detail);
+        byId('detail-dialog').showModal();
+    }
+    function stateItem(title, meta, body, detail) {
         const item = document.createElement('div');
         item.className = 'state-item';
         const heading = document.createElement('b'); heading.textContent = title; item.appendChild(heading);
         if (meta) { const small = document.createElement('small'); small.textContent = meta; item.appendChild(small); }
         if (body) { const pre = document.createElement('pre'); pre.textContent = body; item.appendChild(pre); }
+        if (detail) {
+            item.classList.add('clickable');
+            item.tabIndex = 0;
+            item.setAttribute('role', 'button');
+            item.setAttribute('aria-label', `Open full details for ${title}`);
+            item.addEventListener('click', () => openDetail(title, detail));
+            item.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(title, detail); } });
+        }
         return item;
     }
     function replaceList(id, items) { const target = byId(id); target.replaceChildren(...items); }
@@ -88,20 +101,31 @@
         const grids = [];
         for (const [productId, blocks] of decoder.grids) {
             const values = [...blocks.values()];
-            grids.push({ productId, count: values.length, latest: Math.max(0, ...values.map((item) => item.timeMs)), levels: [...new Set(values.map((item) => item.altitudeFt).filter(Boolean))] });
+            grids.push({
+                productId,
+                product: productName(productId),
+                count: values.length,
+                latest: Math.max(0, ...values.map((item) => item.timeMs)),
+                levels: [...new Set(values.map((item) => item.altitudeFt).filter(Boolean))],
+                blocks: values.map((item) => ({
+                    blockNumber: item.blockNumber, scale: item.scale, south: item.south,
+                    altitudeFt: item.altitudeFt || 0, timeMs: item.timeMs, rxMs: item.rxMs,
+                    expiresMs: item.expiresMs, binCount: item.bins ? item.bins.length : 0,
+                })),
+            });
         }
         const stations = [...decoder.stations.values()].sort((a, b) => b.rxMs - a.rxMs);
-        replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('tafs', tafs.map((item) => stateItem(`TAF ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('notam-reports', notamReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('reports', reports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('airmet-reports', airmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('sigmet-reports', sigmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text)));
-        replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels')));
-        replaceList('stations', stations.map((item) => stateItem(`${item.lat.toFixed(4)}, ${item.lon.toFixed(4)}`, `${item.uplinks} uplinks · last ${dateTime(item.rxMs)}`, item.rssiDbm == null ? '' : `${item.rssiDbm} dBFS`)));
+        replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('tafs', tafs.map((item) => stateItem(`TAF ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('notam-reports', notamReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('reports', reports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('airmet-reports', airmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('sigmet-reports', sigmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels', item)));
+        replaceList('stations', stations.map((item) => stateItem(`${item.lat.toFixed(4)}, ${item.lon.toFixed(4)}`, `${item.uplinks} uplinks · last ${dateTime(item.rxMs)}`, item.rssiDbm == null ? '' : `${item.rssiDbm} dBFS`, item)));
         byId('metar-count').textContent = metars.length;
         byId('taf-count').textContent = tafs.length;
         byId('text-count').textContent = texts.length;
@@ -216,6 +240,8 @@
     search.addEventListener('input', filterAll);
     pauseButton.addEventListener('click', () => { paused = !paused; pauseButton.textContent = paused ? 'Resume' : 'Pause'; });
     byId('clear').addEventListener('click', () => log.replaceChildren());
+    byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
+    byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
     renderState();
