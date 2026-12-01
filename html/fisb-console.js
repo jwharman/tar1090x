@@ -75,7 +75,11 @@
         pendingState = null;
         decoder.expire(Date.now());
         const texts = [...decoder.texts.values()].sort((a, b) => b.rxMs - a.rxMs);
-        const reports = [...decoder.reports.values()].sort((a, b) => b.rxMs - a.rxMs);
+        const allReports = [...decoder.reports.values()].sort((a, b) => b.rxMs - a.rxMs);
+        const securityReports = allReports.filter((item) => F.reportCategory(item) === 'national-security');
+        const airmetReports = allReports.filter((item) => F.reportCategory(item) === 'airmet');
+        const sigmetReports = allReports.filter((item) => F.reportCategory(item) === 'sigmet');
+        const reports = allReports.filter((item) => !['national-security', 'airmet', 'sigmet'].includes(F.reportCategory(item)));
         const grids = [];
         for (const [productId, blocks] of decoder.grids) {
             const values = [...blocks.values()];
@@ -84,10 +88,16 @@
         const stations = [...decoder.stations.values()].sort((a, b) => b.rxMs - a.rxMs);
         replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text)));
         replaceList('reports', reports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
+        replaceList('airmet-reports', airmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
+        replaceList('sigmet-reports', sigmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
+        replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text)));
         replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels')));
         replaceList('stations', stations.map((item) => stateItem(`${item.lat.toFixed(4)}, ${item.lon.toFixed(4)}`, `${item.uplinks} uplinks · last ${dateTime(item.rxMs)}`, item.rssiDbm == null ? '' : `${item.rssiDbm} dBFS`)));
         byId('text-count').textContent = texts.length;
         byId('report-count').textContent = reports.length;
+        byId('airmet-count').textContent = airmetReports.length;
+        byId('sigmet-count').textContent = sigmetReports.length;
+        byId('security-count').textContent = securityReports.length;
         byId('grid-count').textContent = grids.reduce((total, item) => total + item.count, 0);
         byId('station-count').textContent = stations.length;
         byId('uplinks').textContent = decoder.stats.uplinks.toLocaleString();

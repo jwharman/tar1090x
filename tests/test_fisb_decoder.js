@@ -28,4 +28,15 @@ assert.strictEqual(outlines[0].agl, true);
 assert.deepStrictEqual(outlines[0].conditions, ['PCPN']);
 assert.deepStrictEqual(outlines[0].times, [[1700000000000, 1700003600000]]);
 
+assert.strictEqual(Fisb.reportCategory({
+    productId: 8,
+    product: 'NOTAM',
+    text: 'SPECIAL SECURITY INSTRUCTIONS CONCERNING NATIONAL SECURITY AND UNITED STATES TERRITORIAL AIRSPACE',
+}), 'national-security');
+assert.strictEqual(Fisb.reportCategory({ productId: 18, product: 'TFR', text: 'LOCAL RESTRICTION' }), 'tfr');
+assert.strictEqual(Fisb.reportCategory({ productId: 11, product: 'AIRMET', text: '' }), 'airmet');
+assert.strictEqual(Fisb.reportCategory({ productId: 14, product: 'G-AIRMET', text: '' }), 'airmet');
+assert.strictEqual(Fisb.reportCategory({ productId: 12, product: 'SIGMET', text: '' }), 'sigmet');
+assert.strictEqual(Fisb.reportCategory({ productId: 8, product: 'NOTAM', text: 'RWY CLOSED' }), 'notam');
+
 console.log('fisb decoder smoke tests passed');

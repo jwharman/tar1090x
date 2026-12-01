@@ -24,6 +24,18 @@
     // Cause of an IFR or mountain obscuration area, by qualifier bit.
     const GAIRMET_CONDITIONS = ['PCPN', 'BR', 'FG', 'HZ', 'FU', 'BLSN', 'CLDS', 'DU', 'ASH'];
 
+    /** Semantic display category for reports whose FIS-B product id is broader than their operational use. */
+    function reportCategory(report) {
+        const text = String(report && report.text || '');
+        if (report && report.productId === 8 && /SPECIAL SECURITY INSTRUCTIONS|\bNATIONAL SECURITY\b|SECURITY CONTROL OF AIR TRAFFIC|UNITED STATES TERRITORIAL AIRSPACE/i.test(text)) {
+            return 'national-security';
+        }
+        if (report && (report.productId === 11 || report.productId === 14)) return 'airmet';
+        if (report && report.productId === 12) return 'sigmet';
+        if (report && (report.productId === 18 || report.productId === 19)) return 'tfr';
+        return report && report.product ? report.product.toLowerCase() : 'report';
+    }
+
     function hexToBytes(hex) {
         const out = new Uint8Array(hex.length >> 1);
         for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
@@ -1217,7 +1229,7 @@
 
     const api = {
         Decoder, createLayer, deinterleave, parseRawLine, parseUplinkMessage, parseUplinkLine, isUplinkLine, hexToBytes, flightCategory, blockBounds, resolveTime, setStations, stationPosition,
-        parsePirep, pirepPosition, reportOutlines, PRODUCT_NAMES, RADAR_COLORS, CATEGORY_COLORS, GRIDS, ALTITUDES_FT,
+        parsePirep, pirepPosition, reportOutlines, reportCategory, PRODUCT_NAMES, RADAR_COLORS, CATEGORY_COLORS, GRIDS, ALTITUDES_FT,
         decode: { uplinkHeader: decodeUplinkHeader, frames: splitFrames, apduHeader: decodeApduHeader, text: decodeText, twgo: decodeTwgo, grid: decodeGrid, crl: decodeCrl, dlac },
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

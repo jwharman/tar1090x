@@ -436,7 +436,7 @@
                 layers.pirep.getSource().clear(); layers.pirep.getSource().addFeatures(textFeatures(decoder, 'PIREP', SYMBOLS.pirep, '#e80'));
                 layers.winds.getSource().clear(); layers.winds.getSource().addFeatures(textFeatures(decoder, 'WINDS', SYMBOLS.winds, '#168'));
                 const reports = {
-                    notam: reportFeatures(decoder, (r) => [8, 16, 17].includes(r.productId), PRODUCT_COLORS.notam),
+                    notam: reportFeatures(decoder, (r) => [8, 16, 17].includes(r.productId) && F.reportCategory(r) !== 'national-security', PRODUCT_COLORS.notam),
                     tfr: reportFeatures(decoder, (r) => [18, 19].includes(r.productId), PRODUCT_COLORS.tfr),
                     sigmet: reportFeatures(decoder, (r) => r.productId === 12, PRODUCT_COLORS.sigmet),
                     airmet: reportFeatures(decoder, (r) => [11, 14].includes(r.productId), PRODUCT_COLORS.airmet),
