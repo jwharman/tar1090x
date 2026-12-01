@@ -167,7 +167,7 @@
     }
 
     decoder.on((kind, item) => {
-        if (kind !== 'station') addEvent(kind, item, (item && (item.rxMs || item.timeMs)) || receivedMs);
+        if (kind !== 'station' && kind !== 'grid') addEvent(kind, item, (item && (item.rxMs || item.timeMs)) || receivedMs);
         scheduleState();
     });
     const events = new EventSource('/fisb/events');
