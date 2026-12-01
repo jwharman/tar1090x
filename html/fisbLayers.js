@@ -333,16 +333,31 @@
             // Text-only point symbols are not consistently hit-detectable in tar1090's
             // compact canvas renderer. Fall back to screen-distance from visible points.
             let nearest = null, nearestDistance = 18;
+            const segmentDistance = (point, start, end) => {
+                const dx = end[0] - start[0], dy = end[1] - start[1];
+                const lengthSquared = dx * dx + dy * dy;
+                if (!lengthSquared) return Math.hypot(point[0] - start[0], point[1] - start[1]);
+                const amount = Math.max(0, Math.min(1, ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lengthSquared));
+                return Math.hypot(point[0] - (start[0] + amount * dx), point[1] - (start[1] + amount * dy));
+            };
             for (const item of Object.values(layers)) {
                 if (!item.getVisible()) continue;
                 for (const candidate of item.getSource().getFeatures()) {
                     const geometry = candidate.getGeometry && candidate.getGeometry();
                     if (!geometry || typeof geometry.getCoordinates !== 'function') continue;
                     const coordinates = geometry.getCoordinates();
-                    if (!coordinates || typeof coordinates[0] !== 'number') continue;
-                    const candidatePixel = map.getPixelFromCoordinate(coordinates);
-                    if (!candidatePixel) continue;
-                    const distance = Math.hypot(candidatePixel[0] - pixel[0], candidatePixel[1] - pixel[1]);
+                    if (!coordinates) continue;
+                    let distance = Infinity;
+                    if (typeof coordinates[0] === 'number') {
+                        const candidatePixel = map.getPixelFromCoordinate(coordinates);
+                        if (candidatePixel) distance = Math.hypot(candidatePixel[0] - pixel[0], candidatePixel[1] - pixel[1]);
+                    } else {
+                        for (let index = 1; index < coordinates.length; index++) {
+                            const start = map.getPixelFromCoordinate(coordinates[index - 1]);
+                            const end = map.getPixelFromCoordinate(coordinates[index]);
+                            if (start && end) distance = Math.min(distance, segmentDistance(pixel, start, end));
+                        }
+                    }
                     if (distance < nearestDistance) { nearest = candidate; nearestDistance = distance; }
                 }
             }
