@@ -273,6 +273,7 @@
         element.innerHTML = `<button type="button" title="Open the FIS-B interpretation guide" style="display:block;width:auto;height:32px;padding:0 10px;border:1px solid #555;border-radius:4px;background:#fff;color:#111;font-weight:bold;box-shadow:0 1px 5px #0007;cursor:pointer">FIS-B legend</button>
           <div class="fisb-legend-panel" style="display:none;position:absolute;left:50%;bottom:38px;transform:translateX(-50%);width:min(430px,80vw);max-height:65vh;overflow:auto;background:#fff;border:1px solid #555;border-radius:3px;padding:9px;box-shadow:0 2px 8px #0006">
             <div style="display:flex;justify-content:space-between"><b>FIS-B interpretation guide</b><button type="button" class="fisb-legend-close" aria-label="Close">×</button></div>
+            <p><a href="fisb-console.html" target="_blank" rel="noopener">Open the live decoded FIS-B console ↗</a></p>
             <p><b>Advisory use only.</b> FIS-B supports strategic situational awareness, not close tactical maneuvering around weather. Product age can exceed the displayed age; verify NOTAMs, TFRs, and critical weather through FAA/FSS/ATC.</p>
             <b>Stations and observations</b>
             <p><span style="color:#24a148">●</span> METAR VFR &nbsp; <span style="color:#1976d2">●</span> MVFR &nbsp; <span style="color:#e53935">●</span> IFR &nbsp; <span style="color:#b42fb4">●</span> LIFR<br>

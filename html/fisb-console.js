@@ -1,0 +1,126 @@
+(function () {
+    'use strict';
+
+    const F = window.Fisb;
+    const decoder = new F.Decoder();
+    const log = document.querySelector('#event-log');
+    const template = document.querySelector('#event-template');
+    const typeFilter = document.querySelector('#type-filter');
+    const search = document.querySelector('#search');
+    const pauseButton = document.querySelector('#pause');
+    const MAX_EVENTS = 1000;
+    let replaying = true;
+    let paused = false;
+    let pendingState = null;
+    let receivedMs = 0;
+
+    const byId = (id) => document.getElementById(id);
+    const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
+    const dateTime = (value) => value ? new Date(value).toLocaleString([], { hour12: false }) : '—';
+    const json = (value) => JSON.stringify(value, (key, item) => {
+        if (item instanceof Set) return [...item];
+        if (item instanceof Map) return Object.fromEntries(item);
+        if (item instanceof Uint8Array) return `[${item.length} bytes]`;
+        return item;
+    }, 2);
+    const productName = (id) => F.PRODUCT_NAMES[id] || `Product ${id}`;
+
+    function summary(kind, item) {
+        if (kind === 'uplink') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.appDataValid ? 'application data' : 'no application data'}${item.rssi_dbfs == null ? '' : ` · ${item.rssi_dbfs} dBFS`}`;
+        if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
+        if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
+        if (kind === 'report') return `${item.product || productName(item.productId)} ${item.location || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180) || `${item.shapes.length} graphic record(s)`}`;
+        if (kind === 'grid') return `${productName(item.productId)} · ${dateTime(item.timeMs)}`;
+        if (kind === 'crl') return `${productName(item.productId)} current report list · ${item.reports.length} entries`;
+        if (kind === 'expire') return item ? `${item.product || item.kind || item.key || 'item'} expired` : 'Expired products removed';
+        return String(kind);
+    }
+
+    function addEvent(kind, item, timestamp) {
+        if (paused) return;
+        const row = template.content.firstElementChild.cloneNode(true);
+        row.dataset.kind = kind;
+        row.dataset.search = `${kind} ${summary(kind, item)} ${json(item)}`.toLowerCase();
+        if (!replaying) row.classList.add('live');
+        row.querySelector('time').textContent = time(timestamp || Date.now());
+        row.querySelector('.phase').textContent = replaying ? 'REPLAY' : 'LIVE';
+        row.querySelector('.kind').textContent = kind;
+        row.querySelector('.summary').textContent = summary(kind, item);
+        row.querySelector('pre').textContent = json(item);
+        log.prepend(row);
+        while (log.children.length > MAX_EVENTS) log.lastElementChild.remove();
+        applyFilter(row);
+    }
+
+    function applyFilter(row) {
+        const kind = typeFilter.value.toLowerCase();
+        const term = search.value.trim().toLowerCase();
+        row.hidden = (kind !== 'all' && row.dataset.kind !== kind) || (term && !row.dataset.search.includes(term));
+    }
+    function filterAll() { [...log.children].forEach(applyFilter); }
+
+    function stateItem(title, meta, body) {
+        const item = document.createElement('div');
+        item.className = 'state-item';
+        const heading = document.createElement('b'); heading.textContent = title; item.appendChild(heading);
+        if (meta) { const small = document.createElement('small'); small.textContent = meta; item.appendChild(small); }
+        if (body) { const pre = document.createElement('pre'); pre.textContent = body; item.appendChild(pre); }
+        return item;
+    }
+    function replaceList(id, items) { const target = byId(id); target.replaceChildren(...items); }
+
+    function renderState() {
+        pendingState = null;
+        decoder.expire(Date.now());
+        const texts = [...decoder.texts.values()].sort((a, b) => b.rxMs - a.rxMs);
+        const reports = [...decoder.reports.values()].sort((a, b) => b.rxMs - a.rxMs);
+        const grids = [];
+        for (const [productId, blocks] of decoder.grids) {
+            const values = [...blocks.values()];
+            grids.push({ productId, count: values.length, latest: Math.max(0, ...values.map((item) => item.timeMs)), levels: [...new Set(values.map((item) => item.altitudeFt).filter(Boolean))] });
+        }
+        const stations = [...decoder.stations.values()].sort((a, b) => b.rxMs - a.rxMs);
+        replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text)));
+        replaceList('reports', reports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text)));
+        replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels')));
+        replaceList('stations', stations.map((item) => stateItem(`${item.lat.toFixed(4)}, ${item.lon.toFixed(4)}`, `${item.uplinks} uplinks · last ${dateTime(item.rxMs)}`, item.rssiDbm == null ? '' : `${item.rssiDbm} dBFS`)));
+        byId('text-count').textContent = texts.length;
+        byId('report-count').textContent = reports.length;
+        byId('grid-count').textContent = grids.reduce((total, item) => total + item.count, 0);
+        byId('station-count').textContent = stations.length;
+        byId('uplinks').textContent = decoder.stats.uplinks.toLocaleString();
+        byId('frames').textContent = decoder.stats.frames.toLocaleString();
+        byId('products').textContent = Object.values(decoder.stats.products).reduce((sum, count) => sum + count, 0).toLocaleString();
+        byId('errors').textContent = decoder.stats.errors.toLocaleString();
+        byId('last-received').textContent = time(receivedMs);
+        byId('state-note').textContent = `Updated ${time(Date.now())}; expired products are omitted`;
+    }
+    function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 250); }
+
+    decoder.on((kind, item) => { addEvent(kind, item, (item && (item.rxMs || item.timeMs)) || receivedMs); scheduleState(); });
+    const events = new EventSource('/fisb/events');
+    events.onopen = () => { byId('connection').textContent = 'Connected'; byId('connection').className = 'open'; };
+    events.onerror = () => { byId('connection').textContent = 'Reconnecting'; byId('connection').className = 'error'; };
+    events.addEventListener('replay-complete', () => {
+        replaying = false;
+        byId('phase').textContent = 'Live';
+        decoder.expire(Date.now());
+        scheduleState();
+    });
+    events.onmessage = (event) => {
+        let message;
+        try { message = JSON.parse(event.data); } catch (_) { return; }
+        if (!message.hex || message.hex.length !== 1104) return;
+        receivedMs = message.received_ms || Date.now();
+        const header = decoder.ingestUplink(F.deinterleave(message.hex), { timestampMs: receivedMs, rssiDbm: message.rssi_dbfs });
+        if (header) addEvent('uplink', Object.assign({ received_ms: receivedMs, rssi_dbfs: message.rssi_dbfs }, header), receivedMs);
+        scheduleState();
+    };
+
+    typeFilter.addEventListener('change', filterAll);
+    search.addEventListener('input', filterAll);
+    pauseButton.addEventListener('click', () => { paused = !paused; pauseButton.textContent = paused ? 'Resume' : 'Pause'; });
+    byId('clear').addEventListener('click', () => log.replaceChildren());
+    setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
+    renderState();
+})();

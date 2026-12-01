@@ -12,5 +12,8 @@ registrations.js
 fisb_stations.js
 fisb.js
 fisbLayers.js
+fisb-console.html
+fisb-console.css
+fisb-console.js
 smoothMovement.js
 style.css

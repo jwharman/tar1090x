@@ -58,6 +58,10 @@ station symbols, advisory outlines, flight categories, gridded weather colors,
 altitude selection, product availability, and operational limitations. Hovering
 each FIS-B entry in the Map Layers menu displays a concise product explanation.
 
+The companion `fisb-console.html` page displays the decoded stream as it arrives,
+labels cached replay separately from live messages, and maintains current-state
+lists for observations, advisories, gridded products, and ground stations.
+
 ## Smooth live movement
 
 The readsbeex branch optionally interpolates only the displayed aircraft marker

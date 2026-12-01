@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>PlanePlotter FIS-B Console</title>
+  <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
+  <link rel="stylesheet" href="fisb-console.css?v=1">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>FIS-B live console</h1>
+      <p>Decoded 978 MHz weather and aeronautical products</p>
+    </div>
+    <nav><a href="./">← Map</a></nav>
+  </header>
+
+  <main>
+    <section class="status-grid" aria-label="Connection and decoder status">
+      <div><span>Stream</span><strong id="connection" class="connecting">Connecting</strong></div>
+      <div><span>Phase</span><strong id="phase">Cached replay</strong></div>
+      <div><span>Uplinks</span><strong id="uplinks">0</strong></div>
+      <div><span>Frames</span><strong id="frames">0</strong></div>
+      <div><span>Products</span><strong id="products">0</strong></div>
+      <div><span>Decode errors</span><strong id="errors">0</strong></div>
+      <div><span>Last received</span><strong id="last-received">—</strong></div>
+    </section>
+
+    <section class="state-section">
+      <div class="section-title"><h2>Current decoded state</h2><span id="state-note">Waiting for data…</span></div>
+      <div class="state-grid">
+        <article><h3>Observations <span id="text-count">0</span></h3><div id="texts" class="state-list"></div></article>
+        <article><h3>Advisories <span id="report-count">0</span></h3><div id="reports" class="state-list"></div></article>
+        <article><h3>Gridded products <span id="grid-count">0</span></h3><div id="grids" class="state-list"></div></article>
+        <article><h3>Ground stations <span id="station-count">0</span></h3><div id="stations" class="state-list"></div></article>
+      </div>
+    </section>
+
+    <section class="stream-section">
+      <div class="section-title stream-title">
+        <h2>Decoded event stream</h2>
+        <div class="controls">
+          <label>Type <select id="type-filter"><option value="all">All</option><option>uplink</option><option>station</option><option>text</option><option>report</option><option>grid</option><option>crl</option><option>expire</option></select></label>
+          <label>Search <input id="search" type="search" placeholder="METAR, KOKC, icing…"></label>
+          <button id="pause" type="button">Pause</button>
+          <button id="clear" type="button">Clear log</button>
+        </div>
+      </div>
+      <p class="hint">Newest events appear first. Expand a row to inspect every decoded field. The log retains the newest 1,000 entries.</p>
+      <div id="event-log" class="event-log" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <template id="event-template">
+    <details class="event-row">
+      <summary><time></time><span class="phase"></span><span class="kind"></span><span class="summary"></span></summary>
+      <pre></pre>
+    </details>
+  </template>
+  <script src="fisb.js?v=2"></script>
+  <script src="fisb-console.js?v=1"></script>
+</body>
+</html>
