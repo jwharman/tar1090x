@@ -34,6 +34,7 @@ assert.strictEqual(Fisb.reportCategory({
     text: 'SPECIAL SECURITY INSTRUCTIONS CONCERNING NATIONAL SECURITY AND UNITED STATES TERRITORIAL AIRSPACE',
 }), 'national-security');
 assert.strictEqual(Fisb.reportCategory({ productId: 18, product: 'TFR', text: 'LOCAL RESTRICTION' }), 'tfr');
+assert.strictEqual(Fisb.reportCategory({ productId: 18, product: 'TFR', text: 'SECURITY...SPECIAL SECURITY INSTRUCTIONS FOR UNMANNED AIRCRAFT SYSTEM OPERATIONS NATIONWIDE' }), 'national-security');
 assert.strictEqual(Fisb.reportCategory({ productId: 11, product: 'AIRMET', text: '' }), 'airmet');
 assert.strictEqual(Fisb.reportCategory({ productId: 14, product: 'G-AIRMET', text: '' }), 'airmet');
 assert.strictEqual(Fisb.reportCategory({ productId: 12, product: 'SIGMET', text: '' }), 'sigmet');

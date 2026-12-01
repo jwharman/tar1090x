@@ -27,7 +27,7 @@
     /** Semantic display category for reports whose FIS-B product id is broader than their operational use. */
     function reportCategory(report) {
         const text = String(report && report.text || '');
-        if (report && report.productId === 8 && /SPECIAL SECURITY INSTRUCTIONS|\bNATIONAL SECURITY\b|SECURITY CONTROL OF AIR TRAFFIC|UNITED STATES TERRITORIAL AIRSPACE/i.test(text)) {
+        if (report && /SPECIAL SECURITY INSTRUCTIONS|\bNATIONAL SECURITY\b|SECURITY CONTROL OF AIR TRAFFIC|UNITED STATES TERRITORIAL AIRSPACE/i.test(text)) {
             return 'national-security';
         }
         if (report && (report.productId === 11 || report.productId === 14)) return 'airmet';
