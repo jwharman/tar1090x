@@ -13,6 +13,9 @@
     let paused = false;
     let pendingState = null;
     let receivedMs = 0;
+    const rssiPoints = [];
+    const RSSI_WINDOW_MS = 15 * 60 * 1000;
+    let chartFrame = null;
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -26,7 +29,6 @@
     const productName = (id) => F.PRODUCT_NAMES[id] || `Product ${id}`;
 
     function summary(kind, item) {
-        if (kind === 'uplink') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.appDataValid ? 'application data' : 'no application data'}${item.rssi_dbfs == null ? '' : ` · ${item.rssi_dbfs} dBFS`}`;
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
         if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
         if (kind === 'report') return `${item.product || productName(item.productId)} ${item.location || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180) || `${item.shapes.length} graphic record(s)`}`;
@@ -97,7 +99,77 @@
     }
     function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 250); }
 
-    decoder.on((kind, item) => { addEvent(kind, item, (item && (item.rxMs || item.timeMs)) || receivedMs); scheduleState(); });
+    function addRssi(timestamp, value) {
+        if (!Number.isFinite(value)) return;
+        rssiPoints.push({ time: timestamp, value });
+        const cutoff = timestamp - RSSI_WINDOW_MS;
+        while (rssiPoints.length && rssiPoints[0].time < cutoff) rssiPoints.shift();
+        if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart);
+    }
+
+    function drawRssiChart() {
+        chartFrame = null;
+        const canvas = byId('rssi-chart');
+        const rect = canvas.getBoundingClientRect();
+        const ratio = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * ratio));
+        canvas.height = Math.max(1, Math.round(rect.height * ratio));
+        const context = canvas.getContext('2d');
+        context.scale(ratio, ratio);
+        context.clearRect(0, 0, rect.width, rect.height);
+        byId('rssi-empty').style.display = rssiPoints.length ? 'none' : 'grid';
+        if (!rssiPoints.length) return;
+
+        const values = rssiPoints.map((point) => point.value);
+        const current = values[values.length - 1];
+        const average = values.reduce((sum, value) => sum + value, 0) / values.length;
+        const minimum = Math.min(...values);
+        const maximum = Math.max(...values);
+        byId('rssi-current').textContent = `${current.toFixed(1)} dBFS`;
+        byId('rssi-average').textContent = `${average.toFixed(1)} dBFS`;
+        byId('rssi-min').textContent = `${minimum.toFixed(1)} dBFS`;
+        byId('rssi-max').textContent = `${maximum.toFixed(1)} dBFS`;
+
+        const pad = { left: 52, right: 14, top: 12, bottom: 28 };
+        const width = rect.width - pad.left - pad.right;
+        const height = rect.height - pad.top - pad.bottom;
+        const end = Math.max(Date.now(), rssiPoints[rssiPoints.length - 1].time);
+        const start = end - RSSI_WINDOW_MS;
+        const floor = Math.floor((minimum - 5) / 10) * 10;
+        const ceiling = Math.ceil((maximum + 5) / 10) * 10;
+        const low = Math.min(-40, floor);
+        const high = Math.max(-20, ceiling);
+        const x = (timestamp) => pad.left + Math.max(0, Math.min(1, (timestamp - start) / RSSI_WINDOW_MS)) * width;
+        const y = (value) => pad.top + (high - value) / (high - low) * height;
+
+        context.font = '11px system-ui,sans-serif';
+        context.fillStyle = '#9fb0cf';
+        context.strokeStyle = '#23375f';
+        context.lineWidth = 1;
+        for (let value = Math.ceil(low / 10) * 10; value <= high; value += 10) {
+            const at = y(value);
+            context.beginPath(); context.moveTo(pad.left, at); context.lineTo(rect.width - pad.right, at); context.stroke();
+            context.fillText(`${value}`, 10, at + 4);
+        }
+        for (let minutes = 0; minutes <= 15; minutes += 5) {
+            const at = pad.left + minutes / 15 * width;
+            context.beginPath(); context.moveTo(at, pad.top); context.lineTo(at, pad.top + height); context.stroke();
+            context.fillText(minutes === 15 ? 'now' : `−${15 - minutes}m`, at - (minutes === 15 ? 22 : 10), rect.height - 8);
+        }
+        const gradient = context.createLinearGradient(0, pad.top, 0, pad.top + height);
+        gradient.addColorStop(0, '#49d17d'); gradient.addColorStop(.55, '#53c7ff'); gradient.addColorStop(1, '#ff6678');
+        context.strokeStyle = gradient;
+        context.lineWidth = 2;
+        context.beginPath();
+        rssiPoints.forEach((point, index) => { const px = x(point.time), py = y(point.value); if (index) context.lineTo(px, py); else context.moveTo(px, py); });
+        context.stroke();
+        context.fillStyle = '#fff'; context.beginPath(); context.arc(x(rssiPoints[rssiPoints.length - 1].time), y(current), 3, 0, Math.PI * 2); context.fill();
+    }
+
+    decoder.on((kind, item) => {
+        if (kind !== 'station') addEvent(kind, item, (item && (item.rxMs || item.timeMs)) || receivedMs);
+        scheduleState();
+    });
     const events = new EventSource('/fisb/events');
     events.onopen = () => { byId('connection').textContent = 'Connected'; byId('connection').className = 'open'; };
     events.onerror = () => { byId('connection').textContent = 'Reconnecting'; byId('connection').className = 'error'; };
@@ -112,8 +184,8 @@
         try { message = JSON.parse(event.data); } catch (_) { return; }
         if (!message.hex || message.hex.length !== 1104) return;
         receivedMs = message.received_ms || Date.now();
-        const header = decoder.ingestUplink(F.deinterleave(message.hex), { timestampMs: receivedMs, rssiDbm: message.rssi_dbfs });
-        if (header) addEvent('uplink', Object.assign({ received_ms: receivedMs, rssi_dbfs: message.rssi_dbfs }, header), receivedMs);
+        addRssi(receivedMs, Number(message.rssi_dbfs));
+        decoder.ingestUplink(F.deinterleave(message.hex), { timestampMs: receivedMs, rssiDbm: message.rssi_dbfs });
         scheduleState();
     };
 
@@ -121,6 +193,7 @@
     search.addEventListener('input', filterAll);
     pauseButton.addEventListener('click', () => { paused = !paused; pauseButton.textContent = paused ? 'Resume' : 'Pause'; });
     byId('clear').addEventListener('click', () => log.replaceChildren());
+    window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
     renderState();
 })();

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>PlanePlotter FIS-B Console</title>
   <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
-  <link rel="stylesheet" href="fisb-console.css?v=1">
+  <link rel="stylesheet" href="fisb-console.css?v=2">
 </head>
 <body>
   <header>
@@ -38,11 +38,24 @@
       </div>
     </section>
 
+    <section class="rssi-section">
+      <div class="section-title">
+        <div><h2>UAT uplink RSSI</h2><p>Recent received signal level; updates with each packet</p></div>
+        <div class="rssi-stats">
+          <span>Current <strong id="rssi-current">—</strong></span>
+          <span>Average <strong id="rssi-average">—</strong></span>
+          <span>Minimum <strong id="rssi-min">—</strong></span>
+          <span>Maximum <strong id="rssi-max">—</strong></span>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="rssi-chart" role="img" aria-label="UAT uplink RSSI over time"></canvas><div id="rssi-empty">Waiting for RSSI data…</div></div>
+    </section>
+
     <section class="stream-section">
       <div class="section-title stream-title">
         <h2>Decoded event stream</h2>
         <div class="controls">
-          <label>Type <select id="type-filter"><option value="all">All</option><option>uplink</option><option>station</option><option>text</option><option>report</option><option>grid</option><option>crl</option><option>expire</option></select></label>
+          <label>Type <select id="type-filter"><option value="all">All</option><option>text</option><option>report</option><option>grid</option><option>crl</option><option>expire</option></select></label>
           <label>Search <input id="search" type="search" placeholder="METAR, KOKC, icing…"></label>
           <button id="pause" type="button">Pause</button>
           <button id="clear" type="button">Clear log</button>
@@ -60,6 +73,6 @@
     </details>
   </template>
   <script src="fisb.js?v=2"></script>
-  <script src="fisb-console.js?v=1"></script>
+  <script src="fisb-console.js?v=2"></script>
 </body>
 </html>
