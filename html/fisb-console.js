@@ -13,7 +13,7 @@
     let paused = false;
     let pendingState = null;
     let receivedMs = 0;
-    const rssiPoints = [];
+    const rssiSeries = new Map();
     const RSSI_WINDOW_MS = 15 * 60 * 1000;
     let chartFrame = null;
 
@@ -146,17 +146,61 @@
     }
     function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 250); }
 
-    function addRssi(timestamp, value) {
+    function stationIdentity(header) {
+        if (!header || (!header.lat && !header.lon)) return { key: 'unknown', label: 'Unknown ground station' };
+        const coordinates = `${header.lat.toFixed(4)}, ${header.lon.toFixed(4)}`;
+        return { key: coordinates, label: `Site ${header.tisbSiteId} · ${coordinates}` };
+    }
+
+    function addRssi(timestamp, value, header) {
         if (!Number.isFinite(value)) return;
-        rssiPoints.push({ time: timestamp, value });
+        const identity = stationIdentity(header);
+        let series = rssiSeries.get(identity.key);
+        if (!series) {
+            series = { key: identity.key, label: identity.label, points: [] };
+            rssiSeries.set(identity.key, series);
+        } else {
+            series.label = identity.label;
+        }
+        series.points.push({ time: timestamp, value });
         const cutoff = timestamp - RSSI_WINDOW_MS;
-        while (rssiPoints.length && rssiPoints[0].time < cutoff) rssiPoints.shift();
+        while (series.points.length && series.points[0].time < cutoff) series.points.shift();
         if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart);
     }
 
     function drawRssiChart() {
         chartFrame = null;
-        const canvas = byId('rssi-chart');
+        const container = byId('rssi-charts');
+        const cutoff = Date.now() - RSSI_WINDOW_MS;
+        for (const [key, series] of rssiSeries) {
+            while (series.points.length && series.points[0].time < cutoff) series.points.shift();
+            if (!series.points.length) rssiSeries.delete(key);
+        }
+        if (!rssiSeries.size) {
+            container.innerHTML = '<div class="rssi-empty">Waiting for RSSI data…</div>';
+            return;
+        }
+        const keys = [...rssiSeries.keys()];
+        for (const element of [...container.children]) {
+            if (!keys.includes(element.dataset.station)) element.remove();
+        }
+        for (const series of rssiSeries.values()) drawRssiSeries(container, series);
+    }
+
+    function drawRssiSeries(container, series) {
+        let card = [...container.children].find((element) => element.dataset.station === series.key);
+        if (!card) {
+            card = document.createElement('article');
+            card.className = 'rssi-chart-card';
+            card.dataset.station = series.key;
+            card.innerHTML = '<div class="rssi-chart-title"><div><h3></h3><small></small></div><div class="rssi-stats"><span>Current <strong data-stat="current">—</strong></span><span>Average <strong data-stat="average">—</strong></span><span>Minimum <strong data-stat="min">—</strong></span><span>Maximum <strong data-stat="max">—</strong></span></div></div><div class="chart-wrap"><canvas class="rssi-chart" role="img"></canvas></div>';
+            container.appendChild(card);
+        }
+        const rssiPoints = series.points;
+        card.querySelector('h3').textContent = series.label;
+        card.querySelector('small').textContent = `${rssiPoints.length.toLocaleString()} packets in window`;
+        const canvas = card.querySelector('canvas');
+        canvas.setAttribute('aria-label', `UAT uplink RSSI over time for ${series.label}`);
         const rect = canvas.getBoundingClientRect();
         const ratio = window.devicePixelRatio || 1;
         canvas.width = Math.max(1, Math.round(rect.width * ratio));
@@ -164,18 +208,15 @@
         const context = canvas.getContext('2d');
         context.scale(ratio, ratio);
         context.clearRect(0, 0, rect.width, rect.height);
-        byId('rssi-empty').style.display = rssiPoints.length ? 'none' : 'grid';
-        if (!rssiPoints.length) return;
-
         const values = rssiPoints.map((point) => point.value);
         const current = values[values.length - 1];
         const average = values.reduce((sum, value) => sum + value, 0) / values.length;
         const minimum = Math.min(...values);
         const maximum = Math.max(...values);
-        byId('rssi-current').textContent = `${current.toFixed(1)} dBFS`;
-        byId('rssi-average').textContent = `${average.toFixed(1)} dBFS`;
-        byId('rssi-min').textContent = `${minimum.toFixed(1)} dBFS`;
-        byId('rssi-max').textContent = `${maximum.toFixed(1)} dBFS`;
+        card.querySelector('[data-stat="current"]').textContent = `${current.toFixed(1)} dBFS`;
+        card.querySelector('[data-stat="average"]').textContent = `${average.toFixed(1)} dBFS`;
+        card.querySelector('[data-stat="min"]').textContent = `${minimum.toFixed(1)} dBFS`;
+        card.querySelector('[data-stat="max"]').textContent = `${maximum.toFixed(1)} dBFS`;
 
         const pad = { left: 52, right: 14, top: 12, bottom: 28 };
         const width = rect.width - pad.left - pad.right;
@@ -231,8 +272,9 @@
         try { message = JSON.parse(event.data); } catch (_) { return; }
         if (!message.hex || message.hex.length !== 1104) return;
         receivedMs = message.received_ms || Date.now();
-        addRssi(receivedMs, Number(message.rssi_dbfs));
-        decoder.ingestUplink(F.deinterleave(message.hex), { timestampMs: receivedMs, rssiDbm: message.rssi_dbfs });
+        const payload = F.deinterleave(message.hex);
+        const header = decoder.ingestUplink(payload, { timestampMs: receivedMs, rssiDbm: message.rssi_dbfs });
+        addRssi(receivedMs, Number(message.rssi_dbfs), header);
         scheduleState();
     };
 

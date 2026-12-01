@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>PlanePlotter FIS-B Console</title>
   <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
-  <link rel="stylesheet" href="fisb-console.css?v=4">
+  <link rel="stylesheet" href="fisb-console.css?v=5">
 </head>
 <body>
   <header>
@@ -53,15 +53,9 @@
 
     <section class="rssi-section">
       <div class="section-title">
-        <div><h2>UAT uplink RSSI</h2><p>Recent received signal level; updates with each packet</p></div>
-        <div class="rssi-stats">
-          <span>Current <strong id="rssi-current">—</strong></span>
-          <span>Average <strong id="rssi-average">—</strong></span>
-          <span>Minimum <strong id="rssi-min">—</strong></span>
-          <span>Maximum <strong id="rssi-max">—</strong></span>
-        </div>
+        <div><h2>UAT uplink RSSI by ground station</h2><p>One 15-minute signal history per received ground-station uplink</p></div>
       </div>
-      <div class="chart-wrap"><canvas id="rssi-chart" role="img" aria-label="UAT uplink RSSI over time"></canvas><div id="rssi-empty">Waiting for RSSI data…</div></div>
+      <div id="rssi-charts" class="rssi-charts"><div class="rssi-empty">Waiting for RSSI data…</div></div>
     </section>
 
     <section class="stream-section">
@@ -91,6 +85,6 @@
     </details>
   </template>
   <script src="fisb.js?v=5"></script>
-  <script src="fisb-console.js?v=7"></script>
+  <script src="fisb-console.js?v=8"></script>
 </body>
 </html>
