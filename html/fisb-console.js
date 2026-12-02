@@ -256,6 +256,18 @@
             input.addEventListener('input', filterState); article.querySelector('h3').after(input);
         });
     }
+    function installCollapsibles() {
+        document.querySelectorAll('.state-grid article').forEach((article) => {
+            const list = article.querySelector('.state-list');
+            if (!list || article.querySelector('.collapse-button')) return;
+            const key = `fisbConsoleCollapsed:${list.id}`;
+            const button = document.createElement('button'); button.type = 'button'; button.className = 'collapse-button';
+            const apply = (collapsed) => { article.classList.toggle('collapsed', collapsed); button.textContent = collapsed ? 'Show' : 'Hide'; button.setAttribute('aria-expanded', String(!collapsed)); };
+            apply(localStorage.getItem(key) === '1');
+            button.addEventListener('click', () => { const collapsed = !article.classList.contains('collapsed'); apply(collapsed); localStorage.setItem(key, collapsed ? '1' : '0'); });
+            article.querySelector('h3').appendChild(button);
+        });
+    }
 
     function renderState() {
         pendingState = null;
@@ -498,5 +510,6 @@
         }
     }).catch(() => {});
     installSectionFilters();
+    installCollapsibles();
     renderState();
 })();
