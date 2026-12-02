@@ -259,6 +259,26 @@
         ];
         byId('session-metrics').replaceChildren(...metrics.map(([label, value]) => { const item = document.createElement('div'); item.className = 'session-metric'; const span = document.createElement('span'); span.textContent = label; const strong = document.createElement('strong'); strong.textContent = value; item.append(span, strong); return item; }));
     }
+    function download(name, type, content) {
+        const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([content], { type })); link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+    const csvCell = (value) => `"${String(value == null ? '' : value).replace(/"/g, '""')}"`;
+    function exportData(kind) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        if (kind === 'state-json') {
+            const grids = Object.fromEntries([...decoder.grids].map(([id, blocks]) => [id, [...blocks.values()]]));
+            download(`fisb-state-${stamp}.json`, 'application/json', json({ exportedMs: Date.now(), stats: decoder.stats, texts: [...decoder.texts.values()], reports: [...decoder.reports.values()], crl: [...decoder.crl.values()], grids, stations: [...decoder.stations.values()], pendingSegments: [...decoder.segments.entries()] }));
+        } else if (kind.startsWith('events-')) {
+            const events = [...log.children].filter((row) => !row.hidden).map((row) => ({ time: row.querySelector('time').textContent, phase: row.querySelector('.phase').textContent, kind: row.querySelector('.kind').textContent, change: row.querySelector('.change').textContent, summary: row.querySelector('.summary').textContent, detail: row.querySelector('pre').textContent }));
+            if (kind === 'events-json') download(`fisb-events-${stamp}.json`, 'application/json', JSON.stringify(events, null, 2));
+            else download(`fisb-events-${stamp}.csv`, 'text/csv', ['time,phase,kind,change,summary,detail', ...events.map((event) => [event.time, event.phase, event.kind, event.change, event.summary, event.detail].map(csvCell).join(','))].join('\n'));
+        } else if (kind === 'stations-csv') {
+            const rows = [...decoder.stations.values()].map((station) => { const health = stationHealth(station, Date.now()); return [station.tisbSiteId, station.lat, station.lon, health.state, health.rate.toFixed(3), station.rssiDbm, station.uplinks, station.frames, station.errors, JSON.stringify(station.products || {})]; });
+            download(`fisb-stations-${stamp}.csv`, 'text/csv', ['site_id,latitude,longitude,health,packets_per_second,rssi_dbfs,uplinks,frames,errors,products', ...rows.map((row) => row.map(csvCell).join(','))].join('\n'));
+        } else {
+            download(`fisb-diagnostics-${stamp}.json`, 'application/json', json({ exportedMs: Date.now(), uptimeMs: Date.now() - sessionStartedMs, streamOpens, streamReconnects, streamBytes, replayDurationMs, bufferedEvents: pausedRows.length, decoderStats: decoder.stats }));
+        }
+    }
     function updatePauseControls() {
         pauseButton.textContent = paused ? `Resume (${pausedRows.length.toLocaleString()} buffered)` : 'Pause';
         byId('jump-live').hidden = !paused;
@@ -670,6 +690,7 @@
     byId('rssi-histogram').addEventListener('change', drawRssiChart);
     byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
     document.querySelectorAll('#station-table th').forEach((heading) => heading.addEventListener('click', () => { const key = heading.dataset.sort; stationTableSort = { key, direction: stationTableSort.key === key ? -stationTableSort.direction : key === 'station' || key === 'health' ? 1 : -1 }; scheduleState(); }));
+    document.querySelectorAll('[data-export]').forEach((button) => button.addEventListener('click', () => exportData(button.dataset.export)));
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
     document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
