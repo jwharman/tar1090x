@@ -420,7 +420,7 @@
             card = document.createElement('article');
             card.className = 'rssi-chart-card';
             card.dataset.station = series.key;
-            card.innerHTML = '<div class="rssi-chart-title"><div><h3></h3><small></small></div><div class="rssi-stats"><span>Rate <strong data-stat="rate">—</strong></span><span>Outages <strong data-stat="outages">—</strong></span><span>Current <strong data-stat="current">—</strong></span><span>Average <strong data-stat="average">—</strong></span><span>Minimum <strong data-stat="min">—</strong></span><span>Maximum <strong data-stat="max">—</strong></span></div></div><div class="chart-label">RSSI · dBFS</div><div class="chart-wrap"><canvas class="rssi-chart" role="img"></canvas></div><div class="chart-label">Packet rate · packets/second</div><div class="rate-wrap"><canvas class="rate-chart" role="img"></canvas></div>';
+            card.innerHTML = '<div class="rssi-chart-title"><div><h3></h3><small></small></div><div class="rssi-stats"><span>Rate <strong data-stat="rate">—</strong></span><span>Outages <strong data-stat="outages">—</strong></span><span>Current <strong data-stat="current">—</strong></span><span>Average <strong data-stat="average">—</strong></span><span>Median <strong data-stat="median">—</strong></span><span>P10–P90 <strong data-stat="percentiles">—</strong></span><span>σ <strong data-stat="deviation">—</strong></span><span>Min–Max <strong data-stat="range">—</strong></span></div></div><div class="chart-label">RSSI · dBFS</div><div class="chart-wrap"><canvas class="rssi-chart" role="img"></canvas></div><div class="chart-label">Packet rate · packets/second</div><div class="rate-wrap"><canvas class="rate-chart" role="img"></canvas></div><div class="histogram-panel"><div class="chart-label">RSSI distribution</div><div class="histogram-wrap"><canvas class="histogram-chart" role="img"></canvas></div></div>';
             container.appendChild(card);
         }
         const rssiPoints = series.points;
@@ -440,10 +440,16 @@
         const average = values.reduce((sum, value) => sum + value, 0) / values.length;
         const minimum = Math.min(...values);
         const maximum = Math.max(...values);
+        const sorted = [...values].sort((a, b) => a - b);
+        const quantile = (fraction) => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * fraction))];
+        const median = quantile(.5), p10 = quantile(.1), p90 = quantile(.9);
+        const deviation = Math.sqrt(values.reduce((sum, value) => sum + (value - average) ** 2, 0) / values.length);
         card.querySelector('[data-stat="current"]').textContent = `${current.toFixed(1)} dBFS`;
         card.querySelector('[data-stat="average"]').textContent = `${average.toFixed(1)} dBFS`;
-        card.querySelector('[data-stat="min"]').textContent = `${minimum.toFixed(1)} dBFS`;
-        card.querySelector('[data-stat="max"]').textContent = `${maximum.toFixed(1)} dBFS`;
+        card.querySelector('[data-stat="median"]').textContent = `${median.toFixed(1)} dBFS`;
+        card.querySelector('[data-stat="percentiles"]').textContent = `${p10.toFixed(1)}–${p90.toFixed(1)}`;
+        card.querySelector('[data-stat="deviation"]').textContent = `${deviation.toFixed(2)} dB`;
+        card.querySelector('[data-stat="range"]').textContent = `${minimum.toFixed(1)}–${maximum.toFixed(1)}`;
 
         const pad = { left: 52, right: 14, top: 12, bottom: 28 };
         const width = rect.width - pad.left - pad.right;
@@ -491,6 +497,8 @@
         context.stroke();
         context.fillStyle = '#fff'; context.beginPath(); context.arc(x(rssiPoints[rssiPoints.length - 1].time), y(current), 3, 0, Math.PI * 2); context.fill();
         drawPacketRate(card, rssiPoints, start, end, outages);
+        card.querySelector('.histogram-panel').hidden = !byId('rssi-histogram').checked;
+        if (byId('rssi-histogram').checked) drawHistogram(card, values, minimum, maximum);
     }
 
     function outageRanges(points, start, end) {
@@ -519,6 +527,17 @@
         context.fillStyle = '#53c7ff';
         rates.forEach((rate, index) => { const x = pad.left + index / rates.length * width, barWidth = Math.max(1, width / rates.length - 1), barHeight = rate / maximum * height; context.fillRect(x, pad.top + height - barHeight, barWidth, barHeight); });
         context.fillStyle = '#9fb0cf'; context.fillText(`bucket ${bucketMs / 1000}s`, rect.width - 72, rect.height - 6);
+    }
+
+    function drawHistogram(card, values, minimum, maximum) {
+        const canvas = card.querySelector('.histogram-chart'), rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
+        const context = canvas.getContext('2d'); context.scale(ratio, ratio); context.clearRect(0, 0, rect.width, rect.height);
+        const binWidth = 1, low = Math.floor(minimum), high = Math.ceil(maximum), bins = new Array(Math.max(1, high - low + 1)).fill(0);
+        values.forEach((value) => bins[Math.max(0, Math.min(bins.length - 1, Math.floor((value - low) / binWidth)))]++);
+        const peak = Math.max(...bins), pad = { left: 42, right: 12, top: 8, bottom: 20 }, width = rect.width - pad.left - pad.right, height = rect.height - pad.top - pad.bottom;
+        context.fillStyle = '#49d17d'; bins.forEach((count, index) => { const bar = count / peak * height, x = pad.left + index / bins.length * width; context.fillRect(x, pad.top + height - bar, Math.max(1, width / bins.length - 1), bar); });
+        context.fillStyle = '#9fb0cf'; context.font = '10px system-ui,sans-serif'; context.fillText(`${low} dBFS`, pad.left, rect.height - 5); context.fillText(`${high} dBFS`, rect.width - pad.right - 48, rect.height - 5);
     }
 
     decoder.on((kind, item) => {
@@ -552,6 +571,7 @@
     byId('clear').addEventListener('click', () => log.replaceChildren());
     byId('rssi-window').addEventListener('change', (event) => { rssiWindowMs = Number(event.target.value) * 60000; drawRssiChart(); });
     byId('rssi-shared-scale').addEventListener('change', drawRssiChart);
+    byId('rssi-histogram').addEventListener('change', drawRssiChart);
     byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
     document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
