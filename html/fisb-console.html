@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>PlanePlotter FIS-B Console</title>
   <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
-  <link rel="stylesheet" href="fisb-console.css?v=19">
+  <link rel="stylesheet" href="fisb-console.css?v=20">
 </head>
 <body>
   <a class="skip-link" href="#decoded-state">Skip to decoded state</a>
@@ -25,13 +25,13 @@
 
   <main>
     <section class="status-grid" aria-label="Connection and decoder status">
-      <div><span>Stream</span><strong id="connection" class="connecting">Connecting</strong></div>
-      <div><span>Phase</span><strong id="phase">Cached replay</strong></div>
-      <div><span>Uplinks</span><strong id="uplinks">0</strong></div>
-      <div><span>Frames</span><strong id="frames">0</strong></div>
-      <div><span>Products</span><strong id="products">0</strong></div>
-      <div><span>Decode errors</span><strong id="errors">0</strong></div>
-      <div><span>Last received</span><strong id="last-received">—</strong></div>
+      <div class="status-primary"><span>Stream health</span><strong id="connection" class="connecting" aria-live="polite">● Connecting</strong></div>
+      <div class="status-primary"><span>Phase</span><strong id="phase">Cached replay</strong></div>
+      <div class="status-secondary"><span>Uplinks</span><strong id="uplinks">0</strong></div>
+      <div class="status-secondary"><span>Frames</span><strong id="frames">0</strong></div>
+      <div class="status-secondary"><span>Products</span><strong id="products">0</strong></div>
+      <div class="status-primary"><span>Decode errors</span><strong id="errors">0</strong></div>
+      <div class="status-primary"><span>Last received</span><strong id="last-received">—</strong></div>
     </section>
 
     <section id="watchlist-section" class="watchlist-section">
@@ -124,6 +124,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=11"></script>
-  <script src="fisb-console.js?v=58"></script>
+  <script src="fisb-console.js?v=59"></script>
 </body>
 </html>

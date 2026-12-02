@@ -564,7 +564,8 @@
     }
     function renderAlerts() {
         byId('alert-count').textContent = alerts.length;
-        byId('alerts').replaceChildren(...alerts.map((alert) => { const item = document.createElement('div'); item.className = 'alert-item'; const title = document.createElement('b'); title.textContent = alert.title; const detail = document.createElement('small'); detail.textContent = `${time(alert.timeMs)} · ${alert.detail}`; item.append(title, detail); return item; }));
+        if (!alerts.length) { const empty = document.createElement('div'); empty.className = 'alert-empty'; empty.textContent = 'No alert rules have matched during this browser session.'; byId('alerts').replaceChildren(empty); return; }
+        byId('alerts').replaceChildren(...alerts.map((alert) => { const item = document.createElement('div'); item.className = 'alert-item'; const title = document.createElement('b'); title.textContent = `! ${alert.title}`; const detail = document.createElement('small'); detail.textContent = `${time(alert.timeMs)} · ${alert.detail}`; item.append(title, detail); return item; }));
     }
     function evaluateProductAlert(kind, item) {
         if (!item) return;
@@ -886,8 +887,8 @@
         scheduleState();
     });
     const events = new EventSource('/fisb/events');
-    events.onopen = () => { streamOpens++; if (streamOpens > 1) streamReconnects++; connectionLostMs = 0; reconnectAttempts = 0; renderConnectionBanner(); byId('connection').textContent = 'Connected'; byId('connection').className = 'open'; };
-    events.onerror = () => { if (!connectionLostMs) connectionLostMs = Date.now(); reconnectAttempts++; renderConnectionBanner(); byId('connection').textContent = 'Reconnecting'; byId('connection').className = 'error'; };
+    events.onopen = () => { streamOpens++; if (streamOpens > 1) streamReconnects++; connectionLostMs = 0; reconnectAttempts = 0; renderConnectionBanner(); byId('connection').textContent = '● Connected'; byId('connection').className = 'open'; };
+    events.onerror = () => { if (!connectionLostMs) connectionLostMs = Date.now(); reconnectAttempts++; renderConnectionBanner(); byId('connection').textContent = '↻ Reconnecting'; byId('connection').className = 'error'; };
     events.addEventListener('replay-complete', () => {
         replaying = false;
         replayDurationMs = Date.now() - replayStartedMs;
