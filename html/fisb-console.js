@@ -15,6 +15,7 @@
     let receivedMs = 0;
     const rssiSeries = new Map();
     const RSSI_RETENTION_MS = 60 * 60 * 1000;
+    const OUTAGE_GAP_MS = 5000;
     let rssiWindowMs = 15 * 60 * 1000;
     let rssiPaused = false;
     let chartFrame = null;
@@ -419,7 +420,7 @@
             card = document.createElement('article');
             card.className = 'rssi-chart-card';
             card.dataset.station = series.key;
-            card.innerHTML = '<div class="rssi-chart-title"><div><h3></h3><small></small></div><div class="rssi-stats"><span>Rate <strong data-stat="rate">—</strong></span><span>Current <strong data-stat="current">—</strong></span><span>Average <strong data-stat="average">—</strong></span><span>Minimum <strong data-stat="min">—</strong></span><span>Maximum <strong data-stat="max">—</strong></span></div></div><div class="chart-label">RSSI · dBFS</div><div class="chart-wrap"><canvas class="rssi-chart" role="img"></canvas></div><div class="chart-label">Packet rate · packets/second</div><div class="rate-wrap"><canvas class="rate-chart" role="img"></canvas></div>';
+            card.innerHTML = '<div class="rssi-chart-title"><div><h3></h3><small></small></div><div class="rssi-stats"><span>Rate <strong data-stat="rate">—</strong></span><span>Outages <strong data-stat="outages">—</strong></span><span>Current <strong data-stat="current">—</strong></span><span>Average <strong data-stat="average">—</strong></span><span>Minimum <strong data-stat="min">—</strong></span><span>Maximum <strong data-stat="max">—</strong></span></div></div><div class="chart-label">RSSI · dBFS</div><div class="chart-wrap"><canvas class="rssi-chart" role="img"></canvas></div><div class="chart-label">Packet rate · packets/second</div><div class="rate-wrap"><canvas class="rate-chart" role="img"></canvas></div>';
             container.appendChild(card);
         }
         const rssiPoints = series.points;
@@ -449,6 +450,9 @@
         const height = rect.height - pad.top - pad.bottom;
         const end = Math.max(Date.now(), rssiPoints[rssiPoints.length - 1].time);
         const start = end - rssiWindowMs;
+        const outages = outageRanges(rssiPoints, start, end);
+        const outageSeconds = outages.reduce((total, outage) => total + outage.stop - outage.start, 0) / 1000;
+        card.querySelector('[data-stat="outages"]').textContent = `${outages.length} · ${outageSeconds.toFixed(0)}s`;
         const recentPackets = rssiPoints.filter((point) => point.time >= end - 60000).length;
         card.querySelector('[data-stat="rate"]').textContent = `${(recentPackets / 60).toFixed(2)} pkt/s`;
         const scaleValues = sharedValues || values;
@@ -458,6 +462,9 @@
         const high = Math.max(-20, ceiling);
         const x = (timestamp) => pad.left + Math.max(0, Math.min(1, (timestamp - start) / rssiWindowMs)) * width;
         const y = (value) => pad.top + (high - value) / (high - low) * height;
+
+        context.fillStyle = '#ff667826';
+        outages.forEach((outage) => context.fillRect(x(outage.start), pad.top, Math.max(1, x(outage.stop) - x(outage.start)), height));
 
         context.font = '11px system-ui,sans-serif';
         context.fillStyle = '#9fb0cf';
@@ -483,10 +490,18 @@
         rssiPoints.forEach((point, index) => { const px = x(point.time), py = y(point.value); if (index) context.lineTo(px, py); else context.moveTo(px, py); });
         context.stroke();
         context.fillStyle = '#fff'; context.beginPath(); context.arc(x(rssiPoints[rssiPoints.length - 1].time), y(current), 3, 0, Math.PI * 2); context.fill();
-        drawPacketRate(card, rssiPoints, start, end);
+        drawPacketRate(card, rssiPoints, start, end, outages);
     }
 
-    function drawPacketRate(card, points, start, end) {
+    function outageRanges(points, start, end) {
+        const ranges = [], visible = points.filter((point) => point.time >= start && point.time <= end).sort((a, b) => a.time - b.time);
+        let previous = start;
+        for (const point of visible) { if (point.time - previous > OUTAGE_GAP_MS) ranges.push({ start: previous, stop: point.time }); previous = point.time; }
+        if (end - previous > OUTAGE_GAP_MS) ranges.push({ start: previous, stop: end });
+        return ranges;
+    }
+
+    function drawPacketRate(card, points, start, end, outages) {
         const canvas = card.querySelector('.rate-chart');
         canvas.setAttribute('aria-label', `UAT packet rate over time for ${card.querySelector('h3').textContent}`);
         const rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
@@ -497,6 +512,8 @@
         for (const point of points) { const index = Math.floor((point.time - start) / bucketMs); if (index >= 0 && index < buckets.length) buckets[index]++; }
         const rates = buckets.map((count) => count / (bucketMs / 1000)), maximum = Math.max(1, ...rates);
         const pad = { left: 52, right: 14, top: 8, bottom: 22 }, width = rect.width - pad.left - pad.right, height = rect.height - pad.top - pad.bottom;
+        const xTime = (timestamp) => pad.left + (timestamp - start) / (end - start) * width;
+        context.fillStyle = '#ff667826'; outages.forEach((outage) => context.fillRect(xTime(outage.start), pad.top, Math.max(1, xTime(outage.stop) - xTime(outage.start)), height));
         context.font = '10px system-ui,sans-serif'; context.fillStyle = '#9fb0cf'; context.strokeStyle = '#23375f'; context.lineWidth = 1;
         for (let step = 0; step <= 2; step++) { const value = maximum * step / 2, y = pad.top + height - step / 2 * height; context.beginPath(); context.moveTo(pad.left, y); context.lineTo(rect.width - pad.right, y); context.stroke(); context.fillText(value.toFixed(1), 8, y + 3); }
         context.fillStyle = '#53c7ff';
