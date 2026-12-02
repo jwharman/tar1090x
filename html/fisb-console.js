@@ -114,6 +114,25 @@
         return node;
     }
 
+    function notamCategory(text) {
+        const value = String(text || '').toUpperCase();
+        if (/\b(RWY|RUNWAY)\b/.test(value)) return 'Runway';
+        if (/\b(TWY|TAXIWAY|APRON|RAMP)\b/.test(value)) return 'Taxiway';
+        if (/\b(LGT|LIGHT|PAPI|VASI|REIL|MALSR|ALS)\b/.test(value)) return 'Lighting';
+        if (/\b(VOR|VORTAC|TACAN|NDB|ILS|LOC|DME|NAV)\b/.test(value)) return 'Navigation';
+        if (/\b(COM|FREQ|ATIS|AWOS|ASOS|RDO|RADIO)\b/.test(value)) return 'Communications';
+        if (/\b(OBST|TOWER|CRANE|WIND TURBINE)\b/.test(value)) return 'Obstacle';
+        if (/\b(TFR|AIRSPACE|SECURITY|SPECIAL SECURITY|RESTRICTED)\b/.test(value)) return 'Airspace / security';
+        return 'General';
+    }
+
+    function notamStateItem(item) {
+        const category = notamCategory(item.text);
+        const node = stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item);
+        const badge = document.createElement('span'); badge.className = `notam-badge ${category.toLowerCase().replace(/[^a-z]+/g, '-')}`; badge.textContent = category; node.querySelector('b').append(' ', badge);
+        return node;
+    }
+
     function summary(kind, item) {
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
         if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
@@ -237,7 +256,7 @@
         replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
         replaceList('tafs', tafs.map(tafStateItem));
         replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('notam-reports', notamReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('notam-reports', notamReports.map(notamStateItem));
         replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('reports', reports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('airmet-reports', airmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
