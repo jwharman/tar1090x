@@ -182,10 +182,10 @@
 
     function stationIdentity(header) {
         if (!header || (!header.lat && !header.lon)) return { key: 'unknown', label: 'Unknown ground station' };
-        const coordinates = `${header.lat.toFixed(4)}, ${header.lon.toFixed(4)}`;
+        const key = `${header.lat.toFixed(4)},${header.lon.toFixed(4)}`;
         const label = stationLabel(header);
         const range = distanceAndBearing(receiverPosition, [header.lat, header.lon]);
-        return { key: coordinates, label: range ? `${label} · ${range}` : label };
+        return { key, label: range ? `${label} · ${range}` : label };
     }
 
     function addRssi(timestamp, value, header) {
