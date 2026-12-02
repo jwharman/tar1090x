@@ -19,6 +19,7 @@
     let rssiPaused = false;
     let chartFrame = null;
     let receiverPosition = null;
+    let currentDetail = null;
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -197,9 +198,22 @@
         });
     }
 
+    function decodedDetail(detail) {
+        if (!detail) return 'No decoded detail available.';
+        if (detail.kind === 'METAR') return metarSummary(detail);
+        if (detail.kind === 'TAF') return `Forecast station: ${detail.id || 'Unknown'}\nIssued/valid time: ${dateTime(detail.timeMs)}\nExpires: ${dateTime(detail.expiresMs)}`;
+        if (detail.productId != null && detail.number != null) return [`Product: ${detail.product || productName(detail.productId)}`, `Location: ${detail.location || 'Area/route product'}`, `Report: ${detail.year}/${detail.number}`, `Category: ${F.reportCategory(detail)}`, `Graphic records: ${(detail.shapes || []).length}`, `Received: ${dateTime(detail.rxMs)}`, `Expires: ${dateTime(detail.expiresMs)}`].join('\n');
+        if (detail.tisbSiteId != null) return `${stationLabel(detail)}\n${stationCoverage(detail)}\nFrames: ${detail.frames || 0}\nDecode errors: ${detail.errors || 0}`;
+        return summary(detail.kind || detail.product || 'item', detail);
+    }
+    function renderDetail(view) {
+        document.querySelectorAll('[data-detail-view]').forEach((button) => button.classList.toggle('active', button.dataset.detailView === view));
+        byId('detail-content').textContent = view === 'json' ? json(currentDetail) : view === 'original' ? (currentDetail && currentDetail.text || 'No original text is available for this item.') : decodedDetail(currentDetail);
+    }
     function openDetail(title, detail) {
+        currentDetail = detail;
         byId('detail-title').textContent = title;
-        byId('detail-content').textContent = json(detail);
+        renderDetail('decoded');
         byId('detail-dialog').showModal();
     }
     function detailPosition(detail) {
@@ -500,6 +514,7 @@
     byId('rssi-shared-scale').addEventListener('change', drawRssiChart);
     byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
+    document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
