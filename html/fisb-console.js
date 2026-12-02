@@ -23,6 +23,10 @@
     let receiverPosition = null;
     let currentDetail = null;
     let stationTableSort = { key: 'rate', direction: -1 };
+    const eventHistory = [];
+    const repeatHistory = [];
+    let activeStationLabel = '';
+    let lastRepeatedCount = 0;
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -192,6 +196,7 @@
     }
 
     function addEvent(kind, item, timestamp) {
+        if (!replaying) eventHistory.push({ time: timestamp || Date.now(), kind: item && (item.product || item.kind) || kind, change: item && item.changeType || kind, station: activeStationLabel || 'Unknown station' });
         const row = template.content.firstElementChild.cloneNode(true);
         row.dataset.kind = kind;
         row.dataset.search = `${kind} ${summary(kind, item)} ${json(item)}`.toLowerCase();
@@ -220,6 +225,23 @@
         row.hidden = (kind !== 'all' && row.dataset.kind !== kind) || (term && !row.dataset.search.includes(term));
     }
     function filterAll() { [...log.children].forEach(applyFilter); }
+    function renderEventRates() {
+        const now = Date.now(), cutoff = now - 60000;
+        while (eventHistory.length && eventHistory[0].time < cutoff) eventHistory.shift();
+        const repeated = decoder.stats.dispositions.repeated;
+        if (repeated > lastRepeatedCount) repeatHistory.push({ time: now, count: repeated - lastRepeatedCount });
+        lastRepeatedCount = repeated;
+        while (repeatHistory.length && repeatHistory[0].time < cutoff) repeatHistory.shift();
+        const groups = [];
+        const addGroups = (label, key) => {
+            const counts = new Map(); eventHistory.forEach((event) => counts.set(event[key], (counts.get(event[key]) || 0) + 1));
+            [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).forEach(([name, count]) => groups.push([`${label}: ${name}`, count]));
+        };
+        groups.push(['Live decoded', eventHistory.length]);
+        addGroups('Type', 'kind'); addGroups('Station', 'station'); addGroups('Change', 'change');
+        groups.push(['Repeated', repeatHistory.reduce((sum, item) => sum + item.count, 0)]);
+        byId('event-rates').replaceChildren(...groups.map(([label, count]) => { const chip = document.createElement('span'); chip.className = 'rate-chip'; chip.textContent = `${label} `; const strong = document.createElement('strong'); strong.textContent = `${count}/min`; chip.appendChild(strong); return chip; }));
+    }
     function updatePauseControls() {
         pauseButton.textContent = paused ? `Resume (${pausedRows.length.toLocaleString()} buffered)` : 'Pause';
         byId('jump-live').hidden = !paused;
@@ -599,6 +621,7 @@
     events.onerror = () => { byId('connection').textContent = 'Reconnecting'; byId('connection').className = 'error'; };
     events.addEventListener('replay-complete', () => {
         replaying = false;
+        lastRepeatedCount = decoder.stats.dispositions.repeated;
         byId('phase').textContent = 'Live';
         decoder.expire(Date.now());
         scheduleState();
@@ -609,7 +632,10 @@
         if (!message.hex || message.hex.length !== 1104) return;
         receivedMs = message.received_ms || Date.now();
         const payload = F.deinterleave(message.hex);
+        const packetHeader = F.decode.uplinkHeader(payload);
+        activeStationLabel = stationIdentity(packetHeader).label;
         const header = decoder.ingestUplink(payload, { timestampMs: receivedMs, rssiDbm: message.rssi_dbfs });
+        activeStationLabel = '';
         addRssi(receivedMs, Number(message.rssi_dbfs), header);
         scheduleState();
     };
@@ -630,6 +656,7 @@
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
+    setInterval(renderEventRates, 1000);
     fetch('data/receiver.json').then((response) => response.ok ? response.json() : null).then((receiver) => {
         if (receiver && Number.isFinite(receiver.lat) && Number.isFinite(receiver.lon)) {
             receiverPosition = [receiver.lat, receiver.lon];
@@ -638,5 +665,6 @@
     }).catch(() => {});
     installSectionFilters();
     installCollapsibles();
+    renderEventRates();
     renderState();
 })();
