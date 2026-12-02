@@ -33,7 +33,9 @@
     let preferences;
     try { preferences = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}'); } catch (_) { preferences = {}; }
     preferences.watchlist ||= [];
+    preferences.alertRules = Object.assign({ flightCategory: true, runway: true, sigmetRadiusNm: 100, stationSeconds: 30, rssiDbfs: -45 }, preferences.alertRules);
     const currentWatchItems = new Map();
+    const alerts = [], activeAlertStates = new Set(), metarCategories = new Map();
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -57,6 +59,12 @@
         const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
         const bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
         return `${distanceNm.toFixed(1)} NM · ${bearing.toFixed(0).padStart(3, '0')}°`;
+    }
+    function distanceNm(from, to) {
+        if (!from || !to) return Infinity;
+        const radians = (degrees) => degrees * Math.PI / 180, lat1 = radians(from[0]), lat2 = radians(to[0]), dLat = lat2 - lat1, dLon = radians(to[1] - from[1]);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+        return 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     function stationLabel(station) {
@@ -400,6 +408,38 @@
             item.append(title, meta, remove); if (current) item.addEventListener('click', () => openDetail(current.title, current.detail)); return item;
         }));
     }
+    function raiseAlert(key, title, detail) {
+        if (activeAlertStates.has(key)) return;
+        activeAlertStates.add(key); alerts.unshift({ key, title, detail, timeMs: Date.now() }); if (alerts.length > 100) alerts.length = 100; renderAlerts();
+    }
+    function renderAlerts() {
+        byId('alert-count').textContent = alerts.length;
+        byId('alerts').replaceChildren(...alerts.map((alert) => { const item = document.createElement('div'); item.className = 'alert-item'; const title = document.createElement('b'); title.textContent = alert.title; const detail = document.createElement('small'); detail.textContent = `${time(alert.timeMs)} · ${alert.detail}`; item.append(title, detail); return item; }));
+    }
+    function evaluateProductAlert(kind, item) {
+        if (!item) return;
+        if (kind === 'text' && item.kind === 'METAR') {
+            const previous = metarCategories.get(item.id); metarCategories.set(item.id, item.category);
+            if (!replaying && preferences.alertRules.flightCategory && preferences.watchlist.includes(`airport:${item.id}`) && previous && previous !== item.category && /^(IFR|LIFR)$/.test(item.category || '')) raiseAlert(`flight:${item.id}:${item.timeMs}`, `${item.id} entered ${item.category}`, item.text);
+        }
+        if (replaying || kind !== 'report') return;
+        const watched = item.location && preferences.watchlist.includes(`airport:${item.location}`);
+        if (preferences.alertRules.runway && watched && /\b(RWY|RUNWAY)\b.*\b(CLSD|CLOSED)\b/i.test(item.text || '')) raiseAlert(`runway:${item.key}:${item.text}`, `${item.location} runway closure`, item.text);
+        if (F.reportCategory(item) === 'sigmet' && preferences.alertRules.sigmetRadiusNm > 0 && receiverPosition) {
+            const outline = F.reportOutlines(item)[0], position = outline && (outline.center || outline.points && outline.points[0]) || F.stationPosition(item.location, decoder);
+            const range = distanceNm(receiverPosition, position);
+            if (range <= preferences.alertRules.sigmetRadiusNm) raiseAlert(`sigmet:${item.key}:${item.text}`, `SIGMET within ${range.toFixed(0)} NM`, item.text || item.product);
+        }
+    }
+    function evaluateStationAlerts() {
+        if (replaying) return;
+        const now = Date.now();
+        for (const station of decoder.stations.values()) {
+            const outageKey = `station:${station.key}:outage`, rssiKey = `station:${station.key}:rssi`, age = (now - station.rxMs) / 1000;
+            if (preferences.alertRules.stationSeconds > 0 && age >= preferences.alertRules.stationSeconds) raiseAlert(outageKey, `${stationLabel(station)} unavailable`, `No uplink received for ${age.toFixed(0)} seconds`); else activeAlertStates.delete(outageKey);
+            if (Number.isFinite(station.rssiDbm) && station.rssiDbm < preferences.alertRules.rssiDbfs) raiseAlert(rssiKey, `${stationLabel(station)} low RSSI`, `${station.rssiDbm.toFixed(1)} dBFS`); else activeAlertStates.delete(rssiKey);
+        }
+    }
     function sortState() {
         const mode = byId('state-sort').value;
         document.querySelectorAll('.state-list,.product-list').forEach((list) => {
@@ -688,6 +728,7 @@
 
     decoder.on((kind, item) => {
         if (kind !== 'station' && kind !== 'grid') addEvent(kind, item, (item && (item.rxMs || item.timeMs)) || receivedMs);
+        evaluateProductAlert(kind, item);
         scheduleState();
     });
     const events = new EventSource('/fisb/events');
@@ -722,6 +763,11 @@
     byId('rssi-window').value = String(preferences.rssiWindowMinutes || 15);
     byId('rssi-shared-scale').checked = !!preferences.rssiSharedScale;
     byId('rssi-histogram').checked = !!preferences.rssiHistogram;
+    byId('alert-flight-category').checked = !!preferences.alertRules.flightCategory;
+    byId('alert-runway').checked = !!preferences.alertRules.runway;
+    byId('alert-sigmet-radius').value = preferences.alertRules.sigmetRadiusNm;
+    byId('alert-station-seconds').value = preferences.alertRules.stationSeconds;
+    byId('alert-rssi').value = preferences.alertRules.rssiDbfs;
     rssiWindowMs = Number(byId('rssi-window').value) * 60000;
     typeFilter.addEventListener('change', () => { preferences.eventType = typeFilter.value; savePreferences(); filterAll(); });
     search.addEventListener('input', () => { preferences.search = search.value; savePreferences(); filterAll(); filterState(); });
@@ -735,6 +781,11 @@
     byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
     document.querySelectorAll('#station-table th').forEach((heading) => heading.addEventListener('click', () => { const key = heading.dataset.sort; stationTableSort = { key, direction: stationTableSort.key === key ? -stationTableSort.direction : key === 'station' || key === 'health' ? 1 : -1 }; scheduleState(); }));
     document.querySelectorAll('[data-export]').forEach((button) => button.addEventListener('click', () => exportData(button.dataset.export)));
+    const saveAlertRules = () => {
+        preferences.alertRules = { flightCategory: byId('alert-flight-category').checked, runway: byId('alert-runway').checked, sigmetRadiusNm: Number(byId('alert-sigmet-radius').value), stationSeconds: Number(byId('alert-station-seconds').value), rssiDbfs: Number(byId('alert-rssi').value) };
+        savePreferences();
+    };
+    document.querySelectorAll('.alert-rules input').forEach((input) => input.addEventListener('change', saveAlertRules));
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
     document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
@@ -742,6 +793,7 @@
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
     setInterval(renderEventRates, 1000);
     setInterval(renderSessionMetrics, 1000);
+    setInterval(evaluateStationAlerts, 1000);
     fetch('data/receiver.json').then((response) => response.ok ? response.json() : null).then((receiver) => {
         if (receiver && Number.isFinite(receiver.lat) && Number.isFinite(receiver.lon)) {
             receiverPosition = [receiver.lat, receiver.lon];
@@ -752,5 +804,6 @@
     installCollapsibles();
     renderEventRates();
     renderSessionMetrics();
+    renderAlerts();
     renderState();
 })();
