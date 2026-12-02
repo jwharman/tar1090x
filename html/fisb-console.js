@@ -8,7 +8,11 @@
     const typeFilter = document.querySelector('#type-filter');
     const search = document.querySelector('#search');
     const pauseButton = document.querySelector('#pause');
-    const MAX_EVENTS = 1000;
+    const MAX_EVENTS = 600;
+    const MAX_RENDERED_ITEMS = 300;
+    const MAX_RSSI_POINTS_PER_STATION = 12000;
+    const MEMORY_SOFT_CAP_BYTES = 256 * 1024 * 1024;
+    const MEMORY_LIMITS = { texts: 1500, reports: 3000, crl: 500, segments: 250, gridBlocks: 5000, alertStates: 500 };
     let replaying = true;
     let paused = false;
     const pausedRows = [];
@@ -30,6 +34,7 @@
     const sessionStartedMs = Date.now();
     let streamOpens = 0, streamReconnects = 0, streamBytes = 0, replayStartedMs = Date.now(), replayDurationMs = 0;
     let connectionLostMs = 0, reconnectAttempts = 0;
+    let memoryPurgeRuns = 0, memoryPurgedItems = 0, lastMemoryPurgeMs = 0;
     const PREFERENCES_KEY = 'fisbConsolePreferences';
     let preferences;
     try { preferences = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}'); } catch (_) { preferences = {}; }
@@ -50,6 +55,34 @@
     }, 2);
     const productName = (id) => F.PRODUCT_NAMES[id] || `Product ${id}`;
     const savePreferences = () => localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
+    const displayItems = (items) => items.slice(0, MAX_RENDERED_ITEMS);
+
+    function trimMap(map, maximum, timestamp) {
+        if (map.size <= maximum) return 0;
+        const remove = map.size - maximum;
+        [...map.entries()].sort((a, b) => timestamp(a[1]) - timestamp(b[1])).slice(0, remove).forEach(([key]) => map.delete(key));
+        return remove;
+    }
+    function enforceMemoryLimits() {
+        const heap = performance.memory && performance.memory.usedJSHeapSize || 0;
+        const factor = heap > MEMORY_SOFT_CAP_BYTES ? .5 : 1;
+        let purged = 0;
+        const limit = (name) => Math.max(1, Math.floor(MEMORY_LIMITS[name] * factor));
+        purged += trimMap(decoder.texts, limit('texts'), (item) => item.rxMs || item.timeMs || 0);
+        purged += trimMap(decoder.reports, limit('reports'), (item) => item.rxMs || 0);
+        purged += trimMap(decoder.crl, limit('crl'), (item) => item.rxMs || 0);
+        purged += trimMap(decoder.segments, limit('segments'), (item) => item.expiresMs || 0);
+        for (const blocks of decoder.grids.values()) purged += trimMap(blocks, limit('gridBlocks'), (item) => item.rxMs || item.timeMs || 0);
+        const pointLimit = Math.max(1000, Math.floor(MAX_RSSI_POINTS_PER_STATION * factor));
+        for (const series of rssiSeries.values()) { const remove = Math.max(0, series.points.length - pointLimit); if (remove) { series.points.splice(0, remove); purged += remove; } }
+        const stateLimit = limit('alertStates'); while (activeAlertStates.size > stateLimit) { activeAlertStates.delete(activeAlertStates.values().next().value); purged++; }
+        if (heap > MEMORY_SOFT_CAP_BYTES) {
+            while (log.children.length > 300) { log.lastElementChild.remove(); purged++; }
+            if (pausedRows.length > 300) { purged += pausedRows.length - 300; pausedRows.splice(0, pausedRows.length - 300); }
+            if (alerts.length > 50) { purged += alerts.length - 50; alerts.length = 50; renderAlerts(); }
+        }
+        if (purged) { memoryPurgeRuns++; memoryPurgedItems += purged; lastMemoryPurgeMs = Date.now(); scheduleState(); }
+    }
 
     function distanceAndBearing(from, to) {
         if (!from || !to) return '';
@@ -271,7 +304,8 @@
             ['Replay duration', replayDurationMs ? `${(replayDurationMs / 1000).toFixed(1)}s` : replaying ? 'In progress' : '—'], ['Stream received', `${(streamBytes / 1048576).toFixed(2)} MiB`],
             ['Text products', decoder.texts.size.toLocaleString()], ['Advisories', decoder.reports.size.toLocaleString()], ['CRLs', decoder.crl.size.toLocaleString()],
             ['Grid blocks', [...decoder.grids.values()].reduce((sum, blocks) => sum + blocks.size, 0).toLocaleString()], ['Pending segments', decoder.segments.size.toLocaleString()],
-            ['Buffered events', pausedRows.length.toLocaleString()], ['Browser heap', heap ? `${(heap / 1048576).toFixed(1)} MiB` : 'Unavailable'],
+            ['Buffered events', pausedRows.length.toLocaleString()], ['Browser heap', heap ? `${(heap / 1048576).toFixed(1)} MiB / 256 MiB soft cap` : 'Unavailable'],
+            ['Memory purges', `${memoryPurgeRuns} runs · ${memoryPurgedItems.toLocaleString()} items`], ['Last memory purge', lastMemoryPurgeMs ? time(lastMemoryPurgeMs) : 'Not needed'],
         ];
         byId('session-metrics').replaceChildren(...metrics.map(([label, value]) => { const item = document.createElement('div'); item.className = 'session-metric'; const span = document.createElement('span'); span.textContent = label; const strong = document.createElement('strong'); strong.textContent = value; item.append(span, strong); return item; }));
     }
@@ -529,15 +563,15 @@
             ...Object.entries(decoder.stats.unknownFrames).map(([id, count]) => ({ title: `Unknown frame type ${id}`, meta: `${count} frame(s)`, body: 'Frame type is not a decoded FIS-B information frame.' })),
             ...stations.filter((station) => station.errors).map((station) => ({ title: `${stationLabel(station)} errors`, meta: `${station.errors} malformed frame(s)`, body: `${station.frames} total frames from this station` })),
         ];
-        replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
-        replaceList('tafs', tafs.map(tafStateItem));
-        replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('notam-reports', notamReports.map(notamStateItem));
-        replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('reports', reports.map(advisoryStateItem));
-        replaceList('airmet-reports', airmetReports.map(advisoryStateItem));
-        replaceList('sigmet-reports', sigmetReports.map(advisoryStateItem));
-        replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('metars', displayItems(metars).map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
+        replaceList('tafs', displayItems(tafs).map(tafStateItem));
+        replaceList('texts', displayItems(texts).map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('notam-reports', displayItems(notamReports).map(notamStateItem));
+        replaceList('sua-reports', displayItems(suaReports).map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('reports', displayItems(reports).map(advisoryStateItem));
+        replaceList('airmet-reports', displayItems(airmetReports).map(advisoryStateItem));
+        replaceList('sigmet-reports', displayItems(sigmetReports).map(advisoryStateItem));
+        replaceList('security-reports', displayItems(securityReports).map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels', item)));
         replaceList('stations', stations.map((item) => {
             const health = stationHealth(item, Date.now());
@@ -565,7 +599,7 @@
         byId('products').textContent = Object.values(decoder.stats.products).reduce((sum, count) => sum + count, 0).toLocaleString();
         byId('errors').textContent = decoder.stats.errors.toLocaleString();
         byId('last-received').textContent = time(receivedMs);
-        byId('state-note').textContent = `Updated ${time(Date.now())}; expired products are omitted`;
+        byId('state-note').textContent = `Updated ${time(Date.now())}; expired products omitted; up to ${MAX_RENDERED_ITEMS} cards shown per section`;
         renderStationComparison(stations);
         renderWatchlist();
         sortState();
@@ -592,6 +626,7 @@
             series.label = identity.label;
         }
         series.points.push({ time: timestamp, value });
+        if (series.points.length > MAX_RSSI_POINTS_PER_STATION) series.points.splice(0, series.points.length - MAX_RSSI_POINTS_PER_STATION);
         const cutoff = timestamp - RSSI_RETENTION_MS;
         while (series.points.length && series.points[0].time < cutoff) series.points.shift();
         if (!rssiPaused && !chartFrame) chartFrame = requestAnimationFrame(drawRssiChart);
@@ -772,6 +807,7 @@
         const header = decoder.ingestUplink(payload, { timestampMs: receivedMs, rssiDbm: message.rssi_dbfs });
         activeStationLabel = '';
         addRssi(receivedMs, Number(message.rssi_dbfs), header);
+        if (decoder.stats.uplinks % 500 === 0) enforceMemoryLimits();
         scheduleState();
     };
 
@@ -822,6 +858,7 @@
     setInterval(renderSessionMetrics, 1000);
     setInterval(evaluateStationAlerts, 1000);
     setInterval(renderConnectionBanner, 1000);
+    setInterval(enforceMemoryLimits, 15000);
     fetch('data/receiver.json').then((response) => response.ok ? response.json() : null).then((receiver) => {
         if (receiver && Number.isFinite(receiver.lat) && Number.isFinite(receiver.lon)) {
             receiverPosition = [receiver.lat, receiver.lon];
