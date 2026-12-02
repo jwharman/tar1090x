@@ -16,6 +16,7 @@
     const rssiSeries = new Map();
     const RSSI_WINDOW_MS = 15 * 60 * 1000;
     let chartFrame = null;
+    let receiverPosition = null;
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -27,6 +28,25 @@
         return item;
     }, 2);
     const productName = (id) => F.PRODUCT_NAMES[id] || `Product ${id}`;
+
+    function distanceAndBearing(from, to) {
+        if (!from || !to) return '';
+        const radians = (degrees) => degrees * Math.PI / 180;
+        const lat1 = radians(from[0]), lat2 = radians(to[0]), deltaLat = lat2 - lat1, deltaLon = radians(to[1] - from[1]);
+        const a = Math.sin(deltaLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLon / 2) ** 2;
+        const distanceNm = 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        const y = Math.sin(deltaLon) * Math.cos(lat2);
+        const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
+        const bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+        return `${distanceNm.toFixed(1)} NM · ${bearing.toFixed(0).padStart(3, '0')}°`;
+    }
+
+    function stationLabel(station) {
+        const position = [station.lat, station.lon];
+        const nearest = F.nearestStation(position);
+        const vicinity = nearest ? ` near ${nearest.id}` : '';
+        return `Site ${station.tisbSiteId}${vicinity} · ${station.lat.toFixed(4)}, ${station.lon.toFixed(4)}`;
+    }
 
     function summary(kind, item) {
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
@@ -125,7 +145,7 @@
         replaceList('sigmet-reports', sigmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels', item)));
-        replaceList('stations', stations.map((item) => stateItem(`${item.lat.toFixed(4)}, ${item.lon.toFixed(4)}`, `${item.uplinks} uplinks · last ${dateTime(item.rxMs)}`, item.rssiDbm == null ? '' : `${item.rssiDbm} dBFS`, item)));
+        replaceList('stations', stations.map((item) => stateItem(stationLabel(item), `${distanceAndBearing(receiverPosition, [item.lat, item.lon])} · ${item.uplinks} uplinks · last ${dateTime(item.rxMs)}`, item.rssiDbm == null ? '' : `${item.rssiDbm} dBFS`, item)));
         byId('metar-count').textContent = metars.length;
         byId('taf-count').textContent = tafs.length;
         byId('text-count').textContent = texts.length;
@@ -149,7 +169,9 @@
     function stationIdentity(header) {
         if (!header || (!header.lat && !header.lon)) return { key: 'unknown', label: 'Unknown ground station' };
         const coordinates = `${header.lat.toFixed(4)}, ${header.lon.toFixed(4)}`;
-        return { key: coordinates, label: `Site ${header.tisbSiteId} · ${coordinates}` };
+        const label = stationLabel(header);
+        const range = distanceAndBearing(receiverPosition, [header.lat, header.lon]);
+        return { key: coordinates, label: range ? `${label} · ${range}` : label };
     }
 
     function addRssi(timestamp, value, header) {
@@ -286,5 +308,11 @@
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
+    fetch('data/receiver.json').then((response) => response.ok ? response.json() : null).then((receiver) => {
+        if (receiver && Number.isFinite(receiver.lat) && Number.isFinite(receiver.lon)) {
+            receiverPosition = [receiver.lat, receiver.lon];
+            scheduleState();
+        }
+    }).catch(() => {});
     renderState();
 })();

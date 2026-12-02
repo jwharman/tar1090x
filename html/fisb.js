@@ -621,6 +621,19 @@
         return (stationTable && (stationTable.get(id) || stationTable.get('K' + id))) || (decoder && decoder.airports.get(id)) || null;
     }
 
+    /** Nearest known weather station to [lat, lon], for human-readable location context. */
+    function nearestStation(position) {
+        if (!stationTable && root.FISB_STATIONS) setStations(root.FISB_STATIONS);
+        if (!stationTable || !position) return null;
+        let nearest = null, best = Infinity;
+        const latitudeScale = Math.cos(position[0] * Math.PI / 180);
+        for (const [id, candidate] of stationTable) {
+            const distance = Math.hypot(candidate[0] - position[0], (candidate[1] - position[1]) * latitudeScale);
+            if (distance < best) { best = distance; nearest = { id, position: candidate }; }
+        }
+        return nearest;
+    }
+
     // Position of a navaid [lat, lon, magnetic variation] or of a station [lat, lon].
     const locate = (id, decoder) => (id && ((id.length === 3 && navaidTable && navaidTable.get(id)) || stationPosition(id, decoder))) || null;
 
@@ -1228,7 +1241,7 @@
     }
 
     const api = {
-        Decoder, createLayer, deinterleave, parseRawLine, parseUplinkMessage, parseUplinkLine, isUplinkLine, hexToBytes, flightCategory, blockBounds, resolveTime, setStations, stationPosition,
+        Decoder, createLayer, deinterleave, parseRawLine, parseUplinkMessage, parseUplinkLine, isUplinkLine, hexToBytes, flightCategory, blockBounds, resolveTime, setStations, stationPosition, nearestStation,
         parsePirep, pirepPosition, reportOutlines, reportCategory, PRODUCT_NAMES, RADAR_COLORS, CATEGORY_COLORS, GRIDS, ALTITUDES_FT,
         decode: { uplinkHeader: decodeUplinkHeader, frames: splitFrames, apduHeader: decodeApduHeader, text: decodeText, twgo: decodeTwgo, grid: decodeGrid, crl: decodeCrl, dlac },
     };

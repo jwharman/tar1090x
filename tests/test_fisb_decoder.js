@@ -40,4 +40,8 @@ assert.strictEqual(Fisb.reportCategory({ productId: 14, product: 'G-AIRMET', tex
 assert.strictEqual(Fisb.reportCategory({ productId: 12, product: 'SIGMET', text: '' }), 'sigmet');
 assert.strictEqual(Fisb.reportCategory({ productId: 8, product: 'NOTAM', text: 'RWY CLOSED' }), 'notam');
 
+Fisb.setStations('KAAA6Y0DW0KBBB70SDYS|');
+assert.strictEqual(Fisb.nearestStation([0.1, 0.1]).id, 'KAAA');
+assert.strictEqual(Fisb.nearestStation([1.1, 1.1]).id, 'KBBB');
+
 console.log('fisb decoder smoke tests passed');
