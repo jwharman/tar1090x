@@ -143,6 +143,27 @@
             cells.forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.appendChild(td); }); return tr;
         }));
     }
+    function renderCoverageMap(stations) {
+        const canvas = byId('coverage-map'), rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
+        const context = canvas.getContext('2d'); context.scale(ratio, ratio); context.clearRect(0, 0, rect.width, rect.height);
+        if (!receiverPosition) { context.fillStyle = '#9fb0cf'; context.fillText('Waiting for receiver position…', 20, 30); return; }
+        const center = [rect.width / 2, rect.height / 2], ranges = stations.map((station) => distanceNm(receiverPosition, [station.lat, station.lon]));
+        const maximumNm = Math.max(100, Math.ceil(Math.max(0, ...ranges) / 25) * 25 + 25), radius = Math.max(20, Math.min(rect.width, rect.height) / 2 - 35), scale = radius / maximumNm;
+        context.font = '11px system-ui,sans-serif'; context.textAlign = 'center'; context.textBaseline = 'middle';
+        context.strokeStyle = '#29446f'; context.fillStyle = '#7f94b8'; context.lineWidth = 1;
+        const ringStep = maximumNm <= 100 ? 25 : maximumNm <= 250 ? 50 : 100;
+        for (let ring = ringStep; ring <= maximumNm; ring += ringStep) { context.beginPath(); context.arc(center[0], center[1], ring * scale, 0, Math.PI * 2); context.stroke(); context.fillText(`${ring} NM`, center[0], center[1] - ring * scale + 10); }
+        context.strokeStyle = '#20365c'; context.beginPath(); context.moveTo(center[0], center[1] - radius); context.lineTo(center[0], center[1] + radius); context.moveTo(center[0] - radius, center[1]); context.lineTo(center[0] + radius, center[1]); context.stroke();
+        context.fillStyle = '#fff'; context.beginPath(); context.arc(center[0], center[1], 6, 0, Math.PI * 2); context.fill(); context.fillText('Receiver', center[0], center[1] + 18);
+        stations.forEach((station, index) => {
+            const latScale = 60, lonScale = 60 * Math.cos(receiverPosition[0] * Math.PI / 180), north = (station.lat - receiverPosition[0]) * latScale, east = (station.lon - receiverPosition[1]) * lonScale;
+            const x = center[0] + east * scale, y = center[1] - north * scale, health = stationHealth(station, Date.now());
+            context.strokeStyle = '#38547e'; context.beginPath(); context.moveTo(center[0], center[1]); context.lineTo(x, y); context.stroke();
+            context.fillStyle = health.state === 'healthy' ? '#49d17d' : health.state === 'intermittent' ? '#ffc857' : '#ff6678'; context.beginPath(); context.arc(x, y, 7, 0, Math.PI * 2); context.fill();
+            context.textAlign = x > center[0] ? 'left' : 'right'; context.fillStyle = '#edf4ff'; context.fillText(`Site ${station.tisbSiteId} · ${station.rssiDbm == null ? 'RSSI —' : `${station.rssiDbm.toFixed(1)} dBFS`}`, x + (x > center[0] ? 11 : -11), y + (index % 2 ? 9 : -9));
+        });
+    }
 
     function metarSummary(item) {
         const text = item.text || '';
@@ -607,6 +628,7 @@
         byId('last-received').textContent = time(receivedMs);
         byId('state-note').textContent = `Updated ${time(Date.now())}; expired products omitted; up to ${MAX_RENDERED_ITEMS} cards shown per section`;
         renderStationComparison(stations);
+        renderCoverageMap(stations);
         renderWatchlist();
         sortState();
         filterState();
@@ -858,7 +880,7 @@
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
     document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
-    window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });
+    window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); scheduleState(); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
     setInterval(renderEventRates, 1000);
     setInterval(renderSessionMetrics, 1000);

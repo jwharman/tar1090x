@@ -78,6 +78,11 @@
       <div class="table-wrap"><table id="station-table"><thead><tr><th data-sort="station">Station</th><th data-sort="distance">Range</th><th data-sort="health">Health</th><th data-sort="age">Last seen</th><th data-sort="rate">Packet rate</th><th data-sort="rssi">RSSI</th><th data-sort="packets">Window packets</th><th data-sort="frames">Frames</th><th data-sort="errors">Errors</th><th data-sort="products">Products</th></tr></thead><tbody></tbody></table></div>
     </section>
 
+    <section id="coverage-overview" class="comparison-section">
+      <div class="section-title"><div><h2>UAT coverage overview</h2><p>Receiver-relative ground stations, range rings, health, and RSSI</p></div></div>
+      <div class="coverage-wrap"><canvas id="coverage-map" role="img" aria-label="Receiver and UAT ground-station coverage overview"></canvas></div>
+    </section>
+
     <section id="session-diagnostics" class="comparison-section">
       <div class="section-title"><div><h2>Session diagnostics</h2><p>Browser stream, replay, decoder-store, and memory status</p></div><div class="export-controls"><button type="button" data-export="state-json">State JSON</button><button type="button" data-export="events-json">Events JSON</button><button type="button" data-export="events-csv">Events CSV</button><button type="button" data-export="stations-csv">Stations CSV</button><button type="button" data-export="diagnostics-json">Diagnostics JSON</button></div></div>
       <div id="session-metrics" class="session-metrics"></div>
@@ -114,6 +119,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=10"></script>
-  <script src="fisb-console.js?v=45"></script>
+  <script src="fisb-console.js?v=46"></script>
 </body>
 </html>
