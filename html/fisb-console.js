@@ -92,6 +92,12 @@
         }
         if (purged) { memoryPurgeRuns++; memoryPurgedItems += purged; lastMemoryPurgeMs = Date.now(); scheduleState(); }
     }
+    function applyDisplayPreferences() {
+        document.body.classList.toggle('compact', preferences.density === 'compact');
+        document.body.classList.toggle('high-contrast', !!preferences.highContrast);
+        document.body.classList.toggle('color-safe', !!preferences.colorSafe);
+        document.body.classList.toggle('reduce-motion', !!preferences.reduceMotion);
+    }
 
     function distanceAndBearing(from, to) {
         if (!from || !to) return '';
@@ -875,6 +881,11 @@
     byId('alert-station-seconds').value = preferences.alertRules.stationSeconds;
     byId('alert-rssi').value = preferences.alertRules.rssiDbfs;
     byId('alert-sound').checked = !!preferences.alertSound;
+    byId('display-density').value = preferences.density || 'comfortable';
+    byId('display-contrast').checked = !!preferences.highContrast;
+    byId('display-colorblind').checked = !!preferences.colorSafe;
+    byId('display-motion').checked = !!preferences.reduceMotion;
+    applyDisplayPreferences();
     rssiWindowMs = Number(byId('rssi-window').value) * 60000;
     typeFilter.addEventListener('change', () => { preferences.eventType = typeFilter.value; savePreferences(); filterAll(); });
     search.addEventListener('input', () => { preferences.search = search.value; savePreferences(); filterAll(); filterState(); });
@@ -895,6 +906,11 @@
     };
     document.querySelectorAll('.alert-rules input').forEach((input) => input.addEventListener('change', saveAlertRules));
     byId('alert-sound').addEventListener('change', () => { preferences.alertSound = byId('alert-sound').checked; savePreferences(); const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (preferences.alertSound && AudioContextClass) { alertAudioContext ||= new AudioContextClass(); alertAudioContext.resume(); } });
+    const saveDisplayPreferences = () => { preferences.density = byId('display-density').value; preferences.highContrast = byId('display-contrast').checked; preferences.colorSafe = byId('display-colorblind').checked; preferences.reduceMotion = byId('display-motion').checked; savePreferences(); applyDisplayPreferences(); scheduleState(); };
+    byId('display-density').addEventListener('change', saveDisplayPreferences);
+    byId('display-contrast').addEventListener('change', saveDisplayPreferences);
+    byId('display-colorblind').addEventListener('change', saveDisplayPreferences);
+    byId('display-motion').addEventListener('change', saveDisplayPreferences);
     const notificationButton = byId('notification-toggle');
     const updateNotificationButton = () => {
         if (!('Notification' in window)) { notificationButton.textContent = 'Notifications unavailable'; notificationButton.disabled = true; return; }

@@ -9,12 +9,13 @@
   <link rel="stylesheet" href="fisb-console.css?v=14">
 </head>
 <body>
+  <a class="skip-link" href="#decoded-state">Skip to decoded state</a>
   <header>
     <div>
       <h1>FIS-B live console</h1>
       <p>Decoded 978 MHz weather and aeronautical products</p>
     </div>
-    <nav><a href="./">← Map</a><a href="#decoded-state">Decoded state</a><a href="#gridded-products">Grids</a><a href="#rssi-history">RSSI</a><a href="#diagnostics">Diagnostics</a><a href="#event-stream">Event stream</a></nav>
+    <nav><a href="./">← Map</a><a href="#decoded-state">Decoded state</a><a href="#gridded-products">Grids</a><a href="#rssi-history">RSSI</a><a href="#diagnostics">Diagnostics</a><a href="#event-stream">Event stream</a><label>Density <select id="display-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label><label><input id="display-contrast" type="checkbox"> High contrast</label><label><input id="display-colorblind" type="checkbox"> Color-safe</label><label><input id="display-motion" type="checkbox"> Reduce motion</label></nav>
   </header>
   <div id="connection-banner" class="connection-banner" role="alert" hidden></div>
 
@@ -119,6 +120,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=10"></script>
-  <script src="fisb-console.js?v=47"></script>
+  <script src="fisb-console.js?v=48"></script>
 </body>
 </html>
