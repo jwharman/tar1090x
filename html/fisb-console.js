@@ -133,6 +133,29 @@
         return node;
     }
 
+    function advisoryStateItem(item) {
+        const node = stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item);
+        const periods = [];
+        for (const outline of F.reportOutlines(item)) for (const pair of outline.times || []) {
+            const key = `${pair[0] || 0}/${pair[1] || 0}`;
+            if (!periods.some((period) => period.key === key)) periods.push({ key, start: pair[0], stop: pair[1] });
+        }
+        if (!periods.length && item.rxMs && item.expiresMs) periods.push({ start: item.rxMs, stop: item.expiresMs });
+        if (periods.length) {
+            const timeline = document.createElement('div'); timeline.className = 'advisory-timeline';
+            const now = Date.now();
+            periods.sort((a, b) => (a.start || 0) - (b.start || 0)).forEach((period) => {
+                const state = period.start && now < period.start ? 'upcoming' : period.stop && now >= period.stop ? 'ended' : 'active';
+                const block = document.createElement('div'); block.className = `advisory-period ${state}`;
+                const label = document.createElement('strong'); label.textContent = state;
+                const dates = document.createElement('span'); dates.textContent = `${dateTime(period.start)} → ${dateTime(period.stop)}`;
+                block.append(label, dates); timeline.appendChild(block);
+            });
+            node.querySelector('pre').before(timeline);
+        }
+        return node;
+    }
+
     function summary(kind, item) {
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
         if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
@@ -258,9 +281,9 @@
         replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('notam-reports', notamReports.map(notamStateItem));
         replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('reports', reports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('airmet-reports', airmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('sigmet-reports', sigmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('reports', reports.map(advisoryStateItem));
+        replaceList('airmet-reports', airmetReports.map(advisoryStateItem));
+        replaceList('sigmet-reports', sigmetReports.map(advisoryStateItem));
         replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels', item)));
         replaceList('stations', stations.map((item) => {
