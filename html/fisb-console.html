@@ -41,7 +41,7 @@
     </section>
 
     <section id="decoded-state" class="state-section">
-      <div class="section-title"><h2>Current decoded state</h2><div class="state-controls"><label>Sort <select id="state-sort"><option value="newest">Newest received</option><option value="expires">Expiration</option><option value="identifier">Identifier</option></select></label><span id="state-note">Waiting for data…</span></div></div>
+      <div class="section-title"><h2>Current decoded state</h2><div class="state-controls"><label>Sort <select id="state-sort"><option value="newest">Newest received</option><option value="expires">Expiration</option><option value="identifier">Identifier</option></select></label><button id="copy-view-link" type="button">Copy view link</button><span id="state-note">Waiting for data…</span></div></div>
       <div class="state-grid">
         <article><h3>METARs <span id="metar-count">0</span></h3><div id="metars" class="state-list"></div></article>
         <article><h3>TAFs <span id="taf-count">0</span></h3><div id="tafs" class="state-list"></div></article>
@@ -119,6 +119,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=10"></script>
-  <script src="fisb-console.js?v=46"></script>
+  <script src="fisb-console.js?v=47"></script>
 </body>
 </html>

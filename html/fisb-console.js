@@ -38,6 +38,15 @@
     const PREFERENCES_KEY = 'fisbConsolePreferences';
     let preferences;
     try { preferences = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}'); } catch (_) { preferences = {}; }
+    const viewParams = new URLSearchParams(location.search);
+    if (viewParams.has('q')) preferences.search = viewParams.get('q');
+    if (viewParams.has('eventType')) preferences.eventType = viewParams.get('eventType');
+    if (viewParams.has('sort')) preferences.stateSort = viewParams.get('sort');
+    if (viewParams.has('rssiWindow')) preferences.rssiWindowMinutes = Number(viewParams.get('rssiWindow'));
+    if (viewParams.has('sharedScale')) preferences.rssiSharedScale = viewParams.get('sharedScale') === '1';
+    if (viewParams.has('histogram')) preferences.rssiHistogram = viewParams.get('histogram') === '1';
+    const requestedDetailKey = viewParams.get('detail');
+    let requestedDetailOpened = false;
     preferences.watchlist ||= [];
     preferences.alertRules = Object.assign({ flightCategory: true, runway: true, sigmetRadiusNm: 100, stationSeconds: 30, rssiDbfs: -45 }, preferences.alertRules);
     const currentWatchItems = new Map();
@@ -400,6 +409,7 @@
     }
     function openDetail(title, detail) {
         currentDetail = detail;
+        const key = watchKey(detail); if (key) { const url = new URL(location.href); url.searchParams.set('detail', key); history.replaceState(null, '', url); }
         byId('detail-title').textContent = title;
         renderDetail('decoded');
         byId('detail-dialog').showModal();
@@ -476,6 +486,20 @@
             const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'watch-remove'; remove.textContent = '×'; remove.title = 'Remove from watchlist'; remove.addEventListener('click', (event) => { event.stopPropagation(); toggleWatch(key); });
             item.append(title, meta, remove); if (current) item.addEventListener('click', () => openDetail(current.title, current.detail)); return item;
         }));
+        if (requestedDetailKey && !requestedDetailOpened && currentWatchItems.has(requestedDetailKey)) { requestedDetailOpened = true; const selected = currentWatchItems.get(requestedDetailKey); openDetail(selected.title, selected.detail); }
+    }
+    async function copyViewLink() {
+        const url = new URL(location.href); url.search = '';
+        if (search.value) url.searchParams.set('q', search.value);
+        if (typeFilter.value !== 'all') url.searchParams.set('eventType', typeFilter.value);
+        if (byId('state-sort').value !== 'newest') url.searchParams.set('sort', byId('state-sort').value);
+        url.searchParams.set('rssiWindow', String(rssiWindowMs / 60000));
+        if (byId('rssi-shared-scale').checked) url.searchParams.set('sharedScale', '1');
+        if (byId('rssi-histogram').checked) url.searchParams.set('histogram', '1');
+        const detailKey = watchKey(currentDetail); if (detailKey) url.searchParams.set('detail', detailKey);
+        url.hash = location.hash;
+        await navigator.clipboard.writeText(url.toString());
+        const button = byId('copy-view-link'), old = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = old; }, 1500);
     }
     function raiseAlert(key, title, detail) {
         if (activeAlertStates.has(key)) return;
@@ -864,6 +888,7 @@
     byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
     document.querySelectorAll('#station-table th').forEach((heading) => heading.addEventListener('click', () => { const key = heading.dataset.sort; stationTableSort = { key, direction: stationTableSort.key === key ? -stationTableSort.direction : key === 'station' || key === 'health' ? 1 : -1 }; scheduleState(); }));
     document.querySelectorAll('[data-export]').forEach((button) => button.addEventListener('click', () => exportData(button.dataset.export)));
+    byId('copy-view-link').addEventListener('click', () => copyViewLink().catch(() => {}));
     const saveAlertRules = () => {
         preferences.alertRules = { flightCategory: byId('alert-flight-category').checked, runway: byId('alert-runway').checked, sigmetRadiusNm: Number(byId('alert-sigmet-radius').value), stationSeconds: Number(byId('alert-station-seconds').value), rssiDbfs: Number(byId('alert-rssi').value) };
         savePreferences();
@@ -877,7 +902,7 @@
     };
     notificationButton.addEventListener('click', async () => { if (!('Notification' in window)) return; const permission = await Notification.requestPermission(); preferences.notifications = permission === 'granted'; savePreferences(); updateNotificationButton(); });
     updateNotificationButton();
-    byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
+    byId('detail-close').addEventListener('click', () => { byId('detail-dialog').close(); currentDetail = null; const url = new URL(location.href); url.searchParams.delete('detail'); history.replaceState(null, '', url); });
     document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); scheduleState(); });
