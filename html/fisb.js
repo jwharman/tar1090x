@@ -677,12 +677,57 @@
     function parsePirep(text) {
         const parts = text.replace(/\s+/g, ' ').split(PIREP_FIELD);
         const head = /(\S+) (UUA|UA) ?$/.exec(parts[0]) || [];
-        const p = { station: head[1], urgent: head[2] === 'UUA', fields: {} };
+        const issued = /\b(\d{2})(\d{2})(\d{2})Z\b/.exec(parts[0]);
+        const p = { station: head[1], urgent: head[2] === 'UUA', fields: {}, issued: issued ? `${issued[1]} ${issued[2]}:${issued[3]}Z` : '' };
         for (const part of parts.slice(1)) p.fields[part.slice(0, 2)] = part.slice(2).trim();
         if (/^\d{2,3}$/.test(p.fields.FL)) p.altitudeFt = p.fields.FL * 100;
         const hazard = (p.fields.TB || '') + ' ' + (p.fields.IC || '');
         p.severity = /SEV|EXTRM|HVY/.test(hazard) ? 3 : /MOD/.test(hazard) ? 2 : /LGT|TRACE/.test(hazard) ? 1 : 0;
         return p;
+    }
+
+    const PIREP_TERMS = {
+        NEG: 'none', TRACE: 'trace', TRC: 'trace', LGT: 'light', MOD: 'moderate', SEV: 'severe', EXTRM: 'extreme', HVY: 'heavy',
+        ISO: 'isolated', OCNL: 'occasional', INTMT: 'intermittent', CONT: 'continuous', CONS: 'continuous',
+        CAT: 'clear-air turbulence', CHOP: 'chop', LLWS: 'low-level wind shear', CLR: 'clear ice', RIME: 'rime ice', MX: 'mixed ice',
+    };
+
+    function pirepHazard(value) {
+        const raw = String(value || '').trim();
+        if (!raw) return '';
+        let changed = false;
+        const decoded = raw.split(/\s+/).map((token) => {
+            const replacement = PIREP_TERMS[token.replace(/[^A-Z]/g, '')];
+            if (replacement) changed = true;
+            return replacement || token;
+        }).join(' ');
+        return changed ? `${decoded} (${raw})` : raw;
+    }
+
+    /** Parsed PIREP -> ordered human-readable [label, value] rows. */
+    function pirepDetails(p) {
+        const f = p.fields || {}, rows = [];
+        rows.push(['Report', p.urgent ? 'Urgent pilot report (UUA)' : 'Routine pilot report (UA)']);
+        if (p.station) rows.push(['Reporting station', p.station]);
+        if (p.issued) rows.push(['Bulletin time', p.issued]);
+        if (f.OV) rows.push(['Location', f.OV]);
+        if (f.TM) rows.push(['Observation time', f.TM.replace(/^(\d\d)(\d\d)$/, '$1:$2Z')]);
+        if (f.FL) rows.push(['Altitude', p.altitudeFt !== undefined ? `${p.altitudeFt.toLocaleString()} ft MSL (FL${f.FL})` : f.FL]);
+        if (f.TP) rows.push(['Aircraft type', f.TP]);
+        if (f.SK) rows.push(['Sky conditions', f.SK]);
+        if (f.WX) rows.push(['Weather', f.WX]);
+        if (f.TA) {
+            const match = /^(M)?(\d{1,2})/.exec(f.TA), c = match ? (match[1] ? -1 : 1) * +match[2] : null;
+            rows.push(['Temperature', c == null ? f.TA : `${c} °C / ${Math.round(c * 9 / 5 + 32)} °F (${f.TA})`]);
+        }
+        if (f.WV) {
+            const wind = /^(\d{3})(\d{2,3})(?:G(\d{2,3}))?KT/.exec(f.WV);
+            rows.push(['Wind', wind ? `${+wind[1]}° at ${+wind[2]} kt${wind[3] ? `, gusting ${+wind[3]} kt` : ''} (${f.WV})` : f.WV]);
+        }
+        if (f.TB) rows.push(['Turbulence', pirepHazard(f.TB)]);
+        if (f.IC) rows.push(['Icing', pirepHazard(f.IC)]);
+        if (f.RM) rows.push(['Remarks', f.RM]);
+        return rows;
     }
 
     /**
@@ -1056,15 +1101,7 @@
                         });
                         const marker = L.marker(position, { icon, keyboard: false });
                         return bindInfo(marker, 'pireps:' + t.key, () => {
-                            const lines = [];
-                            for (const code in PIREP_LABELS) {
-                                let value = p.fields[code];
-                                if (!value) continue;
-                                if (code === 'FL' && p.altitudeFt !== undefined) value = feet(p.altitudeFt);
-                                if (code === 'TM') value = value.replace(/^(\d\d)(\d\d)$/, '$1:$2Z');
-                                if (code === 'TA') value = value.replace(/^M/, '-') + ' °C';
-                                lines.push(PIREP_LABELS[code] + ': ' + value);
-                            }
+                            const lines = pirepDetails(p).map(([label, value]) => `${label}: ${value}`);
                             const box = el('div');
                             box.appendChild(textBlock((p.urgent ? 'Urgent pilot report' : 'Pilot report') + ' · ' + p.station, lines.join('\n')));
                             box.appendChild(textBlock('', t.text));
@@ -1264,7 +1301,7 @@
 
     const api = {
         Decoder, createLayer, deinterleave, parseRawLine, parseUplinkMessage, parseUplinkLine, isUplinkLine, hexToBytes, flightCategory, blockBounds, resolveTime, setStations, stationPosition, nearestStation,
-        parsePirep, pirepPosition, reportOutlines, reportCategory, PRODUCT_NAMES, RADAR_COLORS, CATEGORY_COLORS, GRIDS, ALTITUDES_FT,
+        parsePirep, pirepDetails, pirepPosition, reportOutlines, reportCategory, PRODUCT_NAMES, RADAR_COLORS, CATEGORY_COLORS, GRIDS, ALTITUDES_FT,
         decode: { uplinkHeader: decodeUplinkHeader, frames: splitFrames, apduHeader: decodeApduHeader, text: decodeText, twgo: decodeTwgo, grid: decodeGrid, crl: decodeCrl, dlac },
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

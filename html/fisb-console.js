@@ -401,9 +401,14 @@
         if (!detail) return 'No decoded detail available.';
         if (detail.kind === 'METAR') return metarSummary(detail);
         if (detail.kind === 'TAF') return `Forecast station: ${detail.id || 'Unknown'}\nIssued/valid time: ${dateTime(detail.timeMs)}\nExpires: ${dateTime(detail.expiresMs)}`;
+        if (detail.kind === 'PIREP') return F.pirepDetails(F.parsePirep(detail.text)).map(([label, value]) => `${label}: ${value}`).join('\n');
         if (detail.productId != null && detail.number != null) return [`Product: ${detail.product || productName(detail.productId)}`, `Location: ${detail.location || 'Area/route product'}`, `Report: ${detail.year}/${detail.number}`, `Category: ${F.reportCategory(detail)}`, `Graphic records: ${(detail.shapes || []).length}`, `Received: ${dateTime(detail.rxMs)}`, `Expires: ${dateTime(detail.expiresMs)}`].join('\n');
         if (detail.tisbSiteId != null) return `${stationLabel(detail)}\n${stationCoverage(detail)}\nFrames: ${detail.frames || 0}\nDecode errors: ${detail.errors || 0}`;
         return summary(detail.kind || detail.product || 'item', detail);
+    }
+    function textStateItem(item) {
+        const decoded = item.kind === 'PIREP' ? `${decodedDetail(item)}\n\nRaw: ${item.text}` : item.text;
+        return stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, decoded, item);
     }
     function renderDetail(view) {
         document.querySelectorAll('[data-detail-view]').forEach((button) => button.classList.toggle('active', button.dataset.detailView === view));
@@ -637,7 +642,7 @@
         ];
         replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
         replaceList('tafs', tafs.map(tafStateItem));
-        replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('texts', texts.map(textStateItem));
         replaceList('notam-reports', notamReports.map(notamStateItem));
         replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('reports', reports.map(advisoryStateItem));

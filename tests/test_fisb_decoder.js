@@ -51,6 +51,18 @@ assert.strictEqual(Fisb.reportCategory({ productId: 14, product: 'G-AIRMET', tex
 assert.strictEqual(Fisb.reportCategory({ productId: 12, product: 'SIGMET', text: '' }), 'sigmet');
 assert.strictEqual(Fisb.reportCategory({ productId: 8, product: 'NOTAM', text: 'RWY CLOSED' }), 'notam');
 
+const pirep = Fisb.parsePirep('PIREP BFV 301947Z OKC UA /OV BFV290045/TM 1947/FL340/TP B38M/TA M05/WV 27025G35KT/TB MOD OCNL CHOP/IC LGT RIME/RM TEST REPORT');
+assert.strictEqual(pirep.station, 'OKC');
+assert.strictEqual(pirep.urgent, false);
+assert.strictEqual(pirep.altitudeFt, 34000);
+assert.strictEqual(pirep.issued, '30 19:47Z');
+const pirepDetails = Object.fromEntries(Fisb.pirepDetails(pirep));
+assert.strictEqual(pirepDetails.Altitude, '34,000 ft MSL (FL340)');
+assert.strictEqual(pirepDetails.Temperature, '-5 °C / 23 °F (M05)');
+assert.strictEqual(pirepDetails.Wind, '270° at 25 kt, gusting 35 kt (27025G35KT)');
+assert.match(pirepDetails.Turbulence, /moderate occasional chop/);
+assert.match(pirepDetails.Icing, /light rime ice/);
+
 Fisb.setStations('KAAA6Y0DW0KBBB70SDYS|');
 assert.strictEqual(Fisb.nearestStation([0.1, 0.1]).id, 'KAAA');
 assert.strictEqual(Fisb.nearestStation([1.1, 1.1]).id, 'KBBB');

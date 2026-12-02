@@ -189,6 +189,10 @@
             if (!position) continue;
             const itemColor = kind === 'METAR' ? (METAR_COLORS[item.category] || '#888') : color;
             let html = `<b>${escapeHtml(kind)} ${escapeHtml(item.id)}</b><pre>${escapeHtml(item.text)}</pre>`;
+            if (kind === 'PIREP') {
+                const details = F.pirepDetails(F.parsePirep(item.text));
+                html = `<b>${escapeHtml(item.id || 'PIREP')} · decoded pilot report</b><div>${details.map(([label, value]) => `<b>${escapeHtml(label)}:</b> ${escapeHtml(value)}`).join('<br>')}</div><pre>${escapeHtml(item.text)}</pre>`;
+            }
             if (kind === 'METAR' || kind === 'TAF') {
                 const weather = [...decoder.texts.values()]
                     .filter((candidate) => candidate.id === item.id && (candidate.kind === 'METAR' || candidate.kind === 'TAF'))
