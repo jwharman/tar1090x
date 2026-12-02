@@ -37,6 +37,7 @@
     preferences.alertRules = Object.assign({ flightCategory: true, runway: true, sigmetRadiusNm: 100, stationSeconds: 30, rssiDbfs: -45 }, preferences.alertRules);
     const currentWatchItems = new Map();
     const alerts = [], activeAlertStates = new Set(), metarCategories = new Map();
+    let alertAudioContext = null;
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -419,6 +420,15 @@
         if (activeAlertStates.has(key)) return;
         activeAlertStates.add(key); alerts.unshift({ key, title, detail, timeMs: Date.now() }); if (alerts.length > 100) alerts.length = 100; renderAlerts();
         if (preferences.notifications && 'Notification' in window && Notification.permission === 'granted') new Notification(`FIS-B: ${title}`, { body: detail, tag: key });
+        if (preferences.alertSound) playAlertSound();
+    }
+    function playAlertSound() {
+        try {
+            alertAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = alertAudioContext.createOscillator(), gain = alertAudioContext.createGain(), now = alertAudioContext.currentTime;
+            oscillator.frequency.value = 660; gain.gain.setValueAtTime(.0001, now); gain.gain.exponentialRampToValueAtTime(.08, now + .02); gain.gain.exponentialRampToValueAtTime(.0001, now + .18);
+            oscillator.connect(gain).connect(alertAudioContext.destination); oscillator.start(now); oscillator.stop(now + .2);
+        } catch (_) {}
     }
     function renderAlerts() {
         byId('alert-count').textContent = alerts.length;
@@ -776,6 +786,7 @@
     byId('alert-sigmet-radius').value = preferences.alertRules.sigmetRadiusNm;
     byId('alert-station-seconds').value = preferences.alertRules.stationSeconds;
     byId('alert-rssi').value = preferences.alertRules.rssiDbfs;
+    byId('alert-sound').checked = !!preferences.alertSound;
     rssiWindowMs = Number(byId('rssi-window').value) * 60000;
     typeFilter.addEventListener('change', () => { preferences.eventType = typeFilter.value; savePreferences(); filterAll(); });
     search.addEventListener('input', () => { preferences.search = search.value; savePreferences(); filterAll(); filterState(); });
@@ -794,6 +805,7 @@
         savePreferences();
     };
     document.querySelectorAll('.alert-rules input').forEach((input) => input.addEventListener('change', saveAlertRules));
+    byId('alert-sound').addEventListener('change', () => { preferences.alertSound = byId('alert-sound').checked; savePreferences(); const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (preferences.alertSound && AudioContextClass) { alertAudioContext ||= new AudioContextClass(); alertAudioContext.resume(); } });
     const notificationButton = byId('notification-toggle');
     const updateNotificationButton = () => {
         if (!('Notification' in window)) { notificationButton.textContent = 'Notifications unavailable'; notificationButton.disabled = true; return; }
