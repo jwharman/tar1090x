@@ -3,7 +3,7 @@
 body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
 header { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:18px; padding:14px clamp(16px,3vw,36px); background:#0b1734f2; border-bottom:1px solid var(--line); backdrop-filter:blur(10px); } header nav { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:12px; font-size:12px; }
 h1,h2,h3,p { margin-top:0; } h1 { margin-bottom:2px; font-size:22px; } header p { margin:0; color:var(--muted); } a { color:var(--accent); }
-main { width:min(1600px,100%); margin:auto; padding:18px clamp(12px,2vw,28px) 40px; }
+main { width:100%; padding:18px clamp(12px,2vw,28px) 40px; }
 main section,main article[id] { scroll-margin-top:86px; }
 .status-grid { display:grid; grid-template-columns:repeat(7,minmax(120px,1fr)); gap:10px; margin-bottom:18px; }
 .status-grid div,.state-grid article,.products-section,.rssi-section,.stream-section { background:var(--panel); border:1px solid var(--line); border-radius:8px; }
