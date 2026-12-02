@@ -939,12 +939,17 @@
     document.querySelectorAll('#station-table th').forEach((heading) => heading.addEventListener('click', () => { const key = heading.dataset.sort; stationTableSort = { key, direction: stationTableSort.key === key ? -stationTableSort.direction : key === 'station' || key === 'health' ? 1 : -1 }; scheduleState(); }));
     document.querySelectorAll('[data-export]').forEach((button) => button.addEventListener('click', () => exportData(button.dataset.export)));
     byId('copy-view-link').addEventListener('click', () => copyViewLink().catch(() => {}));
+    const updateAlertRuleSummary = () => {
+        const enabled = [byId('alert-flight-category').checked, byId('alert-runway').checked, Number(byId('alert-sigmet-radius').value) > 0, Number(byId('alert-station-seconds').value) > 0, Number(byId('alert-rssi').value) < 0].filter(Boolean).length;
+        byId('alert-rule-summary').textContent = `${enabled} rules enabled · audible ${byId('alert-sound').checked ? 'on' : 'off'}`;
+    };
     const saveAlertRules = () => {
         preferences.alertRules = { flightCategory: byId('alert-flight-category').checked, runway: byId('alert-runway').checked, sigmetRadiusNm: Number(byId('alert-sigmet-radius').value), stationSeconds: Number(byId('alert-station-seconds').value), rssiDbfs: Number(byId('alert-rssi').value) };
-        savePreferences();
+        savePreferences(); updateAlertRuleSummary();
     };
     document.querySelectorAll('.alert-rules input').forEach((input) => input.addEventListener('change', saveAlertRules));
-    byId('alert-sound').addEventListener('change', () => { preferences.alertSound = byId('alert-sound').checked; savePreferences(); const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (preferences.alertSound && AudioContextClass) { alertAudioContext ||= new AudioContextClass(); alertAudioContext.resume(); } });
+    byId('alert-sound').addEventListener('change', () => { preferences.alertSound = byId('alert-sound').checked; savePreferences(); updateAlertRuleSummary(); const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (preferences.alertSound && AudioContextClass) { alertAudioContext ||= new AudioContextClass(); alertAudioContext.resume(); } });
+    updateAlertRuleSummary();
     const saveDisplayPreferences = () => { preferences.density = byId('display-density').value; preferences.highContrast = byId('display-contrast').checked; preferences.colorSafe = byId('display-colorblind').checked; preferences.reduceMotion = byId('display-motion').checked; preferences.mobileFocus = byId('display-mobile').checked; savePreferences(); applyDisplayPreferences(); scheduleState(); };
     byId('display-density').addEventListener('change', saveDisplayPreferences);
     byId('display-contrast').addEventListener('change', saveDisplayPreferences);

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>PlanePlotter FIS-B Console</title>
   <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
-  <link rel="stylesheet" href="fisb-console.css?v=17">
+  <link rel="stylesheet" href="fisb-console.css?v=18">
 </head>
 <body>
   <a class="skip-link" href="#decoded-state">Skip to decoded state</a>
@@ -15,7 +15,11 @@
       <h1>FIS-B live console</h1>
       <p>Decoded 978 MHz weather and aeronautical products</p>
     </div>
-    <nav><a href="./">← Map</a><a href="#decoded-state">Decoded state</a><a href="#gridded-products">Grids</a><a href="#rssi-history">RSSI</a><a href="#diagnostics">Diagnostics</a><a href="#event-stream">Event stream</a><label>Density <select id="display-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label><label><input id="display-contrast" type="checkbox"> High contrast</label><label><input id="display-colorblind" type="checkbox"> Color-safe</label><label><input id="display-motion" type="checkbox"> Reduce motion</label><label><input id="display-mobile" type="checkbox"> Mobile focus</label></nav>
+    <nav>
+      <a class="primary-map" href="./">← Map</a>
+      <div class="section-nav" aria-label="Console sections"><a href="#decoded-state">State</a><a href="#gridded-products">Weather grids</a><a href="#rssi-history">Stations / RSSI</a><a href="#diagnostics">Diagnostics</a><a href="#event-stream">Event stream</a></div>
+      <details class="display-menu"><summary>Display</summary><div class="display-menu-panel"><label>Density <select id="display-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label><label><input id="display-contrast" type="checkbox"> High contrast</label><label><input id="display-colorblind" type="checkbox"> Color-safe</label><label><input id="display-motion" type="checkbox"> Reduce motion</label><label><input id="display-mobile" type="checkbox"> Mobile focus</label></div></details>
+    </nav>
   </header>
   <div id="connection-banner" class="connection-banner" role="alert" hidden></div>
 
@@ -36,8 +40,8 @@
     </section>
 
     <section id="alerts-section" class="watchlist-section">
-      <div class="section-title"><div><h2>Alert rules <span id="alert-count">0</span></h2><p>Live conditions matched during this browser session</p></div><div class="export-controls"><button id="notification-toggle" type="button">Enable browser notifications</button></div></div>
-      <div class="alert-rules"><label><input id="alert-flight-category" type="checkbox"> Watched airport enters IFR/LIFR</label><label><input id="alert-runway" type="checkbox"> Watched runway closure</label><label>Nearby SIGMET <input id="alert-sigmet-radius" type="number" min="0" step="10"> NM</label><label>Station absent <input id="alert-station-seconds" type="number" min="0" step="5"> seconds</label><label>RSSI below <input id="alert-rssi" type="number" max="0" step="1"> dBFS</label><label><input id="alert-sound" type="checkbox"> Audible alert</label></div>
+      <div class="section-title"><div><h2>Alerts <span id="alert-count">0</span></h2><p>Live conditions matched during this browser session</p></div><div class="export-controls"><button id="notification-toggle" type="button">Enable browser notifications</button></div></div>
+      <details class="alert-settings"><summary><span id="alert-rule-summary">Alert rules enabled</span><span>Edit rules</span></summary><div class="alert-rules"><label><input id="alert-flight-category" type="checkbox"> Watched airport enters IFR/LIFR</label><label><input id="alert-runway" type="checkbox"> Watched runway closure</label><label>Nearby SIGMET <input id="alert-sigmet-radius" type="number" min="0" step="10"> NM</label><label>Station absent <input id="alert-station-seconds" type="number" min="0" step="5"> seconds</label><label>RSSI below <input id="alert-rssi" type="number" max="0" step="1"> dBFS</label><label><input id="alert-sound" type="checkbox"> Audible alert</label></div></details>
       <div id="alerts" class="alert-list"></div>
     </section>
 
@@ -120,6 +124,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=11"></script>
-  <script src="fisb-console.js?v=56"></script>
+  <script src="fisb-console.js?v=57"></script>
 </body>
 </html>
