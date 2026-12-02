@@ -32,6 +32,8 @@
     const PREFERENCES_KEY = 'fisbConsolePreferences';
     let preferences;
     try { preferences = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}'); } catch (_) { preferences = {}; }
+    preferences.watchlist ||= [];
+    const currentWatchItems = new Map();
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -347,6 +349,12 @@
         item.dataset.received = detail && (detail.rxMs || detail.timeMs) || 0;
         item.dataset.expires = detail && detail.expiresMs || Number.MAX_SAFE_INTEGER;
         const heading = document.createElement('b'); heading.textContent = title; item.appendChild(heading);
+        const key = watchKey(detail);
+        if (key) {
+            currentWatchItems.set(key, { title, meta, detail });
+            const pin = document.createElement('button'); pin.type = 'button'; pin.className = 'pin-button'; pin.textContent = preferences.watchlist.includes(key) ? 'Pinned' : 'Pin';
+            pin.addEventListener('click', (event) => { event.stopPropagation(); toggleWatch(key); }); heading.appendChild(pin);
+        }
         if (detail && detail.expiresMs && !detail.tisbSiteId) {
             const now = Date.now(), age = now - (detail.rxMs || detail.timeMs || now), remaining = detail.expiresMs - now;
             const freshness = remaining <= 15 * 60000 ? 'expires-soon' : age >= 30 * 60000 || remaining <= 30 * 60000 ? 'aging' : 'fresh';
@@ -370,6 +378,28 @@
         return item;
     }
     function replaceList(id, items) { const target = byId(id); target.replaceChildren(...items); }
+    function watchKey(detail) {
+        if (!detail) return null;
+        if (detail.tisbSiteId != null && detail.key) return `station:${detail.key}`;
+        if (detail.productId != null && detail.number != null) return `report:${detail.key || `${detail.productId}/${detail.year}/${detail.number}/${detail.location || ''}`}`;
+        if (detail.id && /^(METAR|TAF|WINDS)$/.test(detail.kind || '')) return `airport:${detail.id}`;
+        return null;
+    }
+    function toggleWatch(key) {
+        const index = preferences.watchlist.indexOf(key);
+        if (index >= 0) preferences.watchlist.splice(index, 1); else preferences.watchlist.push(key);
+        savePreferences(); renderWatchlist(); scheduleState();
+    }
+    function renderWatchlist() {
+        byId('watch-count').textContent = preferences.watchlist.length;
+        byId('watchlist').replaceChildren(...preferences.watchlist.map((key) => {
+            const current = currentWatchItems.get(key), item = document.createElement('div'); item.className = 'watch-item';
+            const title = document.createElement('b'); title.textContent = current ? current.title : key.replace(/^[^:]+:/, '');
+            const meta = document.createElement('small'); meta.textContent = current ? current.meta : 'Waiting for a current decoded product';
+            const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'watch-remove'; remove.textContent = '×'; remove.title = 'Remove from watchlist'; remove.addEventListener('click', (event) => { event.stopPropagation(); toggleWatch(key); });
+            item.append(title, meta, remove); if (current) item.addEventListener('click', () => openDetail(current.title, current.detail)); return item;
+        }));
+    }
     function sortState() {
         const mode = byId('state-sort').value;
         document.querySelectorAll('.state-list,.product-list').forEach((list) => {
@@ -401,6 +431,7 @@
 
     function renderState() {
         pendingState = null;
+        currentWatchItems.clear();
         decoder.expire(Date.now());
         const allTexts = [...decoder.texts.values()].sort((a, b) => b.rxMs - a.rxMs);
         const metars = allTexts.filter((item) => item.kind === 'METAR');
@@ -478,6 +509,7 @@
         byId('last-received').textContent = time(receivedMs);
         byId('state-note').textContent = `Updated ${time(Date.now())}; expired products are omitted`;
         renderStationComparison(stations);
+        renderWatchlist();
         sortState();
         filterState();
     }

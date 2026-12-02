@@ -28,6 +28,11 @@
       <div><span>Last received</span><strong id="last-received">—</strong></div>
     </section>
 
+    <section id="watchlist-section" class="watchlist-section">
+      <div class="section-title"><div><h2>Watchlist <span id="watch-count">0</span></h2><p>Pinned airports, stations, notices, and advisories</p></div></div>
+      <div id="watchlist" class="watchlist"></div>
+    </section>
+
     <section id="decoded-state" class="state-section">
       <div class="section-title"><h2>Current decoded state</h2><div class="state-controls"><label>Sort <select id="state-sort"><option value="newest">Newest received</option><option value="expires">Expiration</option><option value="identifier">Identifier</option></select></label><span id="state-note">Waiting for data…</span></div></div>
       <div class="state-grid">
@@ -102,6 +107,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=10"></script>
-  <script src="fisb-console.js?v=38"></script>
+  <script src="fisb-console.js?v=39"></script>
 </body>
 </html>
