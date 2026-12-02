@@ -447,7 +447,9 @@
         const heading = document.createElement('b'); heading.textContent = title; item.appendChild(heading);
         const key = watchKey(detail);
         if (key) {
-            currentWatchItems.set(key, { title, meta, detail });
+            let watched = currentWatchItems.get(key);
+            if (!watched) { watched = { key, title: key.startsWith('airport:') ? `${detail.id} weather` : title, items: [] }; currentWatchItems.set(key, watched); }
+            watched.items.push({ title, meta, detail });
             const pin = document.createElement('button'); pin.type = 'button'; pin.className = 'pin-button'; pin.textContent = preferences.watchlist.includes(key) ? 'Pinned' : 'Pin';
             pin.addEventListener('click', (event) => { event.stopPropagation(); toggleWatch(key); }); heading.appendChild(pin);
         }
@@ -492,11 +494,20 @@
         byId('watchlist').replaceChildren(...preferences.watchlist.map((key) => {
             const current = currentWatchItems.get(key), item = document.createElement('div'); item.className = 'watch-item';
             const title = document.createElement('b'); title.textContent = current ? current.title : key.replace(/^[^:]+:/, '');
-            const meta = document.createElement('small'); meta.textContent = current ? current.meta : 'Waiting for a current decoded product';
             const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'watch-remove'; remove.textContent = '×'; remove.title = 'Remove from watchlist'; remove.addEventListener('click', (event) => { event.stopPropagation(); toggleWatch(key); });
-            item.append(title, meta, remove); if (current) item.addEventListener('click', () => openDetail(current.title, current.detail)); return item;
+            item.append(title, remove);
+            if (!current) { const waiting = document.createElement('small'); waiting.textContent = 'Waiting for a current decoded product'; item.appendChild(waiting); }
+            else current.items.sort((a, b) => (a.detail.kind === 'METAR' ? -1 : a.detail.kind === 'TAF' ? 1 : 0) - (b.detail.kind === 'METAR' ? -1 : b.detail.kind === 'TAF' ? 1 : 0)).forEach((entry) => {
+                const product = document.createElement('button'); product.type = 'button'; product.className = 'watch-product';
+                const productTitle = document.createElement('strong'); productTitle.textContent = entry.title;
+                const productMeta = document.createElement('small'); productMeta.textContent = entry.meta;
+                product.append(productTitle, productMeta);
+                if (entry.detail.text) { const text = document.createElement('span'); text.textContent = entry.detail.text; product.appendChild(text); }
+                product.addEventListener('click', () => openDetail(entry.title, entry.detail)); item.appendChild(product);
+            });
+            return item;
         }));
-        if (requestedDetailKey && !requestedDetailOpened && currentWatchItems.has(requestedDetailKey)) { requestedDetailOpened = true; const selected = currentWatchItems.get(requestedDetailKey); openDetail(selected.title, selected.detail); }
+        if (requestedDetailKey && !requestedDetailOpened && currentWatchItems.has(requestedDetailKey)) { requestedDetailOpened = true; const selected = currentWatchItems.get(requestedDetailKey), entry = selected.items[0]; openDetail(entry.title, entry.detail); }
     }
     async function copyViewLink() {
         const url = new URL(location.href); url.search = '';
