@@ -11,6 +11,7 @@
     const MAX_EVENTS = 1000;
     let replaying = true;
     let paused = false;
+    const pausedRows = [];
     let pendingState = null;
     let receivedMs = 0;
     const rssiSeries = new Map();
@@ -191,7 +192,6 @@
     }
 
     function addEvent(kind, item, timestamp) {
-        if (paused) return;
         const row = template.content.firstElementChild.cloneNode(true);
         row.dataset.kind = kind;
         row.dataset.search = `${kind} ${summary(kind, item)} ${json(item)}`.toLowerCase();
@@ -203,6 +203,12 @@
         if (item && item.changeType) row.classList.add(`change-${item.changeType}`);
         row.querySelector('.summary').textContent = summary(kind, item);
         row.querySelector('pre').textContent = json(item);
+        if (paused) {
+            pausedRows.push(row);
+            while (pausedRows.length > MAX_EVENTS) pausedRows.shift();
+            updatePauseControls();
+            return;
+        }
         log.prepend(row);
         while (log.children.length > MAX_EVENTS) log.lastElementChild.remove();
         applyFilter(row);
@@ -214,6 +220,20 @@
         row.hidden = (kind !== 'all' && row.dataset.kind !== kind) || (term && !row.dataset.search.includes(term));
     }
     function filterAll() { [...log.children].forEach(applyFilter); }
+    function updatePauseControls() {
+        pauseButton.textContent = paused ? `Resume (${pausedRows.length.toLocaleString()} buffered)` : 'Pause';
+        byId('jump-live').hidden = !paused;
+    }
+    function resumeEvents(discard) {
+        paused = false;
+        if (!discard) {
+            const rows = pausedRows.splice(0).reverse();
+            log.prepend(...rows);
+            while (log.children.length > MAX_EVENTS) log.lastElementChild.remove();
+            rows.forEach(applyFilter);
+        } else pausedRows.length = 0;
+        updatePauseControls();
+    }
     function filterState() {
         const term = search.value.trim().toLowerCase();
         document.querySelectorAll('.state-list .state-item,.product-list .state-item').forEach((item) => {
@@ -597,7 +617,8 @@
     typeFilter.addEventListener('change', filterAll);
     search.addEventListener('input', () => { filterAll(); filterState(); });
     byId('state-sort').addEventListener('change', sortState);
-    pauseButton.addEventListener('click', () => { paused = !paused; pauseButton.textContent = paused ? 'Resume' : 'Pause'; });
+    pauseButton.addEventListener('click', () => { if (paused) resumeEvents(false); else { paused = true; updatePauseControls(); } });
+    byId('jump-live').addEventListener('click', () => resumeEvents(true));
     byId('clear').addEventListener('click', () => log.replaceChildren());
     byId('rssi-window').addEventListener('change', (event) => { rssiWindowMs = Number(event.target.value) * 60000; drawRssiChart(); });
     byId('rssi-shared-scale').addEventListener('change', drawRssiChart);
