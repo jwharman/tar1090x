@@ -463,7 +463,23 @@
             const badge = document.createElement('span'); badge.className = `freshness-badge ${freshness}`; badge.textContent = freshness.replace('-', ' '); heading.append(' ', badge);
         }
         if (meta) { const small = document.createElement('small'); small.textContent = meta; item.appendChild(small); }
-        if (body) { const pre = document.createElement('pre'); pre.textContent = body; item.appendChild(pre); }
+        if (body) {
+            const raw = detail && String(detail.text || '').trim();
+            let visible = String(body).trim();
+            const rawMarker = visible.indexOf('\n\nRaw:');
+            if (rawMarker >= 0) visible = visible.slice(0, rawMarker).trim();
+            if (raw && visible === raw) visible = raw.length > 320 ? `${raw.slice(0, 320).trim()}…` : raw;
+            const content = document.createElement(raw ? 'div' : 'pre'); content.className = raw ? 'state-summary' : ''; content.textContent = visible; item.appendChild(content);
+            if (raw) {
+                const disclosure = document.createElement('details'); disclosure.className = 'raw-disclosure';
+                const summary = document.createElement('summary'); summary.textContent = 'View original transmission';
+                const original = document.createElement('pre'); original.textContent = raw;
+                disclosure.append(summary, original);
+                disclosure.addEventListener('click', (event) => event.stopPropagation());
+                disclosure.addEventListener('keydown', (event) => event.stopPropagation());
+                item.appendChild(disclosure);
+            }
+        }
         if (detail) {
             item.classList.add('clickable');
             item.tabIndex = 0;
