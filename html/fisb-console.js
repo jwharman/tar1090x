@@ -8,13 +8,13 @@
     const typeFilter = document.querySelector('#type-filter');
     const search = document.querySelector('#search');
     const pauseButton = document.querySelector('#pause');
-    const MAX_EVENTS = 200;
-    const MAX_RENDERED_ITEMS = 75;
-    const MAX_RSSI_POINTS_PER_STATION = 5000;
-    const MAX_EVENT_DETAIL_CHARS = 12000;
-    const MAX_EVENT_SEARCH_CHARS = 2000;
+    const MAX_EVENTS = 100;
+    const MAX_RENDERED_ITEMS = 25;
+    const MAX_RSSI_POINTS_PER_STATION = 3000;
+    const MAX_EVENT_DETAIL_CHARS = 6000;
+    const MAX_EVENT_SEARCH_CHARS = 1000;
     const MEMORY_SOFT_CAP_BYTES = 128 * 1024 * 1024;
-    const MEMORY_LIMITS = { texts: 600, reports: 1000, crl: 250, segments: 100, gridBlocks: 1500, alertStates: 200 };
+    const MEMORY_LIMITS = { texts: 400, reports: 600, crl: 150, segments: 75, gridBlocks: 1000, alertStates: 150 };
     let replaying = true;
     let paused = false;
     const pausedRows = [];
@@ -37,6 +37,7 @@
     let streamOpens = 0, streamReconnects = 0, streamBytes = 0, replayStartedMs = Date.now(), replayDurationMs = 0;
     let connectionLostMs = 0, reconnectAttempts = 0;
     let memoryPurgeRuns = 0, memoryPurgedItems = 0, lastMemoryPurgeMs = 0;
+    let lastStateRenderMs = 0;
     const PREFERENCES_KEY = 'fisbConsolePreferences';
     let preferences;
     try { preferences = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}'); } catch (_) { preferences = {}; }
@@ -595,6 +596,7 @@
 
     function renderState() {
         pendingState = null;
+        lastStateRenderMs = Date.now();
         currentWatchItems.clear();
         decoder.expire(Date.now());
         const allTexts = [...decoder.texts.values()].sort((a, b) => b.rxMs - a.rxMs);
@@ -678,7 +680,7 @@
         sortState();
         filterState();
     }
-    function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 1500); }
+    function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, Math.max(250, 5000 - (Date.now() - lastStateRenderMs))); }
 
     function stationIdentity(header) {
         if (!header || (!header.lat && !header.lon)) return { key: 'unknown', label: 'Unknown ground station' };
