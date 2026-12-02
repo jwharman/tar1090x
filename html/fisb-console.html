@@ -35,7 +35,7 @@
     </section>
 
     <section id="alerts-section" class="watchlist-section">
-      <div class="section-title"><div><h2>Alert rules <span id="alert-count">0</span></h2><p>Live conditions matched during this browser session</p></div></div>
+      <div class="section-title"><div><h2>Alert rules <span id="alert-count">0</span></h2><p>Live conditions matched during this browser session</p></div><div class="export-controls"><button id="notification-toggle" type="button">Enable browser notifications</button></div></div>
       <div class="alert-rules"><label><input id="alert-flight-category" type="checkbox"> Watched airport enters IFR/LIFR</label><label><input id="alert-runway" type="checkbox"> Watched runway closure</label><label>Nearby SIGMET <input id="alert-sigmet-radius" type="number" min="0" step="10"> NM</label><label>Station absent <input id="alert-station-seconds" type="number" min="0" step="5"> seconds</label><label>RSSI below <input id="alert-rssi" type="number" max="0" step="1"> dBFS</label></div>
       <div id="alerts" class="alert-list"></div>
     </section>
@@ -114,6 +114,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=10"></script>
-  <script src="fisb-console.js?v=41"></script>
+  <script src="fisb-console.js?v=42"></script>
 </body>
 </html>

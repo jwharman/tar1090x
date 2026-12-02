@@ -418,6 +418,7 @@
     function raiseAlert(key, title, detail) {
         if (activeAlertStates.has(key)) return;
         activeAlertStates.add(key); alerts.unshift({ key, title, detail, timeMs: Date.now() }); if (alerts.length > 100) alerts.length = 100; renderAlerts();
+        if (preferences.notifications && 'Notification' in window && Notification.permission === 'granted') new Notification(`FIS-B: ${title}`, { body: detail, tag: key });
     }
     function renderAlerts() {
         byId('alert-count').textContent = alerts.length;
@@ -793,6 +794,13 @@
         savePreferences();
     };
     document.querySelectorAll('.alert-rules input').forEach((input) => input.addEventListener('change', saveAlertRules));
+    const notificationButton = byId('notification-toggle');
+    const updateNotificationButton = () => {
+        if (!('Notification' in window)) { notificationButton.textContent = 'Notifications unavailable'; notificationButton.disabled = true; return; }
+        notificationButton.textContent = Notification.permission === 'granted' && preferences.notifications ? 'Browser notifications enabled' : Notification.permission === 'denied' ? 'Notifications blocked by browser' : 'Enable browser notifications';
+    };
+    notificationButton.addEventListener('click', async () => { if (!('Notification' in window)) return; const permission = await Notification.requestPermission(); preferences.notifications = permission === 'granted'; savePreferences(); updateNotificationButton(); });
+    updateNotificationButton();
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
     document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
