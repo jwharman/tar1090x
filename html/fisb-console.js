@@ -151,6 +151,10 @@
             });
         }
         const stations = [...decoder.stations.values()].sort((a, b) => b.rxMs - a.rxMs);
+        const segments = [...decoder.segments.entries()].map(([key, file]) => {
+            const [productId, fileId] = key.split('/').map(Number);
+            return { key, productId, product: productName(productId), fileId, received: file.parts.filter(Boolean).length, expected: file.parts.length, missing: file.parts.map((part, index) => part ? null : index + 1).filter(Boolean), expiresMs: file.expiresMs };
+        }).sort((a, b) => b.expiresMs - a.expiresMs);
         replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('tafs', tafs.map((item) => stateItem(`TAF ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
@@ -167,6 +171,7 @@
             const badge = document.createElement('span'); badge.className = `health-badge ${health.state}`; badge.textContent = health.state; node.querySelector('b').append(' ', badge);
             return node;
         }));
+        replaceList('segments', segments.map((item) => stateItem(`${item.product} · file ${item.fileId}`, `${item.received}/${item.expected} segments received · expires ${dateTime(item.expiresMs)}`, `Missing: ${item.missing.join(', ') || 'none'}`, item)));
         byId('metar-count').textContent = metars.length;
         byId('taf-count').textContent = tafs.length;
         byId('text-count').textContent = texts.length;
@@ -178,6 +183,7 @@
         byId('security-count').textContent = securityReports.length;
         byId('grid-count').textContent = grids.reduce((total, item) => total + item.count, 0);
         byId('station-count').textContent = stations.length;
+        byId('segment-count').textContent = segments.length;
         byId('uplinks').textContent = decoder.stats.uplinks.toLocaleString();
         byId('frames').textContent = decoder.stats.frames.toLocaleString();
         byId('products').textContent = Object.values(decoder.stats.products).reduce((sum, count) => sum + count, 0).toLocaleString();
