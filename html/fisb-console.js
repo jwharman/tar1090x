@@ -101,6 +101,11 @@
         const item = document.createElement('div');
         item.className = 'state-item';
         const heading = document.createElement('b'); heading.textContent = title; item.appendChild(heading);
+        if (detail && detail.expiresMs && !detail.tisbSiteId) {
+            const now = Date.now(), age = now - (detail.rxMs || detail.timeMs || now), remaining = detail.expiresMs - now;
+            const freshness = remaining <= 15 * 60000 ? 'expires-soon' : age >= 30 * 60000 || remaining <= 30 * 60000 ? 'aging' : 'fresh';
+            const badge = document.createElement('span'); badge.className = `freshness-badge ${freshness}`; badge.textContent = freshness.replace('-', ' '); heading.append(' ', badge);
+        }
         if (meta) { const small = document.createElement('small'); small.textContent = meta; item.appendChild(small); }
         if (body) { const pre = document.createElement('pre'); pre.textContent = body; item.appendChild(pre); }
         if (detail) {
