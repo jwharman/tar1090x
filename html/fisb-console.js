@@ -101,6 +101,15 @@
         byId('detail-content').textContent = json(detail);
         byId('detail-dialog').showModal();
     }
+    function detailPosition(detail) {
+        if (!detail) return null;
+        if (Number.isFinite(detail.lat) && Number.isFinite(detail.lon)) return [detail.lat, detail.lon];
+        if (detail.kind === 'PIREP') return F.pirepPosition(F.parsePirep(detail.text), decoder);
+        if (detail.id) return F.stationPosition(detail.id, decoder);
+        if (detail.location) return F.stationPosition(detail.location, decoder);
+        const outline = detail.shapes && F.reportOutlines(detail)[0];
+        return outline && (outline.center || outline.points && outline.points[0]) || null;
+    }
     function stateItem(title, meta, body, detail) {
         const item = document.createElement('div');
         item.className = 'state-item';
@@ -119,6 +128,11 @@
             item.setAttribute('aria-label', `Open full details for ${title}`);
             item.addEventListener('click', () => openDetail(title, detail));
             item.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(title, detail); } });
+            const position = detailPosition(detail);
+            if (position) {
+                const link = document.createElement('a'); link.className = 'map-link'; link.textContent = 'Show on map'; link.href = `./?fisbLat=${position[0].toFixed(5)}&fisbLon=${position[1].toFixed(5)}&fisbZoom=9`; link.target = '_blank';
+                link.addEventListener('click', (event) => event.stopPropagation()); item.appendChild(link);
+            }
         }
         return item;
     }

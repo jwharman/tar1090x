@@ -508,6 +508,12 @@
             try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
             try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
             try { addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
+            const params = new URLSearchParams(location.search);
+            const lat = Number(params.get('fisbLat')), lon = Number(params.get('fisbLon')), zoom = Number(params.get('fisbZoom'));
+            if (Number.isFinite(lat) && Number.isFinite(lon)) {
+                map.getView().setCenter(ol.proj.fromLonLat([lon, lat]));
+                if (Number.isFinite(zoom)) map.getView().setZoom(zoom);
+            }
             if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
             return true;
         };
