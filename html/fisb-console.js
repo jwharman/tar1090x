@@ -190,7 +190,11 @@
     function filterAll() { [...log.children].forEach(applyFilter); }
     function filterState() {
         const term = search.value.trim().toLowerCase();
-        document.querySelectorAll('.state-list .state-item,.product-list .state-item').forEach((item) => { item.hidden = !!term && !item.textContent.toLowerCase().includes(term); });
+        document.querySelectorAll('.state-list .state-item,.product-list .state-item').forEach((item) => {
+            const local = item.closest('article')?.querySelector('.section-filter')?.value.trim().toLowerCase() || '';
+            const text = item.textContent.toLowerCase();
+            item.hidden = (!!term && !text.includes(term)) || (!!local && !text.includes(local));
+        });
     }
 
     function openDetail(title, detail) {
@@ -210,6 +214,9 @@
     function stateItem(title, meta, body, detail) {
         const item = document.createElement('div');
         item.className = 'state-item';
+        item.dataset.title = title.toLowerCase();
+        item.dataset.received = detail && (detail.rxMs || detail.timeMs) || 0;
+        item.dataset.expires = detail && detail.expiresMs || Number.MAX_SAFE_INTEGER;
         const heading = document.createElement('b'); heading.textContent = title; item.appendChild(heading);
         if (detail && detail.expiresMs && !detail.tisbSiteId) {
             const now = Date.now(), age = now - (detail.rxMs || detail.timeMs || now), remaining = detail.expiresMs - now;
@@ -234,6 +241,21 @@
         return item;
     }
     function replaceList(id, items) { const target = byId(id); target.replaceChildren(...items); }
+    function sortState() {
+        const mode = byId('state-sort').value;
+        document.querySelectorAll('.state-list,.product-list').forEach((list) => {
+            const items = [...list.children];
+            items.sort((a, b) => mode === 'identifier' ? a.dataset.title.localeCompare(b.dataset.title) : mode === 'expires' ? +a.dataset.expires - +b.dataset.expires : +b.dataset.received - +a.dataset.received);
+            list.append(...items);
+        });
+    }
+    function installSectionFilters() {
+        document.querySelectorAll('.state-grid article').forEach((article) => {
+            if (article.querySelector('.section-filter')) return;
+            const input = document.createElement('input'); input.className = 'section-filter'; input.type = 'search'; input.placeholder = 'Filter this section…'; input.setAttribute('aria-label', `Filter ${article.querySelector('h3').textContent.trim()}`);
+            input.addEventListener('input', filterState); article.querySelector('h3').after(input);
+        });
+    }
 
     function renderState() {
         pendingState = null;
@@ -313,6 +335,7 @@
         byId('errors').textContent = decoder.stats.errors.toLocaleString();
         byId('last-received').textContent = time(receivedMs);
         byId('state-note').textContent = `Updated ${time(Date.now())}; expired products are omitted`;
+        sortState();
         filterState();
     }
     function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 250); }
@@ -458,6 +481,7 @@
 
     typeFilter.addEventListener('change', filterAll);
     search.addEventListener('input', () => { filterAll(); filterState(); });
+    byId('state-sort').addEventListener('change', sortState);
     pauseButton.addEventListener('click', () => { paused = !paused; pauseButton.textContent = paused ? 'Resume' : 'Pause'; });
     byId('clear').addEventListener('click', () => log.replaceChildren());
     byId('rssi-window').addEventListener('change', (event) => { rssiWindowMs = Number(event.target.value) * 60000; drawRssiChart(); });
@@ -473,5 +497,6 @@
             scheduleState();
         }
     }).catch(() => {});
+    installSectionFilters();
     renderState();
 })();

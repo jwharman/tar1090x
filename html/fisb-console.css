@@ -9,6 +9,7 @@ main { width:min(1600px,100%); margin:auto; padding:18px clamp(12px,2vw,28px) 40
 .status-grid div { padding:11px 13px; } .status-grid span { display:block; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; } .status-grid strong { display:block; margin-top:4px; font-size:17px; }
 .connecting { color:var(--warn); }.open { color:var(--good); }.error { color:var(--bad); }
 .section-title { display:flex; justify-content:space-between; align-items:center; gap:12px; } .section-title h2 { margin-bottom:8px; font-size:17px; } #state-note,.hint { color:var(--muted); font-size:12px; }
+.state-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px; color:var(--muted); font-size:12px; } .section-filter { width:calc(100% - 16px); min-height:27px; margin:7px 8px; font-size:11px; }
 .state-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; margin-bottom:20px; }
 .state-grid article { min-height:230px; overflow:hidden; } .state-grid h3 { position:sticky; top:0; margin:0; padding:10px 12px; background:var(--panel2); border-bottom:1px solid var(--line); font-size:13px; }
 .state-grid h3 span { float:right; color:var(--accent); } .state-list { max-height:310px; overflow:auto; }
