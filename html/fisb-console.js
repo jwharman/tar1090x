@@ -97,6 +97,7 @@
         document.body.classList.toggle('high-contrast', !!preferences.highContrast);
         document.body.classList.toggle('color-safe', !!preferences.colorSafe);
         document.body.classList.toggle('reduce-motion', !!preferences.reduceMotion);
+        document.body.classList.toggle('mobile-focus', !!preferences.mobileFocus);
     }
 
     function distanceAndBearing(from, to) {
@@ -885,6 +886,8 @@
     byId('display-contrast').checked = !!preferences.highContrast;
     byId('display-colorblind').checked = !!preferences.colorSafe;
     byId('display-motion').checked = !!preferences.reduceMotion;
+    if (preferences.mobileFocus == null) preferences.mobileFocus = matchMedia('(max-width: 700px)').matches;
+    byId('display-mobile').checked = !!preferences.mobileFocus;
     applyDisplayPreferences();
     rssiWindowMs = Number(byId('rssi-window').value) * 60000;
     typeFilter.addEventListener('change', () => { preferences.eventType = typeFilter.value; savePreferences(); filterAll(); });
@@ -906,11 +909,12 @@
     };
     document.querySelectorAll('.alert-rules input').forEach((input) => input.addEventListener('change', saveAlertRules));
     byId('alert-sound').addEventListener('change', () => { preferences.alertSound = byId('alert-sound').checked; savePreferences(); const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (preferences.alertSound && AudioContextClass) { alertAudioContext ||= new AudioContextClass(); alertAudioContext.resume(); } });
-    const saveDisplayPreferences = () => { preferences.density = byId('display-density').value; preferences.highContrast = byId('display-contrast').checked; preferences.colorSafe = byId('display-colorblind').checked; preferences.reduceMotion = byId('display-motion').checked; savePreferences(); applyDisplayPreferences(); scheduleState(); };
+    const saveDisplayPreferences = () => { preferences.density = byId('display-density').value; preferences.highContrast = byId('display-contrast').checked; preferences.colorSafe = byId('display-colorblind').checked; preferences.reduceMotion = byId('display-motion').checked; preferences.mobileFocus = byId('display-mobile').checked; savePreferences(); applyDisplayPreferences(); scheduleState(); };
     byId('display-density').addEventListener('change', saveDisplayPreferences);
     byId('display-contrast').addEventListener('change', saveDisplayPreferences);
     byId('display-colorblind').addEventListener('change', saveDisplayPreferences);
     byId('display-motion').addEventListener('change', saveDisplayPreferences);
+    byId('display-mobile').addEventListener('change', saveDisplayPreferences);
     const notificationButton = byId('notification-toggle');
     const updateNotificationButton = () => {
         if (!('Notification' in window)) { notificationButton.textContent = 'Notifications unavailable'; notificationButton.disabled = true; return; }
@@ -936,6 +940,8 @@
     }).catch(() => {});
     installSectionFilters();
     installCollapsibles();
+    ['texts', 'sua-reports', 'reports', 'segments', 'diagnostics-list'].forEach((id) => byId(id)?.closest('article')?.classList.add('mobile-secondary'));
+    ['gridded-products', 'rssi-history', 'coverage-overview', 'session-diagnostics', 'event-stream'].forEach((id) => byId(id)?.classList.add('mobile-secondary'));
     renderEventRates();
     renderSessionMetrics();
     renderAlerts();
