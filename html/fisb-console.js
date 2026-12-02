@@ -392,6 +392,11 @@
         const outline = detail.shapes && F.reportOutlines(detail)[0];
         return outline && (outline.center || outline.points && outline.points[0]) || null;
     }
+    function mapFeatureKey(detail) {
+        if (!detail) return '';
+        if (detail.tisbSiteId != null && detail.key) return `station:${detail.key}`;
+        return detail.key || '';
+    }
     function stateItem(title, meta, body, detail) {
         const item = document.createElement('div');
         item.className = 'state-item';
@@ -421,7 +426,8 @@
             item.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(title, detail); } });
             const position = detailPosition(detail);
             if (position) {
-                const link = document.createElement('a'); link.className = 'map-link'; link.textContent = 'Show on map'; link.href = `./?fisbLat=${position[0].toFixed(5)}&fisbLon=${position[1].toFixed(5)}&fisbZoom=9`; link.target = '_blank';
+                const featureKey = mapFeatureKey(detail), keyQuery = featureKey ? `&fisbKey=${encodeURIComponent(featureKey)}` : '';
+                const link = document.createElement('a'); link.className = 'map-link'; link.textContent = 'Show on map'; link.href = `./?fisbLat=${position[0].toFixed(5)}&fisbLon=${position[1].toFixed(5)}&fisbZoom=9${keyQuery}`; link.target = '_blank';
                 link.addEventListener('click', (event) => event.stopPropagation()); item.appendChild(link);
             }
         }

@@ -170,11 +170,11 @@
             const outlines = [...F.reportOutlines(report).values()];
             for (const outline of outlines) {
                 const geometry = outlineGeometry(outline);
-                if (geometry) output.push(feature(geometry, { color, html: reportHtml(report, outline), label: report.product }));
+                if (geometry) output.push(feature(geometry, { color, html: reportHtml(report, outline), label: report.product, fisbKey: report.key }));
             }
             if (!outlines.length) {
                 const position = report.location && F.stationPosition(report.location, decoder);
-                if (position) output.push(feature(new ol.geom.Point(project(position)), { color, html: reportHtml(report), label: report.product }));
+                if (position) output.push(feature(new ol.geom.Point(project(position)), { color, html: reportHtml(report), label: report.product, fisbKey: report.key }));
             }
         }
         return output;
@@ -199,7 +199,7 @@
             }
             output.push(feature(new ol.geom.Point(project(position)), {
                 color: itemColor, symbol, label: item.id,
-                html,
+                html, fisbKey: item.key,
             }));
         }
         return output;
@@ -391,6 +391,16 @@
             pinned = !!found;
             show(found, event.pixel);
         });
+        return {
+            showFeature(found) {
+                if (!found) return;
+                pinned = true;
+                const geometry = found.getGeometry(), extent = geometry.getExtent();
+                if (geometry.getType() === 'Point') map.getView().setCenter(geometry.getCoordinates());
+                else map.getView().fit(extent, { padding: [80, 80, 80, 80], maxZoom: 10, duration: 350 });
+                setTimeout(() => show(found, map.getPixelFromCoordinate(ol.extent.getCenter(extent))), 400);
+            },
+        };
     }
 
     function defaultEventUrl() {
@@ -447,6 +457,18 @@
         }
 
         let timer = null;
+        let popupController = null, focusLayer = null, focusComplete = false;
+        const requestedKey = new URLSearchParams(location.search).get('fisbKey');
+        const focusRequestedFeature = () => {
+            if (!requestedKey || focusComplete || !map || !popupController) return;
+            let found = null;
+            for (const item of Object.values(layers)) { found = item.getSource().getFeatures().find((candidate) => candidate.get('fisbKey') === requestedKey); if (found) { item.setVisible(true); break; } }
+            if (!found) return;
+            focusComplete = true;
+            if (!focusLayer) { focusLayer = new ol.layer.Vector({ source: new ol.source.Vector(), style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#fff200', width: 6 }), fill: new ol.style.Fill({ color: '#fff20033' }), image: new ol.style.Circle({ radius: 13, fill: new ol.style.Fill({ color: '#fff20033' }), stroke: new ol.style.Stroke({ color: '#fff200', width: 4 }) }) }) }); focusLayer.setZIndex(9999); map.addLayer(focusLayer); }
+            focusLayer.getSource().clear(); focusLayer.getSource().addFeature(new ol.Feature(found.getGeometry().clone()));
+            popupController.showFeature(found);
+        };
         const refresh = () => {
             clearTimeout(timer);
             timer = setTimeout(() => {
@@ -471,11 +493,13 @@
                 for (const station of decoder.stations.values()) {
                     stations.push(feature(new ol.geom.Point(project([station.lat, station.lon])), {
                         color: '#222', symbol: SYMBOLS.stations,
+                        fisbKey: `station:${station.key}`,
                         html: `<b>FIS-B ground station</b><pre>${station.lat.toFixed(4)}, ${station.lon.toFixed(4)}\nSite ${station.tisbSiteId}\n${station.uplinks} uplinks</pre>`,
                     }));
                 }
                 layers.stations.getSource().clear(); layers.stations.getSource().addFeatures(stations);
                 localStorage.setItem('fisbAltitudeFt', state.altitudeFt);
+                focusRequestedFeature();
             }, 200);
         };
 
@@ -507,13 +531,14 @@
             uiAttached = true;
             try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
             try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
-            try { addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
+            try { popupController = addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
             const params = new URLSearchParams(location.search);
             const lat = Number(params.get('fisbLat')), lon = Number(params.get('fisbLon')), zoom = Number(params.get('fisbZoom'));
             if (Number.isFinite(lat) && Number.isFinite(lon)) {
                 map.getView().setCenter(ol.proj.fromLonLat([lon, lat]));
                 if (Number.isFinite(zoom)) map.getView().setZoom(zoom);
             }
+            focusRequestedFeature();
             if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
             return true;
         };
