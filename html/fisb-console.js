@@ -233,6 +233,9 @@
 
     function notamCategory(text) {
         const value = String(text || '').toUpperCase();
+        const closures = F.notamClosureTypes(value);
+        if (closures.length === 1) return closures[0];
+        if (closures.length > 1) return 'Runway / taxiway';
         if (/\b(RWY|RUNWAY)\b/.test(value)) return 'Runway';
         if (/\b(TWY|TAXIWAY|APRON|RAMP)\b/.test(value)) return 'Taxiway';
         if (/\b(LGT|LIGHT|PAPI|VASI|REIL|MALSR|ALS)\b/.test(value)) return 'Lighting';
@@ -576,7 +579,11 @@
         }
         if (replaying || kind !== 'report') return;
         const watched = item.location && preferences.watchlist.includes(`airport:${item.location}`);
-        if (preferences.alertRules.runway && watched && /\b(RWY|RUNWAY)\b.*\b(CLSD|CLOSED)\b/i.test(item.text || '')) raiseAlert(`runway:${item.key}:${item.text}`, `${item.location} runway closure`, item.text);
+        const closureTypes = F.notamClosureTypes(item.text);
+        if (preferences.alertRules.runway && watched && closureTypes.length) {
+            const label = closureTypes.length > 1 ? 'runway and taxiway closure' : `${closureTypes[0].toLowerCase()} closure`;
+            raiseAlert(`surface-closure:${closureTypes.join('+')}:${item.key}:${item.text}`, `${item.location} ${label}`, item.text);
+        }
         if (F.reportCategory(item) === 'sigmet' && preferences.alertRules.sigmetRadiusNm > 0 && receiverPosition) {
             const outline = F.reportOutlines(item)[0], position = outline && (outline.center || outline.points && outline.points[0]) || F.stationPosition(item.location, decoder);
             const range = distanceNm(receiverPosition, position);

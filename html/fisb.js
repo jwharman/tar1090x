@@ -36,6 +36,25 @@
         return report && report.product ? report.product.toLowerCase() : 'report';
     }
 
+    /** Return the unique airport-surface facility types that are actually the subject of a closure clause. */
+    function notamClosureTypes(text) {
+        const value = String(text || '').toUpperCase().replace(/\s+/g, ' '), types = [];
+        const closed = /\b(?:CLSD|CLOSED)\b/g;
+        let match, previousEnd = 0;
+        while ((match = closed.exec(value))) {
+            const before = value.slice(previousEnd, match.index);
+            const punctuation = Math.max(before.lastIndexOf('.'), before.lastIndexOf(';'));
+            const clause = before.slice(punctuation + 1);
+            const subject = /\b(RWY|RUNWAY|TWY|TAXIWAY)\b/.exec(clause);
+            if (subject) {
+                const type = /^(TWY|TAXIWAY)$/.test(subject[1]) ? 'Taxiway' : 'Runway';
+                if (!types.includes(type)) types.push(type);
+            }
+            previousEnd = closed.lastIndex;
+        }
+        return types;
+    }
+
     function hexToBytes(hex) {
         const out = new Uint8Array(hex.length >> 1);
         for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
@@ -1301,7 +1320,7 @@
 
     const api = {
         Decoder, createLayer, deinterleave, parseRawLine, parseUplinkMessage, parseUplinkLine, isUplinkLine, hexToBytes, flightCategory, blockBounds, resolveTime, setStations, stationPosition, nearestStation,
-        parsePirep, pirepDetails, pirepPosition, reportOutlines, reportCategory, PRODUCT_NAMES, RADAR_COLORS, CATEGORY_COLORS, GRIDS, ALTITUDES_FT,
+        parsePirep, pirepDetails, pirepPosition, reportOutlines, reportCategory, notamClosureTypes, PRODUCT_NAMES, RADAR_COLORS, CATEGORY_COLORS, GRIDS, ALTITUDES_FT,
         decode: { uplinkHeader: decodeUplinkHeader, frames: splitFrames, apduHeader: decodeApduHeader, text: decodeText, twgo: decodeTwgo, grid: decodeGrid, crl: decodeCrl, dlac },
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

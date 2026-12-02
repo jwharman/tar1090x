@@ -41,7 +41,7 @@
 
     <section id="alerts-section" class="watchlist-section">
       <div class="section-title"><div><h2>Alerts <span id="alert-count">0</span></h2><p>Live conditions matched during this browser session</p></div><div class="export-controls"><button id="notification-toggle" type="button">Enable browser notifications</button></div></div>
-      <details class="alert-settings"><summary><span id="alert-rule-summary">Alert rules enabled</span><span>Edit rules</span></summary><div class="alert-rules"><label><input id="alert-flight-category" type="checkbox"> Watched airport enters IFR/LIFR</label><label><input id="alert-runway" type="checkbox"> Watched runway closure</label><label>Nearby SIGMET <input id="alert-sigmet-radius" type="number" min="0" step="10"> NM</label><label>Station absent <input id="alert-station-seconds" type="number" min="0" step="5"> seconds</label><label>RSSI below <input id="alert-rssi" type="number" max="0" step="1"> dBFS</label><label><input id="alert-sound" type="checkbox"> Audible alert</label></div></details>
+      <details class="alert-settings"><summary><span id="alert-rule-summary">Alert rules enabled</span><span>Edit rules</span></summary><div class="alert-rules"><label><input id="alert-flight-category" type="checkbox"> Watched airport enters IFR/LIFR</label><label><input id="alert-runway" type="checkbox"> Watched runway or taxiway closure</label><label>Nearby SIGMET <input id="alert-sigmet-radius" type="number" min="0" step="10"> NM</label><label>Station absent <input id="alert-station-seconds" type="number" min="0" step="5"> seconds</label><label>RSSI below <input id="alert-rssi" type="number" max="0" step="1"> dBFS</label><label><input id="alert-sound" type="checkbox"> Audible alert</label></div></details>
       <div id="alerts" class="alert-list"></div>
     </section>
 
@@ -123,7 +123,7 @@
     </details>
   </template>
   <script src="fisb_stations.js"></script>
-  <script src="fisb.js?v=11"></script>
-  <script src="fisb-console.js?v=60"></script>
+  <script src="fisb.js?v=12"></script>
+  <script src="fisb-console.js?v=61"></script>
 </body>
 </html>

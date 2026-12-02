@@ -50,6 +50,10 @@ assert.strictEqual(Fisb.reportCategory({ productId: 11, product: 'AIRMET', text:
 assert.strictEqual(Fisb.reportCategory({ productId: 14, product: 'G-AIRMET', text: '' }), 'airmet');
 assert.strictEqual(Fisb.reportCategory({ productId: 12, product: 'SIGMET', text: '' }), 'sigmet');
 assert.strictEqual(Fisb.reportCategory({ productId: 8, product: 'NOTAM', text: 'RWY CLOSED' }), 'notam');
+assert.deepStrictEqual(Fisb.notamClosureTypes('NOTAM-D KSWO.12/024 SWO TWY A BTN TWY A4 AND APCH END RWY 35 CLSD'), ['Taxiway']);
+assert.deepStrictEqual(Fisb.notamClosureTypes('NOTAM-D KSWO.12/020 SWO TWY B BTN RWY 17/35 AND TWY A CLSD'), ['Taxiway']);
+assert.deepStrictEqual(Fisb.notamClosureTypes('NOTAM-D KSWO.12/030 SWO RWY 17/35 BTN TWY A AND TWY B CLSD'), ['Runway']);
+assert.deepStrictEqual(Fisb.notamClosureTypes('RWY 17 CLSD. TWY A CLSD'), ['Runway', 'Taxiway']);
 
 const pirep = Fisb.parsePirep('PIREP BFV 301947Z OKC UA /OV BFV290045/TM 1947/FL340/TP B38M/TA M05/WV 27025G35KT/TB MOD OCNL CHOP/IC LGT RIME/RM TEST REPORT');
 assert.strictEqual(pirep.station, 'OKC');
