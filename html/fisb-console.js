@@ -29,6 +29,7 @@
     let lastRepeatedCount = 0;
     const sessionStartedMs = Date.now();
     let streamOpens = 0, streamReconnects = 0, streamBytes = 0, replayStartedMs = Date.now(), replayDurationMs = 0;
+    let connectionLostMs = 0, reconnectAttempts = 0;
     const PREFERENCES_KEY = 'fisbConsolePreferences';
     let preferences;
     try { preferences = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}'); } catch (_) { preferences = {}; }
@@ -272,6 +273,12 @@
             ['Buffered events', pausedRows.length.toLocaleString()], ['Browser heap', heap ? `${(heap / 1048576).toFixed(1)} MiB` : 'Unavailable'],
         ];
         byId('session-metrics').replaceChildren(...metrics.map(([label, value]) => { const item = document.createElement('div'); item.className = 'session-metric'; const span = document.createElement('span'); span.textContent = label; const strong = document.createElement('strong'); strong.textContent = value; item.append(span, strong); return item; }));
+    }
+    function renderConnectionBanner() {
+        const banner = byId('connection-banner');
+        if (!connectionLostMs) { banner.hidden = true; return; }
+        banner.hidden = false;
+        banner.textContent = `Live FIS-B stream unavailable for ${formatDuration(Date.now() - connectionLostMs)} · ${reconnectAttempts} reconnect attempt${reconnectAttempts === 1 ? '' : 's'} · cached decoded information remains visible`;
     }
     function download(name, type, content) {
         const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([content], { type })); link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -732,8 +739,8 @@
         scheduleState();
     });
     const events = new EventSource('/fisb/events');
-    events.onopen = () => { streamOpens++; if (streamOpens > 1) streamReconnects++; byId('connection').textContent = 'Connected'; byId('connection').className = 'open'; };
-    events.onerror = () => { byId('connection').textContent = 'Reconnecting'; byId('connection').className = 'error'; };
+    events.onopen = () => { streamOpens++; if (streamOpens > 1) streamReconnects++; connectionLostMs = 0; reconnectAttempts = 0; renderConnectionBanner(); byId('connection').textContent = 'Connected'; byId('connection').className = 'open'; };
+    events.onerror = () => { if (!connectionLostMs) connectionLostMs = Date.now(); reconnectAttempts++; renderConnectionBanner(); byId('connection').textContent = 'Reconnecting'; byId('connection').className = 'error'; };
     events.addEventListener('replay-complete', () => {
         replaying = false;
         replayDurationMs = Date.now() - replayStartedMs;
@@ -794,6 +801,7 @@
     setInterval(renderEventRates, 1000);
     setInterval(renderSessionMetrics, 1000);
     setInterval(evaluateStationAlerts, 1000);
+    setInterval(renderConnectionBanner, 1000);
     fetch('data/receiver.json').then((response) => response.ok ? response.json() : null).then((receiver) => {
         if (receiver && Number.isFinite(receiver.lat) && Number.isFinite(receiver.lon)) {
             receiverPosition = [receiver.lat, receiver.lon];

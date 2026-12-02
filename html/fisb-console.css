@@ -2,6 +2,7 @@
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
 header { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:18px; padding:14px clamp(16px,3vw,36px); background:#0b1734f2; border-bottom:1px solid var(--line); backdrop-filter:blur(10px); } header nav { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:12px; font-size:12px; }
+.connection-banner { position:sticky; top:68px; z-index:4; padding:9px 18px; color:#fff; background:#8d2238; border-bottom:1px solid #ff6678; box-shadow:0 4px 15px #0007; text-align:center; font-weight:700; } .connection-banner[hidden] { display:none; }
 h1,h2,h3,p { margin-top:0; } h1 { margin-bottom:2px; font-size:22px; } header p { margin:0; color:var(--muted); } a { color:var(--accent); }
 main { width:100%; padding:18px clamp(12px,2vw,28px) 40px; }
 main section,main article[id] { scroll-margin-top:86px; }
