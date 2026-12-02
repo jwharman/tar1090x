@@ -398,7 +398,8 @@
                 const geometry = found.getGeometry(), extent = geometry.getExtent();
                 if (geometry.getType() === 'Point') map.getView().setCenter(geometry.getCoordinates());
                 else map.getView().fit(extent, { padding: [80, 80, 80, 80], maxZoom: 10, duration: 350 });
-                setTimeout(() => show(found, map.getPixelFromCoordinate(ol.extent.getCenter(extent))), 400);
+                const center = [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2];
+                setTimeout(() => show(found, map.getPixelFromCoordinate(center)), 400);
             },
         };
     }
