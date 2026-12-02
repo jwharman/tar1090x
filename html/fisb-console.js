@@ -233,7 +233,14 @@
     }
     function renderDetail(view) {
         document.querySelectorAll('[data-detail-view]').forEach((button) => button.classList.toggle('active', button.dataset.detailView === view));
-        byId('detail-content').textContent = view === 'json' ? json(currentDetail) : view === 'original' ? (currentDetail && currentDetail.text || 'No original text is available for this item.') : decodedDetail(currentDetail);
+        byId('detail-content').textContent = view === 'json' ? json(currentDetail) : view === 'original' ? (currentDetail && currentDetail.text || 'No original text is available for this item.') : view === 'changes' ? changeDetail(currentDetail) : decodedDetail(currentDetail);
+    }
+    function changeDetail(detail) {
+        if (!detail || detail.changeType === 'new') return 'This is the first observed version in the current decoder session.';
+        const sections = [];
+        if (detail.previousText != null) sections.push(`PREVIOUS TEXT\n${detail.previousText || '(empty)'}\n\nCURRENT TEXT\n${detail.text || '(empty)'}`);
+        if (detail.previousShapes) sections.push(`PREVIOUS GEOMETRY\n${json(detail.previousShapes)}\n\nCURRENT GEOMETRY\n${json(detail.shapes || [])}`);
+        return sections.join('\n\n') || 'No prior version was retained for this item.';
     }
     function openDetail(title, detail) {
         currentDetail = detail;

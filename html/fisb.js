@@ -531,6 +531,7 @@
             }
             if (old && old.timeMs === timeMs && old.text === t.text) { old.rxMs = nowMs; old.expiresMs = item.expiresMs; this.stats.dispositions.repeated++; return; }
             item.changeType = old ? 'updated' : 'new';
+            if (old) item.previousText = old.text;
             this.stats.dispositions[item.changeType]++;
             this.texts.set(key, item);
             this.emit('text', item);
@@ -556,6 +557,7 @@
                 if (!t.active) { this.reports.delete(report.key); this.emit('expire', report); continue; }
                 if (report.text === t.text) { this.stats.dispositions.repeated++; continue; }
                 report.changeType = report.text || report.shapes.length ? 'updated' : 'new';
+                if (report.text) report.previousText = report.text;
                 this.stats.dispositions[report.changeType]++;
                 report.text = t.text;
                 this.emit('report', report);
@@ -571,6 +573,7 @@
                 const at = report.shapes.findIndex((s) => s.recordId === g.recordId);
                 if (at >= 0 && JSON.stringify(report.shapes[at]) === JSON.stringify(shape)) { this.stats.dispositions.repeated++; continue; }
                 report.changeType = report.text || report.shapes.length ? 'updated' : 'new';
+                if (report.shapes.length) report.previousShapes = report.shapes.map((item) => Object.assign({}, item));
                 this.stats.dispositions[report.changeType]++;
                 if (at >= 0) report.shapes[at] = shape; else report.shapes.push(shape);
                 report.shapes.sort((a, b) => a.recordId - b.recordId);
