@@ -89,6 +89,31 @@
         ].join('\n');
     }
 
+    function tafStateItem(item) {
+        const node = stateItem(`TAF ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item);
+        const text = item.text || '';
+        const validity = /\b(\d{4}\/\d{4})\b/.exec(text);
+        const changes = [...text.matchAll(/\b(FM\d{6}|TEMPO\s+\d{4}\/\d{4}|PROB\d{2}(?:\s+TEMPO)?\s+\d{4}\/\d{4})\b/g)];
+        const groups = [];
+        if (validity) groups.push({ label: 'BASE', period: validity[1], detail: text.slice(validity.index + validity[0].length, changes[0] ? changes[0].index : text.length).trim() });
+        changes.forEach((match, index) => groups.push({
+            label: match[1].startsWith('FM') ? 'FROM' : match[1].startsWith('TEMPO') ? 'TEMPORARY' : match[1].split(/\s/)[0],
+            period: match[1].replace(/^FM/, '').replace(/^TEMPO\s+/, '').replace(/^PROB\d{2}(?:\s+TEMPO)?\s+/, ''),
+            detail: text.slice(match.index + match[0].length, changes[index + 1] ? changes[index + 1].index : text.length).trim(),
+        }));
+        if (groups.length) {
+            const timeline = document.createElement('div'); timeline.className = 'taf-timeline';
+            for (const group of groups) {
+                const period = document.createElement('div'); period.className = `taf-period ${group.label.toLowerCase()}`;
+                const heading = document.createElement('strong'); heading.textContent = `${group.label} · ${group.period}`;
+                const detail = document.createElement('span'); detail.textContent = group.detail || 'No additional conditions';
+                period.append(heading, detail); timeline.appendChild(period);
+            }
+            node.querySelector('pre').before(timeline);
+        }
+        return node;
+    }
+
     function summary(kind, item) {
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
         if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
@@ -210,7 +235,7 @@
             ...stations.filter((station) => station.errors).map((station) => ({ title: `${stationLabel(station)} errors`, meta: `${station.errors} malformed frame(s)`, body: `${station.frames} total frames from this station` })),
         ];
         replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
-        replaceList('tafs', tafs.map((item) => stateItem(`TAF ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('tafs', tafs.map(tafStateItem));
         replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('notam-reports', notamReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
