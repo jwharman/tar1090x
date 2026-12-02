@@ -9,7 +9,6 @@
     const search = document.querySelector('#search');
     const pauseButton = document.querySelector('#pause');
     const MAX_EVENTS = 100;
-    const MAX_RENDERED_ITEMS = 25;
     const MAX_RSSI_POINTS_PER_STATION = 3000;
     const MAX_EVENT_DETAIL_CHARS = 6000;
     const MAX_EVENT_SEARCH_CHARS = 1000;
@@ -67,7 +66,6 @@
     }, 2);
     const productName = (id) => F.PRODUCT_NAMES[id] || `Product ${id}`;
     const savePreferences = () => localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
-    const displayItems = (items) => items.slice(0, MAX_RENDERED_ITEMS);
 
     function trimMap(map, maximum, timestamp) {
         if (map.size <= maximum) return 0;
@@ -639,13 +637,13 @@
         ];
         replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
         replaceList('tafs', tafs.map(tafStateItem));
-        replaceList('texts', displayItems(texts).map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('notam-reports', displayItems(notamReports).map(notamStateItem));
-        replaceList('sua-reports', displayItems(suaReports).map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
-        replaceList('reports', displayItems(reports).map(advisoryStateItem));
-        replaceList('airmet-reports', displayItems(airmetReports).map(advisoryStateItem));
-        replaceList('sigmet-reports', displayItems(sigmetReports).map(advisoryStateItem));
-        replaceList('security-reports', displayItems(securityReports).map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('notam-reports', notamReports.map(notamStateItem));
+        replaceList('sua-reports', suaReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('reports', reports.map(advisoryStateItem));
+        replaceList('airmet-reports', airmetReports.map(advisoryStateItem));
+        replaceList('sigmet-reports', sigmetReports.map(advisoryStateItem));
+        replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels', item)));
         replaceList('stations', stations.map((item) => {
             const health = stationHealth(item, Date.now());
@@ -673,7 +671,7 @@
         byId('products').textContent = Object.values(decoder.stats.products).reduce((sum, count) => sum + count, 0).toLocaleString();
         byId('errors').textContent = decoder.stats.errors.toLocaleString();
         byId('last-received').textContent = time(receivedMs);
-        byId('state-note').textContent = `Updated ${time(Date.now())}; expired products omitted; all METARs/TAFs shown; up to ${MAX_RENDERED_ITEMS} cards shown in other product sections`;
+        byId('state-note').textContent = `Updated ${time(Date.now())}; all retained, unexpired products shown; decoded event stream capped at ${MAX_EVENTS}`;
         renderStationComparison(stations);
         renderCoverageMap(stations);
         renderWatchlist();
