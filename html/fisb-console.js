@@ -91,6 +91,10 @@
         row.hidden = (kind !== 'all' && row.dataset.kind !== kind) || (term && !row.dataset.search.includes(term));
     }
     function filterAll() { [...log.children].forEach(applyFilter); }
+    function filterState() {
+        const term = search.value.trim().toLowerCase();
+        document.querySelectorAll('.state-list .state-item,.product-list .state-item').forEach((item) => { item.hidden = !!term && !item.textContent.toLowerCase().includes(term); });
+    }
 
     function openDetail(title, detail) {
         byId('detail-title').textContent = title;
@@ -190,6 +194,7 @@
         byId('errors').textContent = decoder.stats.errors.toLocaleString();
         byId('last-received').textContent = time(receivedMs);
         byId('state-note').textContent = `Updated ${time(Date.now())}; expired products are omitted`;
+        filterState();
     }
     function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 250); }
 
@@ -333,7 +338,7 @@
     };
 
     typeFilter.addEventListener('change', filterAll);
-    search.addEventListener('input', filterAll);
+    search.addEventListener('input', () => { filterAll(); filterState(); });
     pauseButton.addEventListener('click', () => { paused = !paused; pauseButton.textContent = paused ? 'Resume' : 'Pause'; });
     byId('clear').addEventListener('click', () => log.replaceChildren());
     byId('rssi-window').addEventListener('change', (event) => { rssiWindowMs = Number(event.target.value) * 60000; drawRssiChart(); });
