@@ -110,7 +110,8 @@
                 const detail = document.createElement('span'); detail.textContent = group.detail || 'No additional conditions';
                 period.append(heading, detail); timeline.appendChild(period);
             }
-            node.querySelector('pre').before(timeline);
+            const body = node.querySelector('pre');
+            if (body) body.before(timeline); else node.appendChild(timeline);
         }
         return node;
     }
@@ -152,7 +153,8 @@
                 const dates = document.createElement('span'); dates.textContent = `${dateTime(period.start)} → ${dateTime(period.stop)}`;
                 block.append(label, dates); timeline.appendChild(block);
             });
-            node.querySelector('pre').before(timeline);
+            const body = node.querySelector('pre');
+            if (body) body.before(timeline); else node.appendChild(timeline);
         }
         return node;
     }
