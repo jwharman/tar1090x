@@ -419,7 +419,7 @@
             card = document.createElement('article');
             card.className = 'rssi-chart-card';
             card.dataset.station = series.key;
-            card.innerHTML = '<div class="rssi-chart-title"><div><h3></h3><small></small></div><div class="rssi-stats"><span>Current <strong data-stat="current">—</strong></span><span>Average <strong data-stat="average">—</strong></span><span>Minimum <strong data-stat="min">—</strong></span><span>Maximum <strong data-stat="max">—</strong></span></div></div><div class="chart-wrap"><canvas class="rssi-chart" role="img"></canvas></div>';
+            card.innerHTML = '<div class="rssi-chart-title"><div><h3></h3><small></small></div><div class="rssi-stats"><span>Rate <strong data-stat="rate">—</strong></span><span>Current <strong data-stat="current">—</strong></span><span>Average <strong data-stat="average">—</strong></span><span>Minimum <strong data-stat="min">—</strong></span><span>Maximum <strong data-stat="max">—</strong></span></div></div><div class="chart-label">RSSI · dBFS</div><div class="chart-wrap"><canvas class="rssi-chart" role="img"></canvas></div><div class="chart-label">Packet rate · packets/second</div><div class="rate-wrap"><canvas class="rate-chart" role="img"></canvas></div>';
             container.appendChild(card);
         }
         const rssiPoints = series.points;
@@ -449,6 +449,8 @@
         const height = rect.height - pad.top - pad.bottom;
         const end = Math.max(Date.now(), rssiPoints[rssiPoints.length - 1].time);
         const start = end - rssiWindowMs;
+        const recentPackets = rssiPoints.filter((point) => point.time >= end - 60000).length;
+        card.querySelector('[data-stat="rate"]').textContent = `${(recentPackets / 60).toFixed(2)} pkt/s`;
         const scaleValues = sharedValues || values;
         const floor = Math.floor((Math.min(...scaleValues) - 5) / 10) * 10;
         const ceiling = Math.ceil((Math.max(...scaleValues) + 5) / 10) * 10;
@@ -481,6 +483,25 @@
         rssiPoints.forEach((point, index) => { const px = x(point.time), py = y(point.value); if (index) context.lineTo(px, py); else context.moveTo(px, py); });
         context.stroke();
         context.fillStyle = '#fff'; context.beginPath(); context.arc(x(rssiPoints[rssiPoints.length - 1].time), y(current), 3, 0, Math.PI * 2); context.fill();
+        drawPacketRate(card, rssiPoints, start, end);
+    }
+
+    function drawPacketRate(card, points, start, end) {
+        const canvas = card.querySelector('.rate-chart');
+        canvas.setAttribute('aria-label', `UAT packet rate over time for ${card.querySelector('h3').textContent}`);
+        const rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
+        const context = canvas.getContext('2d'); context.scale(ratio, ratio); context.clearRect(0, 0, rect.width, rect.height);
+        const bucketMs = rssiWindowMs <= 15 * 60000 ? 10000 : rssiWindowMs <= 30 * 60000 ? 30000 : 60000;
+        const buckets = new Array(Math.ceil((end - start) / bucketMs)).fill(0);
+        for (const point of points) { const index = Math.floor((point.time - start) / bucketMs); if (index >= 0 && index < buckets.length) buckets[index]++; }
+        const rates = buckets.map((count) => count / (bucketMs / 1000)), maximum = Math.max(1, ...rates);
+        const pad = { left: 52, right: 14, top: 8, bottom: 22 }, width = rect.width - pad.left - pad.right, height = rect.height - pad.top - pad.bottom;
+        context.font = '10px system-ui,sans-serif'; context.fillStyle = '#9fb0cf'; context.strokeStyle = '#23375f'; context.lineWidth = 1;
+        for (let step = 0; step <= 2; step++) { const value = maximum * step / 2, y = pad.top + height - step / 2 * height; context.beginPath(); context.moveTo(pad.left, y); context.lineTo(rect.width - pad.right, y); context.stroke(); context.fillText(value.toFixed(1), 8, y + 3); }
+        context.fillStyle = '#53c7ff';
+        rates.forEach((rate, index) => { const x = pad.left + index / rates.length * width, barWidth = Math.max(1, width / rates.length - 1), barHeight = rate / maximum * height; context.fillRect(x, pad.top + height - barHeight, barWidth, barHeight); });
+        context.fillStyle = '#9fb0cf'; context.fillText(`bucket ${bucketMs / 1000}s`, rect.width - 72, rect.height - 6);
     }
 
     decoder.on((kind, item) => {
