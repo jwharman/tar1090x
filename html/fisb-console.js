@@ -21,6 +21,7 @@
     let chartFrame = null;
     let receiverPosition = null;
     let currentDetail = null;
+    let stationTableSort = { key: 'rate', direction: -1 };
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -66,6 +67,25 @@
             const last = station.productRxMs && station.productRxMs[id];
             return `${productName(+id)}: ${count.toLocaleString()} · last ${dateTime(last)}`;
         }).join('\n') || 'No decoded products yet';
+    }
+
+    function renderStationComparison(stations) {
+        const now = Date.now();
+        const rows = stations.map((station) => {
+            const health = stationHealth(station, now), series = rssiSeries.get(station.key), points = series ? series.points.filter((point) => point.time >= now - rssiWindowMs) : [];
+            const values = points.map((point) => point.value).sort((a, b) => a - b), median = values.length ? values[Math.floor((values.length - 1) / 2)] : null;
+            const range = receiverPosition ? distanceAndBearing(receiverPosition, [station.lat, station.lon]) : '—';
+            return { station: stationLabel(station), distance: range, health: health.state, age: health.age, rate: health.rate, rssi: median, packets: points.length, frames: station.frames || 0, errors: station.errors || 0, products: Object.values(station.products || {}).reduce((sum, count) => sum + count, 0) };
+        });
+        rows.sort((a, b) => {
+            const left = a[stationTableSort.key], right = b[stationTableSort.key];
+            return stationTableSort.direction * (typeof left === 'string' ? left.localeCompare(right) : (left ?? -Infinity) - (right ?? -Infinity));
+        });
+        const body = byId('station-table').tBodies[0]; body.replaceChildren(...rows.map((row) => {
+            const tr = document.createElement('tr');
+            const cells = [row.station, row.distance, row.health, `${row.age.toFixed(1)}s`, `${row.rate.toFixed(2)} pkt/s`, row.rssi == null ? '—' : `${row.rssi.toFixed(1)} dBFS`, row.packets.toLocaleString(), row.frames.toLocaleString(), row.errors.toLocaleString(), row.products.toLocaleString()];
+            cells.forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.appendChild(td); }); return tr;
+        }));
     }
 
     function metarSummary(item) {
@@ -364,6 +384,7 @@
         byId('errors').textContent = decoder.stats.errors.toLocaleString();
         byId('last-received').textContent = time(receivedMs);
         byId('state-note').textContent = `Updated ${time(Date.now())}; expired products are omitted`;
+        renderStationComparison(stations);
         sortState();
         filterState();
     }
@@ -573,6 +594,7 @@
     byId('rssi-shared-scale').addEventListener('change', drawRssiChart);
     byId('rssi-histogram').addEventListener('change', drawRssiChart);
     byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
+    document.querySelectorAll('#station-table th').forEach((heading) => heading.addEventListener('click', () => { const key = heading.dataset.sort; stationTableSort = { key, direction: stationTableSort.key === key ? -stationTableSort.direction : key === 'station' || key === 'health' ? 1 : -1 }; scheduleState(); }));
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
     document.querySelectorAll('[data-detail-view]').forEach((button) => button.addEventListener('click', () => renderDetail(button.dataset.detailView)));
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
