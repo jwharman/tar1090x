@@ -225,7 +225,7 @@
                 const detail = document.createElement('span'); detail.textContent = group.detail || 'No additional conditions';
                 period.append(heading, detail); timeline.appendChild(period);
             }
-            const body = node.querySelector('pre');
+            const body = node.querySelector('.state-summary,pre,.raw-disclosure');
             if (body) body.before(timeline); else node.appendChild(timeline);
         }
         return node;
@@ -469,7 +469,8 @@
             const rawMarker = visible.indexOf('\n\nRaw:');
             if (rawMarker >= 0) visible = visible.slice(0, rawMarker).trim();
             if (raw && visible === raw) visible = raw.length > 320 ? `${raw.slice(0, 320).trim()}…` : raw;
-            const content = document.createElement(raw ? 'div' : 'pre'); content.className = raw ? 'state-summary' : ''; content.textContent = visible; item.appendChild(content);
+            if (raw && detail.kind === 'TAF') visible = '';
+            if (visible) { const content = document.createElement(raw ? 'div' : 'pre'); content.className = raw ? 'state-summary' : ''; content.textContent = visible; item.appendChild(content); }
             if (raw) {
                 const disclosure = document.createElement('details'); disclosure.className = 'raw-disclosure';
                 const summary = document.createElement('summary'); summary.textContent = 'View original transmission';
