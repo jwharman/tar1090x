@@ -17,6 +17,13 @@ const decoder = new Fisb.Decoder({ now: () => 1700000000000 });
 assert.strictEqual(decoder.ingestUplink(new Uint8Array(431)), null);
 assert.ok(decoder.ingestUplink(new Uint8Array(432)));
 assert.strictEqual(decoder.stats.uplinks, 1);
+const stationPayload = new Uint8Array(432);
+stationPayload[0] = 1;
+decoder.ingestUplink(stationPayload);
+const station = [...decoder.stations.values()][0];
+assert.strictEqual(station.frames, 0);
+assert.strictEqual(station.errors, 0);
+assert.deepStrictEqual(station.products, {});
 
 const outlines = Fisb.reportOutlines({ shapes: [{
     shape: 'polygon', points: [[35, -98], [36, -98], [36, -97]], element: 'ICING',

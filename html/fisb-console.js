@@ -48,6 +48,15 @@
         return `Site ${station.tisbSiteId}${vicinity} · ${station.lat.toFixed(4)}, ${station.lon.toFixed(4)}`;
     }
 
+    function stationHealth(station, nowMs) {
+        const series = rssiSeries.get(station.key);
+        const recent = series ? series.points.filter((point) => point.time >= nowMs - 60000).length : 0;
+        const rate = recent / 60;
+        const age = Math.max(0, nowMs - station.rxMs) / 1000;
+        const state = age <= 5 && rate >= 0.5 ? 'healthy' : age <= 30 ? 'intermittent' : 'offline';
+        return { state, age, rate, reception: Math.min(100, rate * 100) };
+    }
+
     function summary(kind, item) {
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
         if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
@@ -145,7 +154,12 @@
         replaceList('sigmet-reports', sigmetReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('security-reports', securityReports.map((item) => stateItem('National security instruction', `NOTAM #${item.year}/${item.number} · received ${dateTime(item.rxMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels', item)));
-        replaceList('stations', stations.map((item) => stateItem(stationLabel(item), `${distanceAndBearing(receiverPosition, [item.lat, item.lon])} · ${item.uplinks} uplinks · last ${dateTime(item.rxMs)}`, item.rssiDbm == null ? '' : `${item.rssiDbm} dBFS`, item)));
+        replaceList('stations', stations.map((item) => {
+            const health = stationHealth(item, Date.now());
+            const node = stateItem(stationLabel(item), `${distanceAndBearing(receiverPosition, [item.lat, item.lon])} · ${health.rate.toFixed(2)} pkt/s · ${health.reception.toFixed(0)}% of 1 Hz · last seen ${health.age.toFixed(1)}s ago`, `${item.rssiDbm == null ? 'RSSI —' : `RSSI ${item.rssiDbm} dBFS`} · ${item.frames || 0} frames · ${item.errors || 0} errors`, item);
+            const badge = document.createElement('span'); badge.className = `health-badge ${health.state}`; badge.textContent = health.state; node.querySelector('b').append(' ', badge);
+            return node;
+        }));
         byId('metar-count').textContent = metars.length;
         byId('taf-count').textContent = tafs.length;
         byId('text-count').textContent = texts.length;
