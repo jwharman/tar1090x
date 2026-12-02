@@ -637,8 +637,8 @@
             ...Object.entries(decoder.stats.unknownFrames).map(([id, count]) => ({ title: `Unknown frame type ${id}`, meta: `${count} frame(s)`, body: 'Frame type is not a decoded FIS-B information frame.' })),
             ...stations.filter((station) => station.errors).map((station) => ({ title: `${stationLabel(station)} errors`, meta: `${station.errors} malformed frame(s)`, body: `${station.frames} total frames from this station` })),
         ];
-        replaceList('metars', displayItems(metars).map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
-        replaceList('tafs', displayItems(tafs).map(tafStateItem));
+        replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
+        replaceList('tafs', tafs.map(tafStateItem));
         replaceList('texts', displayItems(texts).map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('notam-reports', displayItems(notamReports).map(notamStateItem));
         replaceList('sua-reports', displayItems(suaReports).map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
@@ -673,7 +673,7 @@
         byId('products').textContent = Object.values(decoder.stats.products).reduce((sum, count) => sum + count, 0).toLocaleString();
         byId('errors').textContent = decoder.stats.errors.toLocaleString();
         byId('last-received').textContent = time(receivedMs);
-        byId('state-note').textContent = `Updated ${time(Date.now())}; expired products omitted; up to ${MAX_RENDERED_ITEMS} cards shown per section`;
+        byId('state-note').textContent = `Updated ${time(Date.now())}; expired products omitted; all METARs/TAFs shown; up to ${MAX_RENDERED_ITEMS} cards shown in other product sections`;
         renderStationComparison(stations);
         renderCoverageMap(stations);
         renderWatchlist();
