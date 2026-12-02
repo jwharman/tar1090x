@@ -327,7 +327,7 @@
             return node;
         }));
         replaceList('segments', segments.map((item) => stateItem(`${item.product} · file ${item.fileId}`, `${item.received}/${item.expected} segments received · expires ${dateTime(item.expiresMs)}`, `Missing: ${item.missing.join(', ') || 'none'}`, item)));
-        replaceList('diagnostics', diagnostics.map((item) => stateItem(item.title, item.meta, item.body, item)));
+        replaceList('diagnostics-list', diagnostics.map((item) => stateItem(item.title, item.meta, item.body, item)));
         byId('metar-count').textContent = metars.length;
         byId('taf-count').textContent = tafs.length;
         byId('text-count').textContent = texts.length;

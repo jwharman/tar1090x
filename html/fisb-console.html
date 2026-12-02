@@ -14,7 +14,7 @@
       <h1>FIS-B live console</h1>
       <p>Decoded 978 MHz weather and aeronautical products</p>
     </div>
-    <nav><a href="./">← Map</a></nav>
+    <nav><a href="./">← Map</a><a href="#decoded-state">Decoded state</a><a href="#gridded-products">Grids</a><a href="#rssi-history">RSSI</a><a href="#diagnostics">Diagnostics</a><a href="#event-stream">Event stream</a></nav>
   </header>
 
   <main>
@@ -28,7 +28,7 @@
       <div><span>Last received</span><strong id="last-received">—</strong></div>
     </section>
 
-    <section class="state-section">
+    <section id="decoded-state" class="state-section">
       <div class="section-title"><h2>Current decoded state</h2><div class="state-controls"><label>Sort <select id="state-sort"><option value="newest">Newest received</option><option value="expires">Expiration</option><option value="identifier">Identifier</option></select></label><span id="state-note">Waiting for data…</span></div></div>
       <div class="state-grid">
         <article><h3>METARs <span id="metar-count">0</span></h3><div id="metars" class="state-list"></div></article>
@@ -42,18 +42,18 @@
         <article><h3>National Security Advisories <span id="security-count">0</span></h3><div id="security-reports" class="state-list"></div></article>
         <article><h3>Ground stations <span id="station-count">0</span></h3><div id="stations" class="state-list"></div></article>
         <article><h3>Incomplete segmented products <span id="segment-count">0</span></h3><div id="segments" class="state-list"></div></article>
-        <article><h3>Decoder diagnostics <span id="diagnostic-count">0</span></h3><div id="diagnostics" class="state-list"></div></article>
+        <article id="diagnostics"><h3>Decoder diagnostics <span id="diagnostic-count">0</span></h3><div id="diagnostics-list" class="state-list"></div></article>
       </div>
     </section>
 
-    <section class="products-section">
+    <section id="gridded-products" class="products-section">
       <div class="section-title">
         <div><h2>Gridded products <span id="grid-count">0</span></h2><p>Current decoded weather grids and available altitude levels</p></div>
       </div>
       <div id="grids" class="product-list"></div>
     </section>
 
-    <section class="rssi-section">
+    <section id="rssi-history" class="rssi-section">
       <div class="section-title">
         <div><h2>UAT uplink RSSI by ground station</h2><p>One 15-minute signal history per received ground-station uplink</p></div>
         <div class="rssi-controls"><label>Window <select id="rssi-window"><option value="5">5 min</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label><label><input id="rssi-shared-scale" type="checkbox"> Shared scale</label><button id="rssi-pause" type="button">Pause graph</button></div>
@@ -61,7 +61,7 @@
       <div id="rssi-charts" class="rssi-charts"><div class="rssi-empty">Waiting for RSSI data…</div></div>
     </section>
 
-    <section class="stream-section">
+    <section id="event-stream" class="stream-section">
       <div class="section-title stream-title">
         <h2>Decoded event stream</h2>
         <div class="controls">
@@ -89,6 +89,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=8"></script>
-  <script src="fisb-console.js?v=24"></script>
+  <script src="fisb-console.js?v=25"></script>
 </body>
 </html>
