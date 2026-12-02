@@ -66,6 +66,29 @@
         }).join('\n') || 'No decoded products yet';
     }
 
+    function metarSummary(item) {
+        const text = item.text || '';
+        const wind = /\b(\d{3}|VRB)(\d{2,3})(G\d{2,3})?KT\b/.exec(text);
+        const visibility = /\b(M)?(?:(\d+) )?(\d+)?(?:\/(\d+))?SM\b/.exec(text);
+        const ceilingMatches = [...text.matchAll(/\b(BKN|OVC|VV)(\d{3})\b/g)];
+        const ceiling = ceilingMatches.sort((a, b) => +a[2] - +b[2])[0];
+        const temperature = /\b(M?\d{2})\/(M?\d{2})\b/.exec(text);
+        const altimeter = /\bA(\d{4})\b/.exec(text);
+        const weather = [...text.matchAll(/(?:^| )(-|\+)?(VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS)(?= |$)/g)].map((match) => match[0].trim());
+        const signed = (value) => value ? (value.startsWith('M') ? -Number(value.slice(1)) : Number(value)) : null;
+        let visibilitySm = null;
+        if (visibility) visibilitySm = (visibility[2] ? +visibility[2] : 0) + (visibility[3] ? visibility[4] ? +visibility[3] / +visibility[4] : +visibility[3] : 0);
+        return [
+            `Flight category: ${item.category || 'Unknown'}`,
+            `Wind: ${wind ? `${wind[1]}° at ${+wind[2]} kt${wind[3] ? `, gusting ${+wind[3].slice(1)} kt` : ''}` : 'Not reported'}`,
+            `Visibility: ${visibility ? `${visibility[1] ? 'less than ' : ''}${visibilitySm} statute mi` : 'Not reported'}`,
+            `Ceiling: ${ceiling ? `${ceiling[1]} at ${+ceiling[2] * 100} ft AGL` : /\b(CLR|SKC)\b/.test(text) ? 'Clear' : 'No ceiling reported'}`,
+            `Temperature / dew point: ${temperature ? `${signed(temperature[1])}°C / ${signed(temperature[2])}°C` : 'Not reported'}`,
+            `Altimeter: ${altimeter ? `${(+altimeter[1] / 100).toFixed(2)} inHg` : 'Not reported'}`,
+            `Weather: ${weather.length ? weather.join(', ') : 'None reported'}`,
+        ].join('\n');
+    }
+
     function summary(kind, item) {
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
         if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
@@ -186,7 +209,7 @@
             ...Object.entries(decoder.stats.unknownFrames).map(([id, count]) => ({ title: `Unknown frame type ${id}`, meta: `${count} frame(s)`, body: 'Frame type is not a decoded FIS-B information frame.' })),
             ...stations.filter((station) => station.errors).map((station) => ({ title: `${stationLabel(station)} errors`, meta: `${station.errors} malformed frame(s)`, body: `${station.frames} total frames from this station` })),
         ];
-        replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
+        replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, `${metarSummary(item)}\n\nRaw: ${item.text}`, item)));
         replaceList('tafs', tafs.map((item) => stateItem(`TAF ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('notam-reports', notamReports.map((item) => stateItem(`${item.product || productName(item.productId)} ${item.location || ''}`, `#${item.year}/${item.number} · ${item.shapes.length} graphic record(s) · expires ${dateTime(item.expiresMs)}`, item.text, item)));
