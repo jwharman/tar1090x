@@ -14,7 +14,9 @@
     let pendingState = null;
     let receivedMs = 0;
     const rssiSeries = new Map();
-    const RSSI_WINDOW_MS = 15 * 60 * 1000;
+    const RSSI_RETENTION_MS = 60 * 60 * 1000;
+    let rssiWindowMs = 15 * 60 * 1000;
+    let rssiPaused = false;
     let chartFrame = null;
     let receiverPosition = null;
 
@@ -199,15 +201,15 @@
             series.label = identity.label;
         }
         series.points.push({ time: timestamp, value });
-        const cutoff = timestamp - RSSI_WINDOW_MS;
+        const cutoff = timestamp - RSSI_RETENTION_MS;
         while (series.points.length && series.points[0].time < cutoff) series.points.shift();
-        if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart);
+        if (!rssiPaused && !chartFrame) chartFrame = requestAnimationFrame(drawRssiChart);
     }
 
     function drawRssiChart() {
         chartFrame = null;
         const container = byId('rssi-charts');
-        const cutoff = Date.now() - RSSI_WINDOW_MS;
+        const cutoff = Date.now() - RSSI_RETENTION_MS;
         for (const [key, series] of rssiSeries) {
             while (series.points.length && series.points[0].time < cutoff) series.points.shift();
             if (!series.points.length) rssiSeries.delete(key);
@@ -220,10 +222,12 @@
         for (const element of [...container.children]) {
             if (!keys.includes(element.dataset.station)) element.remove();
         }
-        for (const series of rssiSeries.values()) drawRssiSeries(container, series);
+        const visibleSeries = [...rssiSeries.values()].map((series) => ({ ...series, points: series.points.filter((point) => point.time >= Date.now() - rssiWindowMs) })).filter((series) => series.points.length);
+        const sharedValues = byId('rssi-shared-scale').checked ? visibleSeries.flatMap((series) => series.points.map((point) => point.value)) : null;
+        for (const series of visibleSeries) drawRssiSeries(container, series, sharedValues);
     }
 
-    function drawRssiSeries(container, series) {
+    function drawRssiSeries(container, series, sharedValues) {
         let card = [...container.children].find((element) => element.dataset.station === series.key);
         if (!card) {
             card = document.createElement('article');
@@ -258,12 +262,13 @@
         const width = rect.width - pad.left - pad.right;
         const height = rect.height - pad.top - pad.bottom;
         const end = Math.max(Date.now(), rssiPoints[rssiPoints.length - 1].time);
-        const start = end - RSSI_WINDOW_MS;
-        const floor = Math.floor((minimum - 5) / 10) * 10;
-        const ceiling = Math.ceil((maximum + 5) / 10) * 10;
+        const start = end - rssiWindowMs;
+        const scaleValues = sharedValues || values;
+        const floor = Math.floor((Math.min(...scaleValues) - 5) / 10) * 10;
+        const ceiling = Math.ceil((Math.max(...scaleValues) + 5) / 10) * 10;
         const low = Math.min(-40, floor);
         const high = Math.max(-20, ceiling);
-        const x = (timestamp) => pad.left + Math.max(0, Math.min(1, (timestamp - start) / RSSI_WINDOW_MS)) * width;
+        const x = (timestamp) => pad.left + Math.max(0, Math.min(1, (timestamp - start) / rssiWindowMs)) * width;
         const y = (value) => pad.top + (high - value) / (high - low) * height;
 
         context.font = '11px system-ui,sans-serif';
@@ -275,10 +280,12 @@
             context.beginPath(); context.moveTo(pad.left, at); context.lineTo(rect.width - pad.right, at); context.stroke();
             context.fillText(`${value}`, 10, at + 4);
         }
-        for (let minutes = 0; minutes <= 15; minutes += 5) {
-            const at = pad.left + minutes / 15 * width;
+        const windowMinutes = rssiWindowMs / 60000;
+        const tickMinutes = windowMinutes <= 15 ? 5 : windowMinutes <= 30 ? 10 : 15;
+        for (let minutes = 0; minutes <= windowMinutes; minutes += tickMinutes) {
+            const at = pad.left + minutes / windowMinutes * width;
             context.beginPath(); context.moveTo(at, pad.top); context.lineTo(at, pad.top + height); context.stroke();
-            context.fillText(minutes === 15 ? 'now' : `−${15 - minutes}m`, at - (minutes === 15 ? 22 : 10), rect.height - 8);
+            context.fillText(minutes === windowMinutes ? 'now' : `−${windowMinutes - minutes}m`, at - (minutes === windowMinutes ? 22 : 10), rect.height - 8);
         }
         const gradient = context.createLinearGradient(0, pad.top, 0, pad.top + height);
         gradient.addColorStop(0, '#49d17d'); gradient.addColorStop(.55, '#53c7ff'); gradient.addColorStop(1, '#ff6678');
@@ -318,6 +325,9 @@
     search.addEventListener('input', filterAll);
     pauseButton.addEventListener('click', () => { paused = !paused; pauseButton.textContent = paused ? 'Resume' : 'Pause'; });
     byId('clear').addEventListener('click', () => log.replaceChildren());
+    byId('rssi-window').addEventListener('change', (event) => { rssiWindowMs = Number(event.target.value) * 60000; drawRssiChart(); });
+    byId('rssi-shared-scale').addEventListener('change', drawRssiChart);
+    byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
     byId('detail-close').addEventListener('click', () => byId('detail-dialog').close());
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });

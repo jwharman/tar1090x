@@ -54,6 +54,7 @@
     <section class="rssi-section">
       <div class="section-title">
         <div><h2>UAT uplink RSSI by ground station</h2><p>One 15-minute signal history per received ground-station uplink</p></div>
+        <div class="rssi-controls"><label>Window <select id="rssi-window"><option value="5">5 min</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label><label><input id="rssi-shared-scale" type="checkbox"> Shared scale</label><button id="rssi-pause" type="button">Pause graph</button></div>
       </div>
       <div id="rssi-charts" class="rssi-charts"><div class="rssi-empty">Waiting for RSSI data…</div></div>
     </section>
@@ -86,6 +87,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=6"></script>
-  <script src="fisb-console.js?v=11"></script>
+  <script src="fisb-console.js?v=12"></script>
 </body>
 </html>
