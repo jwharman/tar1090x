@@ -180,6 +180,12 @@
             const [productId, fileId] = key.split('/').map(Number);
             return { key, productId, product: productName(productId), fileId, received: file.parts.filter(Boolean).length, expected: file.parts.length, missing: file.parts.map((part, index) => part ? null : index + 1).filter(Boolean), expiresMs: file.expiresMs };
         }).sort((a, b) => b.expiresMs - a.expiresMs);
+        const diagnostics = [
+            { title: 'Segmented files', meta: `${decoder.stats.segmentFilesCompleted} completed · ${decoder.stats.segmentFilesExpired} expired incomplete`, body: `${decoder.stats.segmentParts} segments received · ${segments.length} currently pending` },
+            ...Object.entries(decoder.stats.unknownProducts).map(([id, count]) => ({ title: `Unknown product ${id}`, meta: `${count} frame(s)`, body: 'Product identifier is not currently decoded.' })),
+            ...Object.entries(decoder.stats.unknownFrames).map(([id, count]) => ({ title: `Unknown frame type ${id}`, meta: `${count} frame(s)`, body: 'Frame type is not a decoded FIS-B information frame.' })),
+            ...stations.filter((station) => station.errors).map((station) => ({ title: `${stationLabel(station)} errors`, meta: `${station.errors} malformed frame(s)`, body: `${station.frames} total frames from this station` })),
+        ];
         replaceList('metars', metars.map((item) => stateItem(`METAR ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('tafs', tafs.map((item) => stateItem(`TAF ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
         replaceList('texts', texts.map((item) => stateItem(`${item.kind} ${item.id || ''}`, `${dateTime(item.timeMs)} · expires ${dateTime(item.expiresMs)}`, item.text, item)));
@@ -197,6 +203,7 @@
             return node;
         }));
         replaceList('segments', segments.map((item) => stateItem(`${item.product} · file ${item.fileId}`, `${item.received}/${item.expected} segments received · expires ${dateTime(item.expiresMs)}`, `Missing: ${item.missing.join(', ') || 'none'}`, item)));
+        replaceList('diagnostics', diagnostics.map((item) => stateItem(item.title, item.meta, item.body, item)));
         byId('metar-count').textContent = metars.length;
         byId('taf-count').textContent = tafs.length;
         byId('text-count').textContent = texts.length;
@@ -209,6 +216,7 @@
         byId('grid-count').textContent = grids.reduce((total, item) => total + item.count, 0);
         byId('station-count').textContent = stations.length;
         byId('segment-count').textContent = segments.length;
+        byId('diagnostic-count').textContent = diagnostics.length;
         byId('uplinks').textContent = decoder.stats.uplinks.toLocaleString();
         byId('frames').textContent = decoder.stats.frames.toLocaleString();
         byId('products').textContent = Object.values(decoder.stats.products).reduce((sum, count) => sum + count, 0).toLocaleString();

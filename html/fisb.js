@@ -393,7 +393,7 @@
             this.crl = new Map();       // Current report lists by "station/product".
             this.airports = new Map();  // Airport positions learned from NOTAMs, by id.
             this.segments = new Map();
-            this.stats = { uplinks: 0, frames: 0, products: {}, unknownProducts: {}, unknownFrames: {}, errors: 0 };
+            this.stats = { uplinks: 0, frames: 0, products: {}, unknownProducts: {}, unknownFrames: {}, errors: 0, segmentParts: 0, segmentFilesCompleted: 0, segmentFilesExpired: 0 };
             this.timeMs = 0;
             this.lastExpireMs = 0;
         }
@@ -457,8 +457,10 @@
                 if (!file || file.parts.length !== h.fileLength) file = { parts: new Array(h.fileLength).fill(null), expiresMs: 0 };
                 file.expiresMs = nowMs + 5 * MIN;
                 if (h.apduNumber >= 1 && h.apduNumber <= h.fileLength) file.parts[h.apduNumber - 1] = h.payload.slice();
+                this.stats.segmentParts++;
                 this.segments.set(key, file);
                 if (file.parts.every(Boolean)) {
+                    this.stats.segmentFilesCompleted++;
                     this.segments.delete(key);
                     // Every segment of a text/graphic product repeats the 6-byte record header.
                     const skip = TWGO_PRODUCTS.includes(h.productId) ? 6 : 0;
@@ -601,7 +603,11 @@
                     expired++;
                 }
             };
-            for (const map of [this.stations, this.texts, this.reports, this.crl, this.segments, ...this.grids.values()]) sweep(map);
+            for (const [key, item] of this.segments) {
+                if (item.expiresMs > nowMs) continue;
+                this.segments.delete(key); this.stats.segmentFilesExpired++; expired++;
+            }
+            for (const map of [this.stations, this.texts, this.reports, this.crl, ...this.grids.values()]) sweep(map);
             if (expired) this.emit('expire', null);
         }
     }
