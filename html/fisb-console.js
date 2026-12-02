@@ -59,6 +59,13 @@
         return { state, age, rate, reception: Math.min(100, rate * 100) };
     }
 
+    function stationCoverage(station) {
+        return Object.entries(station.products || {}).sort((a, b) => b[1] - a[1]).map(([id, count]) => {
+            const last = station.productRxMs && station.productRxMs[id];
+            return `${productName(+id)}: ${count.toLocaleString()} · last ${dateTime(last)}`;
+        }).join('\n') || 'No decoded products yet';
+    }
+
     function summary(kind, item) {
         if (kind === 'station') return `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)} · ${item.uplinks} uplinks`;
         if (kind === 'text') return `${item.kind} ${item.id || ''} · ${(item.text || '').replace(/\s+/g, ' ').slice(0, 180)}`;
@@ -185,7 +192,7 @@
         replaceList('grids', grids.map((item) => stateItem(productName(item.productId), `${item.count} blocks · latest ${dateTime(item.latest)}`, item.levels.length ? `Levels: ${item.levels.map((level) => `${level} ft`).join(', ')}` : 'No altitude levels', item)));
         replaceList('stations', stations.map((item) => {
             const health = stationHealth(item, Date.now());
-            const node = stateItem(stationLabel(item), `${distanceAndBearing(receiverPosition, [item.lat, item.lon])} · ${health.rate.toFixed(2)} pkt/s · ${health.reception.toFixed(0)}% of 1 Hz · last seen ${health.age.toFixed(1)}s ago`, `${item.rssiDbm == null ? 'RSSI —' : `RSSI ${item.rssiDbm} dBFS`} · ${item.frames || 0} frames · ${item.errors || 0} errors`, item);
+            const node = stateItem(stationLabel(item), `${distanceAndBearing(receiverPosition, [item.lat, item.lon])} · ${health.rate.toFixed(2)} pkt/s · ${health.reception.toFixed(0)}% of 1 Hz · last seen ${health.age.toFixed(1)}s ago`, `${item.rssiDbm == null ? 'RSSI —' : `RSSI ${item.rssiDbm} dBFS`} · ${item.frames || 0} frames · ${item.errors || 0} errors\n${stationCoverage(item)}`, item);
             const badge = document.createElement('span'); badge.className = `health-badge ${health.state}`; badge.textContent = health.state; node.querySelector('b').append(' ', badge);
             return node;
         }));

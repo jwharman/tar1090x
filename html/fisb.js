@@ -422,8 +422,9 @@
             let station = null;
             if (header.lat || header.lon) {
                 const key = header.lat.toFixed(4) + ',' + header.lon.toFixed(4);
-                station = this.stations.get(key) || { key, uplinks: 0, frames: 0, errors: 0, products: {} };
+                station = this.stations.get(key) || { key, uplinks: 0, frames: 0, errors: 0, products: {}, productRxMs: {} };
                 if (!station.products) station.products = {};
+                if (!station.productRxMs) station.productRxMs = {};
                 Object.assign(station, header, { rxMs: nowMs, expiresMs: nowMs + 5 * MIN });
                 if (meta && meta.rssiDbm !== undefined) station.rssiDbm = meta.rssiDbm;
                 station.uplinks++;
@@ -496,7 +497,7 @@
 
         ingestProduct(productId, payload, header, nowMs, station) {
             const count = (table) => { table[productId] = (table[productId] || 0) + 1; };
-            if (station) count(station.products);
+            if (station) { count(station.products); station.productRxMs[productId] = nowMs; }
             if (productId === 413) {
                 count(this.stats.products);
                 for (const t of decodeText(payload)) this.storeText(t, nowMs);

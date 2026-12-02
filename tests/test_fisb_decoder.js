@@ -24,6 +24,7 @@ const station = [...decoder.stations.values()][0];
 assert.strictEqual(station.frames, 0);
 assert.strictEqual(station.errors, 0);
 assert.deepStrictEqual(station.products, {});
+assert.deepStrictEqual(station.productRxMs, {});
 
 const outlines = Fisb.reportOutlines({ shapes: [{
     shape: 'polygon', points: [[35, -98], [36, -98], [36, -97]], element: 'ICING',
