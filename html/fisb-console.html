@@ -66,6 +66,11 @@
       <div class="table-wrap"><table id="station-table"><thead><tr><th data-sort="station">Station</th><th data-sort="distance">Range</th><th data-sort="health">Health</th><th data-sort="age">Last seen</th><th data-sort="rate">Packet rate</th><th data-sort="rssi">RSSI</th><th data-sort="packets">Window packets</th><th data-sort="frames">Frames</th><th data-sort="errors">Errors</th><th data-sort="products">Products</th></tr></thead><tbody></tbody></table></div>
     </section>
 
+    <section id="session-diagnostics" class="comparison-section">
+      <div class="section-title"><div><h2>Session diagnostics</h2><p>Browser stream, replay, decoder-store, and memory status</p></div></div>
+      <div id="session-metrics" class="session-metrics"></div>
+    </section>
+
     <section id="event-stream" class="stream-section">
       <div class="section-title stream-title">
         <h2>Decoded event stream</h2>
@@ -97,6 +102,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=10"></script>
-  <script src="fisb-console.js?v=35"></script>
+  <script src="fisb-console.js?v=36"></script>
 </body>
 </html>

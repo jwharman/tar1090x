@@ -27,6 +27,8 @@
     const repeatHistory = [];
     let activeStationLabel = '';
     let lastRepeatedCount = 0;
+    const sessionStartedMs = Date.now();
+    let streamOpens = 0, streamReconnects = 0, streamBytes = 0, replayStartedMs = Date.now(), replayDurationMs = 0;
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -241,6 +243,21 @@
         addGroups('Type', 'kind'); addGroups('Station', 'station'); addGroups('Change', 'change');
         groups.push(['Repeated', repeatHistory.reduce((sum, item) => sum + item.count, 0)]);
         byId('event-rates').replaceChildren(...groups.map(([label, count]) => { const chip = document.createElement('span'); chip.className = 'rate-chip'; chip.textContent = `${label} `; const strong = document.createElement('strong'); strong.textContent = `${count}/min`; chip.appendChild(strong); return chip; }));
+    }
+    function formatDuration(milliseconds) {
+        const seconds = Math.max(0, Math.floor(milliseconds / 1000)), hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60);
+        return `${hours}h ${minutes}m ${seconds % 60}s`;
+    }
+    function renderSessionMetrics() {
+        const heap = performance.memory && performance.memory.usedJSHeapSize;
+        const metrics = [
+            ['Console uptime', formatDuration(Date.now() - sessionStartedMs)], ['SSE opens', streamOpens.toLocaleString()], ['Reconnects', streamReconnects.toLocaleString()],
+            ['Replay duration', replayDurationMs ? `${(replayDurationMs / 1000).toFixed(1)}s` : replaying ? 'In progress' : '—'], ['Stream received', `${(streamBytes / 1048576).toFixed(2)} MiB`],
+            ['Text products', decoder.texts.size.toLocaleString()], ['Advisories', decoder.reports.size.toLocaleString()], ['CRLs', decoder.crl.size.toLocaleString()],
+            ['Grid blocks', [...decoder.grids.values()].reduce((sum, blocks) => sum + blocks.size, 0).toLocaleString()], ['Pending segments', decoder.segments.size.toLocaleString()],
+            ['Buffered events', pausedRows.length.toLocaleString()], ['Browser heap', heap ? `${(heap / 1048576).toFixed(1)} MiB` : 'Unavailable'],
+        ];
+        byId('session-metrics').replaceChildren(...metrics.map(([label, value]) => { const item = document.createElement('div'); item.className = 'session-metric'; const span = document.createElement('span'); span.textContent = label; const strong = document.createElement('strong'); strong.textContent = value; item.append(span, strong); return item; }));
     }
     function updatePauseControls() {
         pauseButton.textContent = paused ? `Resume (${pausedRows.length.toLocaleString()} buffered)` : 'Pause';
@@ -617,10 +634,11 @@
         scheduleState();
     });
     const events = new EventSource('/fisb/events');
-    events.onopen = () => { byId('connection').textContent = 'Connected'; byId('connection').className = 'open'; };
+    events.onopen = () => { streamOpens++; if (streamOpens > 1) streamReconnects++; byId('connection').textContent = 'Connected'; byId('connection').className = 'open'; };
     events.onerror = () => { byId('connection').textContent = 'Reconnecting'; byId('connection').className = 'error'; };
     events.addEventListener('replay-complete', () => {
         replaying = false;
+        replayDurationMs = Date.now() - replayStartedMs;
         lastRepeatedCount = decoder.stats.dispositions.repeated;
         byId('phase').textContent = 'Live';
         decoder.expire(Date.now());
@@ -628,6 +646,7 @@
     });
     events.onmessage = (event) => {
         let message;
+        streamBytes += event.data.length;
         try { message = JSON.parse(event.data); } catch (_) { return; }
         if (!message.hex || message.hex.length !== 1104) return;
         receivedMs = message.received_ms || Date.now();
@@ -657,6 +676,7 @@
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
     setInterval(renderEventRates, 1000);
+    setInterval(renderSessionMetrics, 1000);
     fetch('data/receiver.json').then((response) => response.ok ? response.json() : null).then((receiver) => {
         if (receiver && Number.isFinite(receiver.lat) && Number.isFinite(receiver.lon)) {
             receiverPosition = [receiver.lat, receiver.lon];
@@ -666,5 +686,6 @@
     installSectionFilters();
     installCollapsibles();
     renderEventRates();
+    renderSessionMetrics();
     renderState();
 })();
