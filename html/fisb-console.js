@@ -8,11 +8,13 @@
     const typeFilter = document.querySelector('#type-filter');
     const search = document.querySelector('#search');
     const pauseButton = document.querySelector('#pause');
-    const MAX_EVENTS = 600;
-    const MAX_RENDERED_ITEMS = 300;
-    const MAX_RSSI_POINTS_PER_STATION = 12000;
-    const MEMORY_SOFT_CAP_BYTES = 256 * 1024 * 1024;
-    const MEMORY_LIMITS = { texts: 1500, reports: 3000, crl: 500, segments: 250, gridBlocks: 5000, alertStates: 500 };
+    const MAX_EVENTS = 200;
+    const MAX_RENDERED_ITEMS = 75;
+    const MAX_RSSI_POINTS_PER_STATION = 5000;
+    const MAX_EVENT_DETAIL_CHARS = 12000;
+    const MAX_EVENT_SEARCH_CHARS = 2000;
+    const MEMORY_SOFT_CAP_BYTES = 128 * 1024 * 1024;
+    const MEMORY_LIMITS = { texts: 600, reports: 1000, crl: 250, segments: 100, gridBlocks: 1500, alertStates: 200 };
     let replaying = true;
     let paused = false;
     const pausedRows = [];
@@ -86,9 +88,9 @@
         for (const series of rssiSeries.values()) { const remove = Math.max(0, series.points.length - pointLimit); if (remove) { series.points.splice(0, remove); purged += remove; } }
         const stateLimit = limit('alertStates'); while (activeAlertStates.size > stateLimit) { activeAlertStates.delete(activeAlertStates.values().next().value); purged++; }
         if (heap > MEMORY_SOFT_CAP_BYTES) {
-            while (log.children.length > 300) { log.lastElementChild.remove(); purged++; }
-            if (pausedRows.length > 300) { purged += pausedRows.length - 300; pausedRows.splice(0, pausedRows.length - 300); }
-            if (alerts.length > 50) { purged += alerts.length - 50; alerts.length = 50; renderAlerts(); }
+            while (log.children.length > 100) { log.lastElementChild.remove(); purged++; }
+            if (pausedRows.length > 100) { purged += pausedRows.length - 100; pausedRows.splice(0, pausedRows.length - 100); }
+            if (alerts.length > 30) { purged += alerts.length - 30; alerts.length = 30; renderAlerts(); }
         }
         if (purged) { memoryPurgeRuns++; memoryPurgedItems += purged; lastMemoryPurgeMs = Date.now(); scheduleState(); }
     }
@@ -160,7 +162,7 @@
         }));
     }
     function renderCoverageMap(stations) {
-        const canvas = byId('coverage-map'), rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+        const canvas = byId('coverage-map'), rect = canvas.getBoundingClientRect(), ratio = Math.min(window.devicePixelRatio || 1, 1.25);
         canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
         const context = canvas.getContext('2d'); context.scale(ratio, ratio); context.clearRect(0, 0, rect.width, rect.height);
         if (!receiverPosition) { context.fillStyle = '#9fb0cf'; context.fillText('Waiting for receiver position…', 20, 30); return; }
@@ -287,7 +289,8 @@
         if (!replaying) eventHistory.push({ time: timestamp || Date.now(), kind: item && (item.product || item.kind) || kind, change: item && item.changeType || kind, station: activeStationLabel || 'Unknown station' });
         const row = template.content.firstElementChild.cloneNode(true);
         row.dataset.kind = kind;
-        row.dataset.search = `${kind} ${summary(kind, item)} ${json(item)}`.toLowerCase();
+        const serialized = json(item);
+        row.dataset.search = `${kind} ${summary(kind, item)} ${serialized.slice(0, MAX_EVENT_SEARCH_CHARS)}`.toLowerCase();
         if (!replaying) row.classList.add('live');
         row.querySelector('time').textContent = time(timestamp || Date.now());
         row.querySelector('.phase').textContent = replaying ? 'REPLAY' : 'LIVE';
@@ -295,7 +298,7 @@
         row.querySelector('.change').textContent = item && item.changeType || '';
         if (item && item.changeType) row.classList.add(`change-${item.changeType}`);
         row.querySelector('.summary').textContent = summary(kind, item);
-        row.querySelector('pre').textContent = json(item);
+        row.querySelector('pre').textContent = serialized.length > MAX_EVENT_DETAIL_CHARS ? `${serialized.slice(0, MAX_EVENT_DETAIL_CHARS)}\n… detail truncated to protect tab memory` : serialized;
         if (paused) {
             pausedRows.push(row);
             while (pausedRows.length > MAX_EVENTS) pausedRows.shift();
@@ -341,7 +344,7 @@
             ['Replay duration', replayDurationMs ? `${(replayDurationMs / 1000).toFixed(1)}s` : replaying ? 'In progress' : '—'], ['Stream received', `${(streamBytes / 1048576).toFixed(2)} MiB`],
             ['Text products', decoder.texts.size.toLocaleString()], ['Advisories', decoder.reports.size.toLocaleString()], ['CRLs', decoder.crl.size.toLocaleString()],
             ['Grid blocks', [...decoder.grids.values()].reduce((sum, blocks) => sum + blocks.size, 0).toLocaleString()], ['Pending segments', decoder.segments.size.toLocaleString()],
-            ['Buffered events', pausedRows.length.toLocaleString()], ['Browser heap', heap ? `${(heap / 1048576).toFixed(1)} MiB / 256 MiB soft cap` : 'Unavailable'],
+            ['Buffered events', pausedRows.length.toLocaleString()], ['Browser heap', heap ? `${(heap / 1048576).toFixed(1)} MiB / ${MEMORY_SOFT_CAP_BYTES / 1048576} MiB soft cap` : 'Unavailable'],
             ['Memory purges', `${memoryPurgeRuns} runs · ${memoryPurgedItems.toLocaleString()} items`], ['Last memory purge', lastMemoryPurgeMs ? time(lastMemoryPurgeMs) : 'Not needed'],
         ];
         byId('session-metrics').replaceChildren(...metrics.map(([label, value]) => { const item = document.createElement('div'); item.className = 'session-metric'; const span = document.createElement('span'); span.textContent = label; const strong = document.createElement('strong'); strong.textContent = value; item.append(span, strong); return item; }));
@@ -664,7 +667,7 @@
         sortState();
         filterState();
     }
-    function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 250); }
+    function scheduleState() { if (!pendingState) pendingState = setTimeout(renderState, 1500); }
 
     function stationIdentity(header) {
         if (!header || (!header.lat && !header.lon)) return { key: 'unknown', label: 'Unknown ground station' };
@@ -727,7 +730,7 @@
         const canvas = card.querySelector('canvas');
         canvas.setAttribute('aria-label', `UAT uplink RSSI over time for ${series.label}`);
         const rect = canvas.getBoundingClientRect();
-        const ratio = window.devicePixelRatio || 1;
+        const ratio = Math.min(window.devicePixelRatio || 1, 1.25);
         canvas.width = Math.max(1, Math.round(rect.width * ratio));
         canvas.height = Math.max(1, Math.round(rect.height * ratio));
         const context = canvas.getContext('2d');
@@ -797,6 +800,7 @@
         drawPacketRate(card, rssiPoints, start, end, outages);
         card.querySelector('.histogram-panel').hidden = !byId('rssi-histogram').checked;
         if (byId('rssi-histogram').checked) drawHistogram(card, values, minimum, maximum);
+        else { const histogram = card.querySelector('.histogram-chart'); histogram.width = 1; histogram.height = 1; }
     }
 
     function outageRanges(points, start, end) {
@@ -810,7 +814,7 @@
     function drawPacketRate(card, points, start, end, outages) {
         const canvas = card.querySelector('.rate-chart');
         canvas.setAttribute('aria-label', `UAT packet rate over time for ${card.querySelector('h3').textContent}`);
-        const rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect(), ratio = Math.min(window.devicePixelRatio || 1, 1.25);
         canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
         const context = canvas.getContext('2d'); context.scale(ratio, ratio); context.clearRect(0, 0, rect.width, rect.height);
         const bucketMs = rssiWindowMs <= 15 * 60000 ? 10000 : rssiWindowMs <= 30 * 60000 ? 30000 : 60000;
@@ -828,7 +832,7 @@
     }
 
     function drawHistogram(card, values, minimum, maximum) {
-        const canvas = card.querySelector('.histogram-chart'), rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+        const canvas = card.querySelector('.histogram-chart'), rect = canvas.getBoundingClientRect(), ratio = Math.min(window.devicePixelRatio || 1, 1.25);
         canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
         const context = canvas.getContext('2d'); context.scale(ratio, ratio); context.clearRect(0, 0, rect.width, rect.height);
         const binWidth = 1, low = Math.floor(minimum), high = Math.ceil(maximum), bins = new Array(Math.max(1, high - low + 1)).fill(0);
