@@ -199,6 +199,8 @@
         row.querySelector('time').textContent = time(timestamp || Date.now());
         row.querySelector('.phase').textContent = replaying ? 'REPLAY' : 'LIVE';
         row.querySelector('.kind').textContent = kind;
+        row.querySelector('.change').textContent = item && item.changeType || '';
+        if (item && item.changeType) row.classList.add(`change-${item.changeType}`);
         row.querySelector('.summary').textContent = summary(kind, item);
         row.querySelector('pre').textContent = json(item);
         log.prepend(row);

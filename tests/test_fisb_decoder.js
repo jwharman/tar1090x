@@ -27,6 +27,7 @@ assert.deepStrictEqual(station.products, {});
 assert.deepStrictEqual(station.productRxMs, {});
 assert.strictEqual(decoder.stats.segmentFilesCompleted, 0);
 assert.strictEqual(decoder.stats.segmentFilesExpired, 0);
+assert.deepStrictEqual(decoder.stats.dispositions, { new: 0, updated: 0, repeated: 0 });
 
 const outlines = Fisb.reportOutlines({ shapes: [{
     shape: 'polygon', points: [[35, -98], [36, -98], [36, -97]], element: 'ICING',

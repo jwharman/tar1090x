@@ -393,7 +393,7 @@
             this.crl = new Map();       // Current report lists by "station/product".
             this.airports = new Map();  // Airport positions learned from NOTAMs, by id.
             this.segments = new Map();
-            this.stats = { uplinks: 0, frames: 0, products: {}, unknownProducts: {}, unknownFrames: {}, errors: 0, segmentParts: 0, segmentFilesCompleted: 0, segmentFilesExpired: 0 };
+            this.stats = { uplinks: 0, frames: 0, products: {}, unknownProducts: {}, unknownFrames: {}, errors: 0, segmentParts: 0, segmentFilesCompleted: 0, segmentFilesExpired: 0, dispositions: { new: 0, updated: 0, repeated: 0 } };
             this.timeMs = 0;
             this.lastExpireMs = 0;
         }
@@ -529,7 +529,9 @@
                 const end = v && resolveTime(timeMs + 15 * 60 * MIN, { day: +v[3], hour: +v[4] % 24, minute: 0 });
                 item.expiresMs = end ? end + (v[4] === '24' ? 1440 * MIN : 0) : timeMs + 30 * 60 * MIN;
             }
-            if (old && old.timeMs === timeMs && old.text === t.text) { old.rxMs = nowMs; old.expiresMs = item.expiresMs; return; }
+            if (old && old.timeMs === timeMs && old.text === t.text) { old.rxMs = nowMs; old.expiresMs = item.expiresMs; this.stats.dispositions.repeated++; return; }
+            item.changeType = old ? 'updated' : 'new';
+            this.stats.dispositions[item.changeType]++;
             this.texts.set(key, item);
             this.emit('text', item);
         }
@@ -552,7 +554,9 @@
             for (const t of twgo.texts) {
                 const report = get(t);
                 if (!t.active) { this.reports.delete(report.key); this.emit('expire', report); continue; }
-                if (report.text === t.text) continue;
+                if (report.text === t.text) { this.stats.dispositions.repeated++; continue; }
+                report.changeType = report.text || report.shapes.length ? 'updated' : 'new';
+                this.stats.dispositions[report.changeType]++;
                 report.text = t.text;
                 this.emit('report', report);
             }
@@ -565,7 +569,9 @@
                 if (g.stop) shape.stopMs = resolveTime(shape.startMs || nowMs, g.stop);
                 if (g.shape === 'point' && g.label) this.airports.set(g.label, g.points[0]);
                 const at = report.shapes.findIndex((s) => s.recordId === g.recordId);
-                if (at >= 0 && JSON.stringify(report.shapes[at]) === JSON.stringify(shape)) continue;
+                if (at >= 0 && JSON.stringify(report.shapes[at]) === JSON.stringify(shape)) { this.stats.dispositions.repeated++; continue; }
+                report.changeType = report.text || report.shapes.length ? 'updated' : 'new';
+                this.stats.dispositions[report.changeType]++;
                 if (at >= 0) report.shapes[at] = shape; else report.shapes.push(shape);
                 report.shapes.sort((a, b) => a.recordId - b.recordId);
                 this.emit('report', report);
@@ -577,18 +583,20 @@
             if (!blocks) this.grids.set(productId, blocks = new Map());
             const expiresMs = timeMs + GRID_RETENTION_MIN[productId] * MIN;
             const altitude = grid.altitudeFt || 0;
-            let changed = false;
+            let changed = false, updated = false;
             for (const blockNumber of grid.emptyBlocks || [grid.blockNumber]) {
                 const key = blockNumber + (altitude ? '@' + altitude : '');
                 const old = blocks.get(key);
                 if (old && old.timeMs > timeMs) continue;
+                if (old && old.timeMs === timeMs) this.stats.dispositions.repeated++;
+                else { this.stats.dispositions[old ? 'updated' : 'new']++; updated = updated || !!old; }
                 changed = changed || !old || old.timeMs !== timeMs;
                 blocks.set(key, {
                     blockNumber, scale: grid.scale, south: grid.south, altitudeFt: grid.altitudeFt,
                     bins: grid.bins || null, timeMs, rxMs: nowMs, expiresMs,
                 });
             }
-            if (changed) this.emit('grid', { productId, timeMs });
+            if (changed) this.emit('grid', { productId, timeMs, changeType: updated ? 'updated' : 'new' });
         }
 
         /** Drops everything past its validity. Called from ingestUplink; call it on a timer when uplinks stop. */
