@@ -496,7 +496,11 @@
         }
         return item;
     }
-    function replaceList(id, items) { const target = byId(id); target.replaceChildren(...items); }
+    function replaceList(id, items) {
+        const target = byId(id);
+        if (items.length) { target.replaceChildren(...items); return; }
+        const empty = document.createElement('div'); empty.className = 'empty-state'; empty.textContent = 'No current, unexpired products received.'; target.replaceChildren(empty);
+    }
     function watchKey(detail) {
         if (!detail) return null;
         if (detail.tisbSiteId != null && detail.key) return `station:${detail.key}`;
@@ -511,7 +515,9 @@
     }
     function renderWatchlist() {
         byId('watch-count').textContent = preferences.watchlist.length;
-        byId('watchlist').replaceChildren(...preferences.watchlist.map((key) => {
+        if (!preferences.watchlist.length) {
+            const empty = document.createElement('div'); empty.className = 'empty-state'; empty.innerHTML = '<span><strong>No pinned products</strong><br>Use Pin on an airport, station, notice, or advisory to keep it here.</span>'; byId('watchlist').replaceChildren(empty);
+        } else byId('watchlist').replaceChildren(...preferences.watchlist.map((key) => {
             const current = currentWatchItems.get(key), item = document.createElement('div'); item.className = 'watch-item';
             const title = document.createElement('b'); title.textContent = current ? current.title : key.replace(/^[^:]+:/, '');
             const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'watch-remove'; remove.textContent = '×'; remove.title = 'Remove from watchlist'; remove.addEventListener('click', (event) => { event.stopPropagation(); toggleWatch(key); });

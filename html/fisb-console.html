@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>PlanePlotter FIS-B Console</title>
   <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
-  <link rel="stylesheet" href="fisb-console.css?v=18">
+  <link rel="stylesheet" href="fisb-console.css?v=19">
 </head>
 <body>
   <a class="skip-link" href="#decoded-state">Skip to decoded state</a>
@@ -48,18 +48,18 @@
     <section id="decoded-state" class="state-section">
       <div class="section-title"><h2>Current decoded state</h2><div class="state-controls"><label>Sort <select id="state-sort"><option value="newest">Newest received</option><option value="expires">Expiration</option><option value="identifier">Identifier</option></select></label><button id="copy-view-link" type="button">Copy view link</button><span id="state-note">Waiting for data…</span></div></div>
       <div class="state-grid">
-        <article><h3>METARs <span id="metar-count">0</span></h3><div id="metars" class="state-list"></div></article>
-        <article><h3>TAFs <span id="taf-count">0</span></h3><div id="tafs" class="state-list"></div></article>
-        <article><h3>Other Observations <span id="text-count">0</span></h3><div id="texts" class="state-list"></div></article>
-        <article><h3>NOTAMs <span id="notam-count">0</span></h3><div id="notam-reports" class="state-list"></div></article>
-        <article><h3>Special Use Airspace <span id="sua-count">0</span></h3><div id="sua-reports" class="state-list"></div></article>
-        <article><h3>Other Advisories <span id="report-count">0</span></h3><div id="reports" class="state-list"></div></article>
-        <article><h3>AIRMETs / G-AIRMETs <span id="airmet-count">0</span></h3><div id="airmet-reports" class="state-list"></div></article>
-        <article><h3>SIGMETs <span id="sigmet-count">0</span></h3><div id="sigmet-reports" class="state-list"></div></article>
-        <article><h3>National Security Advisories <span id="security-count">0</span></h3><div id="security-reports" class="state-list"></div></article>
-        <article><h3>Ground stations <span id="station-count">0</span></h3><div id="stations" class="state-list"></div></article>
-        <article><h3>Incomplete segmented products <span id="segment-count">0</span></h3><div id="segments" class="state-list"></div></article>
-        <article id="diagnostics"><h3>Decoder diagnostics <span id="diagnostic-count">0</span></h3><div id="diagnostics-list" class="state-list"></div></article>
+        <article class="category-weather"><h3>METARs <span id="metar-count">0</span></h3><div id="metars" class="state-list"></div></article>
+        <article class="category-weather"><h3>TAFs <span id="taf-count">0</span></h3><div id="tafs" class="state-list"></div></article>
+        <article class="category-observation"><h3>Other observations <span id="text-count">0</span></h3><div id="texts" class="state-list"></div></article>
+        <article class="category-hazard"><h3>SIGMETs <span id="sigmet-count">0</span></h3><div id="sigmet-reports" class="state-list"></div></article>
+        <article class="category-hazard"><h3>AIRMETs / G-AIRMETs <span id="airmet-count">0</span></h3><div id="airmet-reports" class="state-list"></div></article>
+        <article class="category-notice"><h3>NOTAMs <span id="notam-count">0</span></h3><div id="notam-reports" class="state-list"></div></article>
+        <article class="category-airspace"><h3>Special-use airspace <span id="sua-count">0</span></h3><div id="sua-reports" class="state-list"></div></article>
+        <article class="category-hazard"><h3>Other advisories <span id="report-count">0</span></h3><div id="reports" class="state-list"></div></article>
+        <article class="category-station"><h3>Ground stations <span id="station-count">0</span></h3><div id="stations" class="state-list"></div></article>
+        <article class="category-security"><h3>National security advisories <span id="security-count">0</span></h3><div id="security-reports" class="state-list"></div></article>
+        <article class="category-diagnostic"><h3>Incomplete segmented products <span id="segment-count">0</span></h3><div id="segments" class="state-list"></div></article>
+        <article id="diagnostics" class="category-diagnostic"><h3>Decoder diagnostics <span id="diagnostic-count">0</span></h3><div id="diagnostics-list" class="state-list"></div></article>
       </div>
     </section>
 
@@ -124,6 +124,6 @@
   </template>
   <script src="fisb_stations.js"></script>
   <script src="fisb.js?v=11"></script>
-  <script src="fisb-console.js?v=57"></script>
+  <script src="fisb-console.js?v=58"></script>
 </body>
 </html>
