@@ -29,6 +29,9 @@
     let lastRepeatedCount = 0;
     const sessionStartedMs = Date.now();
     let streamOpens = 0, streamReconnects = 0, streamBytes = 0, replayStartedMs = Date.now(), replayDurationMs = 0;
+    const PREFERENCES_KEY = 'fisbConsolePreferences';
+    let preferences;
+    try { preferences = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}'); } catch (_) { preferences = {}; }
 
     const byId = (id) => document.getElementById(id);
     const time = (value) => value ? new Date(value).toLocaleTimeString([], { hour12: false }) : '—';
@@ -40,6 +43,7 @@
         return item;
     }, 2);
     const productName = (id) => F.PRODUCT_NAMES[id] || `Product ${id}`;
+    const savePreferences = () => localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
 
     function distanceAndBearing(from, to) {
         if (!from || !to) return '';
@@ -378,7 +382,8 @@
         document.querySelectorAll('.state-grid article').forEach((article) => {
             if (article.querySelector('.section-filter')) return;
             const input = document.createElement('input'); input.className = 'section-filter'; input.type = 'search'; input.placeholder = 'Filter this section…'; input.setAttribute('aria-label', `Filter ${article.querySelector('h3').textContent.trim()}`);
-            input.addEventListener('input', filterState); article.querySelector('h3').after(input);
+            input.value = preferences.sectionFilters && preferences.sectionFilters[article.querySelector('.state-list').id] || '';
+            input.addEventListener('input', () => { preferences.sectionFilters ||= {}; preferences.sectionFilters[article.querySelector('.state-list').id] = input.value; savePreferences(); filterState(); }); article.querySelector('h3').after(input);
         });
     }
     function installCollapsibles() {
@@ -679,15 +684,22 @@
         scheduleState();
     };
 
-    typeFilter.addEventListener('change', filterAll);
-    search.addEventListener('input', () => { filterAll(); filterState(); });
-    byId('state-sort').addEventListener('change', sortState);
+    typeFilter.value = preferences.eventType || 'all';
+    search.value = preferences.search || '';
+    byId('state-sort').value = preferences.stateSort || 'newest';
+    byId('rssi-window').value = String(preferences.rssiWindowMinutes || 15);
+    byId('rssi-shared-scale').checked = !!preferences.rssiSharedScale;
+    byId('rssi-histogram').checked = !!preferences.rssiHistogram;
+    rssiWindowMs = Number(byId('rssi-window').value) * 60000;
+    typeFilter.addEventListener('change', () => { preferences.eventType = typeFilter.value; savePreferences(); filterAll(); });
+    search.addEventListener('input', () => { preferences.search = search.value; savePreferences(); filterAll(); filterState(); });
+    byId('state-sort').addEventListener('change', () => { preferences.stateSort = byId('state-sort').value; savePreferences(); sortState(); });
     pauseButton.addEventListener('click', () => { if (paused) resumeEvents(false); else { paused = true; updatePauseControls(); } });
     byId('jump-live').addEventListener('click', () => resumeEvents(true));
     byId('clear').addEventListener('click', () => log.replaceChildren());
-    byId('rssi-window').addEventListener('change', (event) => { rssiWindowMs = Number(event.target.value) * 60000; drawRssiChart(); });
-    byId('rssi-shared-scale').addEventListener('change', drawRssiChart);
-    byId('rssi-histogram').addEventListener('change', drawRssiChart);
+    byId('rssi-window').addEventListener('change', (event) => { rssiWindowMs = Number(event.target.value) * 60000; preferences.rssiWindowMinutes = Number(event.target.value); savePreferences(); drawRssiChart(); });
+    byId('rssi-shared-scale').addEventListener('change', () => { preferences.rssiSharedScale = byId('rssi-shared-scale').checked; savePreferences(); drawRssiChart(); });
+    byId('rssi-histogram').addEventListener('change', () => { preferences.rssiHistogram = byId('rssi-histogram').checked; savePreferences(); drawRssiChart(); });
     byId('rssi-pause').addEventListener('click', (event) => { rssiPaused = !rssiPaused; event.target.textContent = rssiPaused ? 'Resume graph' : 'Pause graph'; if (!rssiPaused) drawRssiChart(); });
     document.querySelectorAll('#station-table th').forEach((heading) => heading.addEventListener('click', () => { const key = heading.dataset.sort; stationTableSort = { key, direction: stationTableSort.key === key ? -stationTableSort.direction : key === 'station' || key === 'health' ? 1 : -1 }; scheduleState(); }));
     document.querySelectorAll('[data-export]').forEach((button) => button.addEventListener('click', () => exportData(button.dataset.export)));
