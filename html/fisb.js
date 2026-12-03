@@ -20,6 +20,7 @@
     const TWGO_PRODUCTS = [8, 11, 12, 13, 14, 15, 16, 17, 18, 19];
     // Minutes a grid image stays valid after its product time.
     const GRID_RETENTION_MIN = { 63: 75, 64: 75, 103: 75, 70: 105, 71: 105, 84: 105, 90: 105, 91: 105 };
+    const RADAR_HISTORY_FRAMES = 12;
     const GAIRMET_ELEMENTS = ['TFR', 'TURB', 'LLWS', 'SFC', 'ICING', 'FRZLVL', 'IFR', 'MTN'];
     // Cause of an IFR or mountain obscuration area, by qualifier bit.
     const GAIRMET_CONDITIONS = ['PCPN', 'BR', 'FG', 'HZ', 'FU', 'BLSN', 'CLDS', 'DU', 'ASH'];
@@ -409,6 +410,7 @@
             this.texts = new Map();     // METAR, TAF, PIREP and winds by "KIND id".
             this.reports = new Map();   // NOTAM, AIRMET, SIGMET, ... by "product/year/number". from: stations sending it.
             this.grids = new Map();     // Product id -> Map of blocks.
+            this.gridHistory = new Map(); // Bounded NEXRAD frame history, product id -> Map of block/time records.
             this.crl = new Map();       // Current report lists by "station/product".
             this.airports = new Map();  // Airport positions learned from NOTAMs, by id.
             this.segments = new Map();
@@ -613,10 +615,19 @@
                 if (old && old.timeMs === timeMs) this.stats.dispositions.repeated++;
                 else { this.stats.dispositions[old ? 'updated' : 'new']++; updated = updated || !!old; }
                 changed = changed || !old || old.timeMs !== timeMs;
-                blocks.set(key, {
+                const stored = {
                     blockNumber, scale: grid.scale, south: grid.south, altitudeFt: grid.altitudeFt,
                     bins: grid.bins || null, timeMs, rxMs: nowMs, expiresMs,
-                });
+                };
+                blocks.set(key, stored);
+                if (productId === 63 || productId === 64) {
+                    let history = this.gridHistory.get(productId);
+                    if (!history) this.gridHistory.set(productId, history = new Map());
+                    history.set(`${key}@${timeMs}`, stored);
+                    const times = [...new Set([...history.values()].map((item) => item.timeMs))].sort((a, b) => b - a);
+                    const keep = new Set(times.slice(0, RADAR_HISTORY_FRAMES));
+                    for (const [historyKey, item] of history) if (!keep.has(item.timeMs)) history.delete(historyKey);
+                }
             }
             if (changed) this.emit('grid', { productId, timeMs, changeType: updated ? 'updated' : 'new' });
         }
@@ -637,7 +648,7 @@
                 if (item.expiresMs > nowMs) continue;
                 this.segments.delete(key); this.stats.segmentFilesExpired++; expired++;
             }
-            for (const map of [this.stations, this.texts, this.reports, this.crl, ...this.grids.values()]) sweep(map);
+            for (const map of [this.stations, this.texts, this.reports, this.crl, ...this.grids.values(), ...this.gridHistory.values()]) sweep(map);
             if (expired) this.emit('expire', null);
         }
     }

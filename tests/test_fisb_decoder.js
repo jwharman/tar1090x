@@ -28,6 +28,10 @@ assert.deepStrictEqual(station.productRxMs, {});
 assert.strictEqual(decoder.stats.segmentFilesCompleted, 0);
 assert.strictEqual(decoder.stats.segmentFilesExpired, 0);
 assert.deepStrictEqual(decoder.stats.dispositions, { new: 0, updated: 0, repeated: 0 });
+decoder.storeGrid(63, { blockNumber: 10, scale: 0, south: false, bins: new Uint8Array(128) }, 1700000000000, 1700000000000);
+decoder.storeGrid(63, { blockNumber: 10, scale: 0, south: false, bins: new Uint8Array(128) }, 1700000060000, 1700000060000);
+assert.strictEqual(decoder.gridHistory.get(63).size, 2);
+assert.deepStrictEqual([...new Set([...decoder.gridHistory.get(63).values()].map((item) => item.timeMs))], [1700000000000, 1700000060000]);
 
 const outlines = Fisb.reportOutlines({ shapes: [{
     shape: 'polygon', points: [[35, -98], [36, -98], [36, -97]], element: 'ICING',
