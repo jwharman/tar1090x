@@ -14,13 +14,15 @@ global.localStorage = {
 
 function element() {
     const select = { appendChild() {}, addEventListener() {}, value: '8000' };
+    const input = { addEventListener() {}, value: '65' };
     const button = { style: {}, addEventListener() {} };
     const panel = { style: { display: 'none' } };
     const close = { style: {}, addEventListener() {} };
     return {
-        style: {}, appendChild() {}, addEventListener() {},
+        style: {}, appendChild() {}, addEventListener() {}, classList: { toggle() {} },
         querySelector(name) {
             if (name === 'select') return select;
+            if (name === 'input') return input;
             if (name === 'button') return button;
             if (name === '.fisb-legend-panel') return panel;
             if (name === '.fisb-legend-close') return close;

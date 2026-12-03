@@ -300,6 +300,40 @@
         return () => clearInterval(timer);
     }
 
+    function addWeatherControls(map, layers) {
+        const element = document.createElement('div');
+        element.className = 'ol-unselectable ol-control fisb-weather-controls';
+        element.style.cssText = 'top:10.25em;right:.5em;background:#fff;color:#111;padding:5px 7px;font:11px/1.35 sans-serif;box-shadow:0 1px 4px #0005';
+        element.innerHTML = '<label>Weather view <select><option value="custom">Custom</option><option value="airport">Airport weather</option><option value="convective">Convective</option><option value="ifr">IFR planning</option><option value="clear">Clear FIS-B</option></select></label><br><label>Grid opacity <input type="range" min="15" max="100" step="5"></label>';
+        const select = element.querySelector('select');
+        const opacity = element.querySelector('input');
+        const gridNames = ['radar', 'lightning', 'cloudTops', 'icing', 'turbulence'];
+        const presets = {
+            airport: ['metar', 'taf', 'pirep', 'notam', 'winds', 'stations'],
+            convective: ['radar', 'lightning', 'cloudTops', 'sigmet', 'cwa', 'pirep'],
+            ifr: ['metar', 'taf', 'pirep', 'airmet', 'sigmet', 'icing', 'turbulence', 'winds'],
+            clear: [],
+        };
+        opacity.value = String(Math.round(100 * +(localStorage.getItem('fisbGridOpacity') || .65)));
+        const applyOpacity = () => {
+            const value = +opacity.value / 100;
+            localStorage.setItem('fisbGridOpacity', value);
+            for (const name of gridNames) layers[name].setOpacity(value);
+        };
+        select.addEventListener('change', () => {
+            if (select.value === 'custom') return;
+            const visible = new Set(presets[select.value]);
+            for (const [name, item] of Object.entries(layers)) item.setVisible(visible.has(name));
+            localStorage.setItem('fisbWeatherPreset', select.value);
+        });
+        opacity.addEventListener('input', applyOpacity);
+        const saved = localStorage.getItem('fisbWeatherPreset');
+        if (presets[saved]) select.value = saved;
+        applyOpacity();
+        element.addEventListener('click', (event) => event.stopPropagation());
+        map.addControl(new ol.control.Control({ element }));
+    }
+
     function addLegendControl(map) {
         const element = document.createElement('div');
         element.className = 'ol-unselectable fisb-legend';
@@ -338,7 +372,12 @@
             const labels = document.querySelectorAll('.layer-switcher label');
             for (const label of labels) {
                 for (const [name, item] of Object.entries(layers)) {
-                    if (label.textContent.trim() === item.get('title') || label.textContent.trim().startsWith(item.get('baseTitle'))) label.title = item.get('statusText') || LAYER_HELP[name];
+                    if (label.textContent.trim() === item.get('title') || label.textContent.trim().startsWith(item.get('baseTitle'))) {
+                        label.title = item.get('statusText') || LAYER_HELP[name];
+                        label.classList.toggle('fisb-unavailable', item.get('featureCount') === 0);
+                        const input = label.querySelector('input');
+                        if (input) input.disabled = item.get('featureCount') === 0;
+                    }
                 }
             }
         };
@@ -586,6 +625,7 @@
             try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
             try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
             try { stopHealthControl = addHealthControl(map, connection); } catch (error) { console.warn('FIS-B health control unavailable', error); }
+            try { addWeatherControls(map, layers); } catch (error) { console.warn('FIS-B weather controls unavailable', error); }
             try { popupController = addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
             const params = new URLSearchParams(location.search);
             const hasLocation = params.has('fisbLat') && params.has('fisbLon');
