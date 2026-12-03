@@ -282,10 +282,23 @@
         return output;
     }
 
-    function addAltitudeControl(map, state, refresh) {
+    function addBottomToolbar(map) {
+        const toolbar = document.createElement('div');
+        toolbar.className = 'ol-unselectable fisb-bottom-toolbar';
+        toolbar.style.cssText = 'position:absolute;left:50%;bottom:.55em;transform:translateX(-50%);z-index:20000;display:flex;align-items:center;justify-content:center;gap:6px;max-width:calc(100% - 24px);padding:5px 7px;border-radius:5px;background:#ffffffee;color:#111;box-shadow:0 1px 6px #0007;font:11px/1.3 sans-serif;flex-wrap:wrap';
+        toolbar.addEventListener('click', (event) => event.stopPropagation());
+        map.getTargetElement().appendChild(toolbar);
+        return toolbar;
+    }
+
+    function mountControl(map, element, toolbar) {
+        if (toolbar) toolbar.appendChild(element); else map.addControl(new ol.control.Control({ element }));
+    }
+
+    function addAltitudeControl(map, state, refresh, toolbar) {
         const element = document.createElement('div');
-        element.className = 'ol-unselectable ol-control fisb-altitude';
-        element.style.cssText = 'top:4.5em;right:.5em;background:#fff;padding:3px;font:12px sans-serif';
+        element.className = 'ol-unselectable fisb-altitude';
+        element.style.cssText = 'position:relative;padding:2px 4px;white-space:nowrap';
         element.innerHTML = '<label>FIS-B altitude <select></select></label>';
         const select = element.querySelector('select');
         for (const altitude of F.ALTITUDES_FT) {
@@ -296,13 +309,13 @@
             select.appendChild(option);
         }
         select.addEventListener('change', () => { state.altitudeFt = +select.value; refresh(); });
-        map.addControl(new ol.control.Control({ element }));
+        mountControl(map, element, toolbar);
     }
 
-    function addHealthControl(map, connection) {
+    function addHealthControl(map, connection, toolbar) {
         const element = document.createElement('div');
-        element.className = 'ol-unselectable ol-control fisb-health';
-        element.style.cssText = 'top:7.25em;right:.5em;background:#fff;color:#111;padding:4px 7px;font:11px/1.35 sans-serif;min-width:112px;box-shadow:0 1px 4px #0005';
+        element.className = 'ol-unselectable fisb-health';
+        element.style.cssText = 'position:relative;color:#111;padding:2px 5px;min-width:88px;white-space:nowrap';
         const render = () => {
             const age = connection.lastMessageMs ? Date.now() - connection.lastMessageMs : Infinity;
             const healthy = connection.state === 'open' && age < 15000;
@@ -312,15 +325,15 @@
         };
         render();
         const timer = setInterval(render, 1000);
-        map.addControl(new ol.control.Control({ element }));
+        mountControl(map, element, toolbar);
         return () => clearInterval(timer);
     }
 
-    function addWeatherControls(map, layers) {
+    function addWeatherControls(map, layers, toolbar) {
         const element = document.createElement('div');
-        element.className = 'ol-unselectable ol-control fisb-weather-controls';
-        element.style.cssText = 'top:10.25em;right:.5em;background:#fff;color:#111;padding:5px 7px;font:11px/1.35 sans-serif;box-shadow:0 1px 4px #0005';
-        element.innerHTML = '<label>Weather view <select><option value="custom">Custom</option><option value="airport">Airport weather</option><option value="convective">Convective</option><option value="ifr">IFR planning</option><option value="clear">Clear FIS-B</option></select></label><br><label>Grid opacity <input type="range" min="15" max="100" step="5"></label>';
+        element.className = 'ol-unselectable fisb-weather-controls';
+        element.style.cssText = 'position:relative;display:flex;align-items:center;gap:6px;color:#111;padding:2px 4px;white-space:nowrap';
+        element.innerHTML = '<label>View <select><option value="custom">Custom</option><option value="airport">Airport weather</option><option value="convective">Convective</option><option value="ifr">IFR planning</option><option value="clear">Clear FIS-B</option></select></label><label>Opacity <input type="range" min="15" max="100" step="5" style="width:90px;vertical-align:middle"></label>';
         const select = element.querySelector('select');
         const opacity = element.querySelector('input');
         const gridNames = ['radarConus', 'radarRegional', 'lightning', 'cloudTops', 'icing', 'turbulence'];
@@ -347,13 +360,13 @@
         if (presets[saved]) select.value = saved;
         applyOpacity();
         element.addEventListener('click', (event) => event.stopPropagation());
-        map.addControl(new ol.control.Control({ element }));
+        mountControl(map, element, toolbar);
     }
 
-    function addRadarTimeline(map, state, decoder, refresh) {
+    function addRadarTimeline(map, state, decoder, refresh, layers) {
         const element = document.createElement('div');
         element.className = 'ol-unselectable ol-control fisb-timeline';
-        element.style.cssText = 'left:50%;bottom:3.5em;transform:translateX(-50%);background:#fff;color:#111;padding:5px 8px;font:11px/1.35 sans-serif;box-shadow:0 1px 4px #0005;min-width:260px';
+        element.style.cssText = 'left:50%;bottom:4.5em;transform:translateX(-50%);background:#fff;color:#111;padding:5px 8px;font:11px/1.35 sans-serif;box-shadow:0 1px 4px #0005;min-width:260px;display:none';
         const button = document.createElement('button');
         const slider = document.createElement('input');
         const label = document.createElement('span');
@@ -383,6 +396,14 @@
             button.textContent = 'Ⅱ';
             playing = setInterval(() => select((+slider.value + 1) % frames.length), 900);
         });
+        const updateVisibility = () => {
+            const visible = layers.radarConus.getVisible() || layers.radarRegional.getVisible();
+            element.style.display = visible ? '' : 'none';
+            if (!visible && playing) { clearInterval(playing); playing = null; button.textContent = '▶'; }
+        };
+        layers.radarConus.on('change:visible', updateVisibility);
+        layers.radarRegional.on('change:visible', updateVisibility);
+        updateVisibility();
         element.addEventListener('click', (event) => event.stopPropagation());
         state.updateRadarTimeline();
         map.addControl(new ol.control.Control({ element }));
@@ -418,10 +439,10 @@
         return () => clearInterval(timer);
     }
 
-    function addLegendControl(map) {
+    function addLegendControl(map, toolbar) {
         const element = document.createElement('div');
         element.className = 'ol-unselectable fisb-legend';
-        element.style.cssText = 'position:absolute;left:50%;bottom:.75em;transform:translateX(-50%);z-index:20000;color:#111;font:12px/1.4 sans-serif;text-align:left';
+        element.style.cssText = 'position:relative;color:#111;font:12px/1.4 sans-serif;text-align:left';
         element.innerHTML = `<button type="button" title="Open the FIS-B interpretation guide" style="display:block;width:auto;height:32px;padding:0 10px;border:1px solid #555;border-radius:4px;background:#fff;color:#111;font-weight:bold;box-shadow:0 1px 5px #0007;cursor:pointer">FIS-B legend</button>
           <div class="fisb-legend-panel" style="display:none;position:absolute;left:50%;bottom:38px;transform:translateX(-50%);width:min(430px,80vw);max-height:65vh;overflow:auto;background:#fff;border:1px solid #555;border-radius:3px;padding:9px;box-shadow:0 2px 8px #0006">
             <div style="display:flex;justify-content:space-between"><b>FIS-B interpretation guide</b><button type="button" class="fisb-legend-close" aria-label="Close">×</button></div>
@@ -448,7 +469,7 @@
         button.addEventListener('click', () => { panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
         close.addEventListener('click', () => { panel.style.display = 'none'; });
         element.addEventListener('click', (event) => event.stopPropagation());
-        map.getTargetElement().appendChild(element);
+        if (toolbar) toolbar.appendChild(element); else map.getTargetElement().appendChild(element);
     }
 
     function addLayerTooltips(layers) {
@@ -716,11 +737,13 @@
             if (!readyMap || uiAttached) return false;
             map = readyMap;
             uiAttached = true;
-            try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
-            try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
-            try { stopHealthControl = addHealthControl(map, connection); } catch (error) { console.warn('FIS-B health control unavailable', error); }
-            try { addWeatherControls(map, layers); } catch (error) { console.warn('FIS-B weather controls unavailable', error); }
-            try { stopRadarTimeline = addRadarTimeline(map, state, decoder, refresh); } catch (error) { console.warn('FIS-B radar timeline unavailable', error); }
+            let toolbar = null;
+            try { toolbar = addBottomToolbar(map); } catch (error) { console.warn('FIS-B toolbar unavailable', error); }
+            try { addAltitudeControl(map, state, refresh, toolbar); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
+            try { stopHealthControl = addHealthControl(map, connection, toolbar); } catch (error) { console.warn('FIS-B health control unavailable', error); }
+            try { addWeatherControls(map, layers, toolbar); } catch (error) { console.warn('FIS-B weather controls unavailable', error); }
+            try { addLegendControl(map, toolbar); } catch (error) { console.warn('FIS-B legend unavailable', error); }
+            try { stopRadarTimeline = addRadarTimeline(map, state, decoder, refresh, layers); } catch (error) { console.warn('FIS-B radar timeline unavailable', error); }
             try { stopAircraftWeather = addAircraftWeatherControl(map, decoder); } catch (error) { console.warn('FIS-B aircraft weather unavailable', error); }
             try { popupController = addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
             const params = new URLSearchParams(location.search);
