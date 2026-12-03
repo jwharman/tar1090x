@@ -538,10 +538,13 @@
             try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
             try { popupController = addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
             const params = new URLSearchParams(location.search);
-            const lat = Number(params.get('fisbLat')), lon = Number(params.get('fisbLon')), zoom = Number(params.get('fisbZoom'));
-            if (Number.isFinite(lat) && Number.isFinite(lon)) {
+            const hasLocation = params.has('fisbLat') && params.has('fisbLon');
+            const lat = Number(params.get('fisbLat')), lon = Number(params.get('fisbLon'));
+            const hasZoom = params.has('fisbZoom');
+            const zoom = Number(params.get('fisbZoom'));
+            if (hasLocation && Number.isFinite(lat) && Number.isFinite(lon)) {
                 map.getView().setCenter(ol.proj.fromLonLat([lon, lat]));
-                if (Number.isFinite(zoom)) map.getView().setZoom(zoom);
+                if (hasZoom && Number.isFinite(zoom)) map.getView().setZoom(zoom);
             }
             focusRequestedFeature();
             if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
