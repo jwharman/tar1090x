@@ -209,7 +209,7 @@ ColorByAlt = {
 // Range rings
 
 // Also called range rings :)
-//SiteCircles = true; // true to show circles (only shown if the center marker is shown)
+SiteCircles = false; // true to show circles (only shown if the center marker is shown)
 // In miles, nautical miles, or km (depending settings value 'DisplayUnits')
 //SiteCirclesDistances = new Array(100,150,200,250);
 // When more circles defined than cirle colors last color will be used or black by default
