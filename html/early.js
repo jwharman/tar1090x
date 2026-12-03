@@ -186,7 +186,8 @@ const lopaStore = new Proxy(loStore, {
     },
     set(loStore, key, value) {
         key = String(window.location.origin) + String(window.location.pathname) + key;
-        return loStore[key] = value;
+        loStore[key] = value;
+        return true;
     },
 });
 
