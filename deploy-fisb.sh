@@ -13,12 +13,14 @@ installed=()
 fail() { echo "[ERROR] $*" >&2; exit 1; }
 [[ -d "$src" ]] || fail "source directory not found: $src"
 [[ -d "$target" ]] || fail "target directory not found: $target"
-command -v node >/dev/null || fail "node is required for JavaScript validation"
-
 for file in "${files[@]}"; do [[ -s "$src/$file" ]] || fail "missing source asset: $src/$file"; done
-node --check "$src/fisb.js"
-node --check "$src/fisbLayers.js"
-node --check "$src/fisb-console.js"
+if command -v node >/dev/null; then
+    node --check "$src/fisb.js"
+    node --check "$src/fisbLayers.js"
+    node --check "$src/fisb-console.js"
+else
+    echo "[WARN] node is unavailable; run repository tests before deploying" >&2
+fi
 
 mkdir -p "$backup"
 rollback() {

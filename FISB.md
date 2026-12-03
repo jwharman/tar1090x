@@ -118,7 +118,7 @@ cache-busted core files:
 sudo ./deploy-fisb.sh ./html /usr/local/share/tar1090/html https://example.test/fisb/healthz
 ```
 
-The command validates all JavaScript first, snapshots the files it will replace,
+The command validates all JavaScript first when Node is installed, snapshots the files it will replace,
 checks the lighttpd configuration when available, optionally probes the FIS-B
 health endpoint, and restores the snapshot automatically if validation fails.
 It intentionally does not overwrite `index.html`, `early_*.js`, or
