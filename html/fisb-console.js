@@ -553,6 +553,7 @@
         const button = byId('copy-view-link'), old = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = old; }, 1500);
     }
     function raiseAlert(key, title, detail) {
+        if ((preferences.alertMutedUntil || 0) > Date.now()) return;
         if (activeAlertStates.has(key)) return;
         activeAlertStates.add(key); alerts.unshift({ key, title, detail, timeMs: Date.now() }); if (alerts.length > 100) alerts.length = 100; renderAlerts();
         if (preferences.notifications && 'Notification' in window && Notification.permission === 'granted') new Notification(`FIS-B: ${title}`, { body: detail, tag: key });
@@ -569,7 +570,14 @@
     function renderAlerts() {
         byId('alert-count').textContent = alerts.length;
         if (!alerts.length) { const empty = document.createElement('div'); empty.className = 'alert-empty'; empty.textContent = 'No alert rules have matched during this browser session.'; byId('alerts').replaceChildren(empty); return; }
-        byId('alerts').replaceChildren(...alerts.map((alert) => { const item = document.createElement('div'); item.className = 'alert-item'; const title = document.createElement('b'); title.textContent = `! ${alert.title}`; const detail = document.createElement('small'); detail.textContent = `${time(alert.timeMs)} · ${alert.detail}`; item.append(title, detail); return item; }));
+        byId('alerts').replaceChildren(...alerts.map((alert) => {
+            const item = document.createElement('div'); item.className = 'alert-item';
+            const title = document.createElement('b'); title.textContent = `! ${alert.title}`;
+            const detail = document.createElement('small'); detail.textContent = `${time(alert.timeMs)} · ${alert.detail}`;
+            const acknowledge = document.createElement('button'); acknowledge.type = 'button'; acknowledge.textContent = 'Acknowledge';
+            acknowledge.addEventListener('click', () => { const index = alerts.indexOf(alert); if (index >= 0) alerts.splice(index, 1); renderAlerts(); });
+            item.append(title, detail, acknowledge); return item;
+        }));
     }
     function evaluateProductAlert(kind, item) {
         if (!item) return;
@@ -965,6 +973,18 @@
     document.querySelectorAll('.alert-rules input').forEach((input) => input.addEventListener('change', saveAlertRules));
     byId('alert-sound').addEventListener('change', () => { preferences.alertSound = byId('alert-sound').checked; savePreferences(); updateAlertRuleSummary(); const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (preferences.alertSound && AudioContextClass) { alertAudioContext ||= new AudioContextClass(); alertAudioContext.resume(); } });
     updateAlertRuleSummary();
+    const muteButton = byId('alert-mute');
+    const updateMuteButton = () => {
+        const remaining = Math.max(0, (preferences.alertMutedUntil || 0) - Date.now());
+        muteButton.textContent = remaining ? `Muted ${Math.ceil(remaining / 60000)} min` : 'Mute 15 min';
+        muteButton.classList.toggle('active', !!remaining);
+    };
+    muteButton.addEventListener('click', () => {
+        preferences.alertMutedUntil = (preferences.alertMutedUntil || 0) > Date.now() ? 0 : Date.now() + 15 * 60000;
+        savePreferences(); updateMuteButton();
+    });
+    updateMuteButton();
+    setInterval(updateMuteButton, 10000);
     const saveDisplayPreferences = () => { preferences.density = byId('display-density').value; preferences.highContrast = byId('display-contrast').checked; preferences.colorSafe = byId('display-colorblind').checked; preferences.reduceMotion = byId('display-motion').checked; preferences.mobileFocus = byId('display-mobile').checked; savePreferences(); applyDisplayPreferences(); scheduleState(); };
     byId('display-density').addEventListener('change', saveDisplayPreferences);
     byId('display-contrast').addEventListener('change', saveDisplayPreferences);
