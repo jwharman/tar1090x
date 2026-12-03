@@ -46,6 +46,7 @@
         PCPN: 'precipitation', BR: 'mist', FG: 'fog', HZ: 'haze', FU: 'smoke',
         BLSN: 'blowing snow', CLDS: 'clouds', DU: 'dust', ASH: 'volcanic ash',
     };
+    const STALE_AFTER_MS = 20 * 60 * 1000;
 
     const escapeHtml = (value) => String(value == null ? '' : value)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -81,6 +82,7 @@
         const name = 'fisb_' + title.replace(/^FIS-B · /, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
         result.set('name', name);
         result.set('title', title);
+        result.set('baseTitle', title);
         result.set('type', 'overlay');
         result.set('fisb', true);
         result.setZIndex(120);
@@ -91,6 +93,13 @@
 
     function feature(geometry, properties) {
         return new ol.Feature(Object.assign({ geometry, fisb: true }, properties));
+    }
+
+    function ageLabel(ageMs) {
+        if (!Number.isFinite(ageMs) || ageMs < 0) return 'age unknown';
+        if (ageMs < 60000) return `${Math.max(0, Math.floor(ageMs / 1000))}s old`;
+        if (ageMs < 3600000) return `${Math.floor(ageMs / 60000)}m old`;
+        return `${Math.floor(ageMs / 3600000)}h old`;
     }
 
     function circleGeometry(center, radiusNm) {
@@ -170,11 +179,11 @@
             const outlines = [...F.reportOutlines(report).values()];
             for (const outline of outlines) {
                 const geometry = outlineGeometry(outline);
-                if (geometry) output.push(feature(geometry, { color, html: reportHtml(report, outline), label: report.product, fisbKey: report.key }));
+                if (geometry) output.push(feature(geometry, { color, html: reportHtml(report, outline), label: report.product, fisbKey: report.key, receivedMs: report.rxMs || 0 }));
             }
             if (!outlines.length) {
                 const position = report.location && F.stationPosition(report.location, decoder);
-                if (position) output.push(feature(new ol.geom.Point(project(position)), { color, html: reportHtml(report), label: report.product, fisbKey: report.key }));
+                if (position) output.push(feature(new ol.geom.Point(project(position)), { color, html: reportHtml(report), label: report.product, fisbKey: report.key, receivedMs: report.rxMs || 0 }));
             }
         }
         return output;
@@ -203,7 +212,7 @@
             }
             output.push(feature(new ol.geom.Point(project(position)), {
                 color: itemColor, symbol, label: item.id,
-                html, fisbKey: item.key,
+                html, fisbKey: item.key, receivedMs: item.rxMs || item.timeMs || 0,
             }));
         }
         return output;
@@ -244,7 +253,7 @@
                             const stripe = [[west, middle], [east, middle]]
                                 .map((coordinate) => ol.proj.fromLonLat(coordinate));
                             output.push(feature(new ol.geom.LineString(stripe), {
-                                color, opacity: grid.opacity || 0.65,
+                                color, opacity: grid.opacity || 0.65, receivedMs: block.rxMs || block.timeMs || 0,
                                 html: `<b>${escapeHtml(F.PRODUCT_NAMES[productId])}</b>` +
                                     `<div>${escapeHtml(gridDescription(name, value, block.altitudeFt || altitudeFt))}</div>`,
                             }));
@@ -272,6 +281,23 @@
         }
         select.addEventListener('change', () => { state.altitudeFt = +select.value; refresh(); });
         map.addControl(new ol.control.Control({ element }));
+    }
+
+    function addHealthControl(map, connection) {
+        const element = document.createElement('div');
+        element.className = 'ol-unselectable ol-control fisb-health';
+        element.style.cssText = 'top:7.25em;right:.5em;background:#fff;color:#111;padding:4px 7px;font:11px/1.35 sans-serif;min-width:112px;box-shadow:0 1px 4px #0005';
+        const render = () => {
+            const age = connection.lastMessageMs ? Date.now() - connection.lastMessageMs : Infinity;
+            const healthy = connection.state === 'open' && age < 15000;
+            const state = connection.state === 'error' ? 'Stream error' : healthy ? 'FIS-B live' : connection.state === 'open' ? 'Waiting for uplink' : 'Connecting';
+            element.innerHTML = `<b style="color:${healthy ? '#16833b' : connection.state === 'error' ? '#c62828' : '#8a5a00'}">● ${state}</b><br>${connection.lastMessageMs ? ageLabel(age) : 'No packet yet'}`;
+            element.title = connection.error || 'Live UAT/FIS-B stream health and age of the newest received uplink.';
+        };
+        render();
+        const timer = setInterval(render, 1000);
+        map.addControl(new ol.control.Control({ element }));
+        return () => clearInterval(timer);
     }
 
     function addLegendControl(map) {
@@ -312,7 +338,7 @@
             const labels = document.querySelectorAll('.layer-switcher label');
             for (const label of labels) {
                 for (const [name, item] of Object.entries(layers)) {
-                    if (label.textContent.trim() === item.get('title')) label.title = LAYER_HELP[name];
+                    if (label.textContent.trim() === item.get('title') || label.textContent.trim().startsWith(item.get('baseTitle'))) label.title = item.get('statusText') || LAYER_HELP[name];
                 }
             }
         };
@@ -463,6 +489,27 @@
 
         let timer = null;
         let popupController = null, focusLayer = null, focusComplete = false;
+        const updateLayerStatus = () => {
+            const now = Date.now();
+            let total = 0;
+            for (const [name, item] of Object.entries(layers)) {
+                const features = item.getSource().getFeatures();
+                const received = features.map((candidate) => Number(candidate.get('receivedMs'))).filter((value) => value > 0);
+                const newest = received.length ? Math.max(...received) : 0;
+                const age = newest ? now - newest : Infinity;
+                const stale = features.length > 0 && age > STALE_AFTER_MS;
+                const availability = features.length ? `${features.length} feature${features.length === 1 ? '' : 's'} · ${ageLabel(age)}${stale ? ' · stale' : ''}` : 'No current received data';
+                const baseTitle = item.get('baseTitle');
+                item.set('title', `${baseTitle} (${features.length}${newest ? ` · ${ageLabel(age).replace(' old', '')}` : ''})`);
+                item.set('featureCount', features.length);
+                item.set('newestMs', newest);
+                item.set('stale', stale);
+                item.set('statusText', `${LAYER_HELP[name]} Current status: ${availability}.`);
+                if (typeof item.setOpacity === 'function') item.setOpacity(stale ? 0.45 : 1);
+                total += features.length;
+            }
+            if (layerGroup) layerGroup.set('title', `FIS-B / UAT weather (${total})`);
+        };
         const requestedKey = new URLSearchParams(location.search).get('fisbKey');
         const focusRequestedFeature = () => {
             if (!requestedKey || focusComplete || !map || !popupController) return;
@@ -499,10 +546,12 @@
                     stations.push(feature(new ol.geom.Point(project([station.lat, station.lon])), {
                         color: '#222', symbol: SYMBOLS.stations,
                         fisbKey: `station:${station.key}`,
+                        receivedMs: station.lastSeenMs || station.rxMs || 0,
                         html: `<b>FIS-B ground station</b><pre>${station.lat.toFixed(4)}, ${station.lon.toFixed(4)}\nSite ${station.tisbSiteId}\n${station.uplinks} uplinks</pre>`,
                     }));
                 }
                 layers.stations.getSource().clear(); layers.stations.getSource().addFeatures(stations);
+                updateLayerStatus();
                 localStorage.setItem('fisbAltitudeFt', state.altitudeFt);
                 focusRequestedFeature();
             }, 200);
@@ -527,7 +576,7 @@
         };
         const expiryTimer = setInterval(() => decoder.expire(Date.now()), 30000);
         try { addLayerTooltips(layers); } catch (error) { console.warn('FIS-B layer tooltips unavailable', error); }
-        let uiTimer = null;
+        let uiTimer = null, stopHealthControl = null;
         let uiAttached = false;
         const attachMapUi = () => {
             const readyMap = map || (options.getMap && options.getMap());
@@ -536,6 +585,7 @@
             uiAttached = true;
             try { addAltitudeControl(map, state, refresh); } catch (error) { console.warn('FIS-B altitude control unavailable', error); }
             try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
+            try { stopHealthControl = addHealthControl(map, connection); } catch (error) { console.warn('FIS-B health control unavailable', error); }
             try { popupController = addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
             const params = new URLSearchParams(location.search);
             const hasLocation = params.has('fisbLat') && params.has('fisbLon');
@@ -553,7 +603,7 @@
         if (!attachMapUi()) uiTimer = setInterval(attachMapUi, 100);
         return {
             decoder, layers, layerGroup, events, connection, refresh, attachMapUi,
-            close: () => { events.close(); clearInterval(expiryTimer); if (uiTimer) clearInterval(uiTimer); },
+            close: () => { events.close(); clearInterval(expiryTimer); if (uiTimer) clearInterval(uiTimer); if (stopHealthControl) stopHealthControl(); },
         };
     }
 

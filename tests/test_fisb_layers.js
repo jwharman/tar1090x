@@ -4,6 +4,7 @@ const assert = require('assert');
 const path = require('path');
 
 global.window = global;
+global.location = { search: '' };
 global.Fisb = require(path.join(__dirname, '..', 'html', 'fisb.js'));
 global.localStorage = {
     values: new Map(),
@@ -30,13 +31,19 @@ function element() {
 }
 global.document = { scripts: [], body: element(), createElement: element, querySelectorAll() { return []; } };
 
-class VectorSource { clear() {} addFeatures() {} }
+class VectorSource {
+    constructor() { this.features = []; }
+    clear() { this.features = []; }
+    addFeatures(items) { this.features.push(...items); }
+    getFeatures() { return this.features; }
+}
 class VectorLayer {
     constructor(options) { this.source = options.source; this.visible = options.visible; this.style = options.style; this.properties = {}; }
     set(key, value) { this.properties[key] = value; }
     get(key) { return this.properties[key]; }
     setZIndex() {}
     setVisible(value) { this.visible = value; }
+    setOpacity(value) { this.opacity = value; }
     getVisible() { return this.visible; }
     on() {}
     getSource() { return this.source; }
@@ -88,6 +95,7 @@ assert.strictEqual(new Set(Object.values(attached.layers).map((item) => item.get
 assert.ok(Object.values(attached.layers).every((item) => item.get('type') === 'overlay'));
 assert.match(attached.layers.radar.get('help'), /NEXRAD precipitation/);
 assert.match(attached.layers.turbulence.get('help'), /eddy dissipation rate/);
+assert.strictEqual(attached.layers.metar.get('baseTitle'), 'FIS-B · METAR');
 const turbulenceStyle = attached.layers.turbulence.style({
     get(key) { return key === 'color' ? '#cf7' : key === 'opacity' ? 0.6 : undefined; },
 });
