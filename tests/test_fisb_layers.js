@@ -93,9 +93,12 @@ const attached = global.ReadsbeeFisbTar1090.attach(map, { eventUrl: '/test/event
 assert.strictEqual(map.layers.length, 0);
 assert.strictEqual(parent.getLayers().getLength(), 1);
 assert.strictEqual(attached.layerGroup.get('title'), 'FIS-B / UAT weather');
-assert.strictEqual(new Set(Object.values(attached.layers).map((item) => item.get('name'))).size, 16);
+assert.strictEqual(new Set(Object.values(attached.layers).map((item) => item.get('name'))).size, 17);
+assert.ok(attached.layers.radarConus);
+assert.ok(attached.layers.radarRegional);
 assert.ok(Object.values(attached.layers).every((item) => item.get('type') === 'overlay'));
-assert.match(attached.layers.radar.get('help'), /NEXRAD precipitation/);
+assert.match(attached.layers.radarConus.get('help'), /CONUS NEXRAD/);
+assert.match(attached.layers.radarRegional.get('help'), /Regional NEXRAD/);
 assert.match(attached.layers.turbulence.get('help'), /eddy dissipation rate/);
 assert.strictEqual(attached.layers.metar.get('baseTitle'), 'FIS-B · METAR');
 const turbulenceStyle = attached.layers.turbulence.style({

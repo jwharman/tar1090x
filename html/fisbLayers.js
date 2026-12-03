@@ -20,7 +20,8 @@
         cwa: 'Center Weather Advisory: short-duration regional warning for developing or immediate hazards, generally valid for up to two hours.',
         sua: 'Special-use airspace status or boundary. Activity status and times must be independently verified.',
         winds: 'Forecast wind direction, speed, and temperature at specified altitudes above mean sea level.',
-        radar: 'NEXRAD precipitation reflectivity. Green is lighter; yellow, orange, red, and magenta are progressively stronger returns. Not tactical radar.',
+        radarConus: 'CONUS NEXRAD precipitation mosaic covering the continental United States. Broader coverage generally updates less often than regional radar. Not tactical radar.',
+        radarRegional: 'Regional NEXRAD precipitation mosaic for the receiver area. Green is lighter; warmer colors are progressively stronger returns. Not tactical radar.',
         lightning: 'Detected lightning strike-count classes. Warmer colors indicate more strikes in the grid cell.',
         cloudTops: 'Estimated cloud-top altitude. Colors progress from lower/cooler colors to warmer colors for higher tops.',
         icing: 'Forecast icing severity at the selected altitude: trace, light, moderate, severe, or heavy. Large-droplet indications require extra caution.',
@@ -225,7 +226,7 @@
             return `Forecast icing at ${altitudeFt} ft MSL: ${severity}.${droplets}`;
         }
         if (name === 'turbulence') return `Forecast turbulence at ${altitudeFt} ft MSL: eddy dissipation rate ×100 approximately ${value * 7}.`;
-        if (name === 'radar') return `NEXRAD precipitation reflectivity class ${value}; higher classes and warmer colors indicate stronger returns. Not for tactical avoidance.`;
+        if (name.startsWith('radar')) return `NEXRAD precipitation reflectivity class ${value}; higher classes and warmer colors indicate stronger returns. Not for tactical avoidance.`;
         if (name === 'lightning') return `Detected lightning strike-count class ${value & 7}; warmer colors indicate more strikes.`;
         if (name === 'cloudTops') return `Estimated cloud-top altitude class ${value}; warmer colors indicate higher tops.`;
         return '';
@@ -235,7 +236,7 @@
         const output = [];
         for (const productId of grid.products) {
             let blocks = decoder.grids.get(productId) || new Map();
-            if (name === 'radar' && frameMs && decoder.gridHistory) {
+            if (name.startsWith('radar') && frameMs && decoder.gridHistory) {
                 const history = decoder.gridHistory.get(productId) || new Map();
                 const times = [...new Set([...history.values()].map((item) => item.timeMs))].filter((time) => time <= frameMs);
                 const selected = times.length ? Math.max(...times) : 0;
@@ -315,10 +316,10 @@
         element.innerHTML = '<label>Weather view <select><option value="custom">Custom</option><option value="airport">Airport weather</option><option value="convective">Convective</option><option value="ifr">IFR planning</option><option value="clear">Clear FIS-B</option></select></label><br><label>Grid opacity <input type="range" min="15" max="100" step="5"></label>';
         const select = element.querySelector('select');
         const opacity = element.querySelector('input');
-        const gridNames = ['radar', 'lightning', 'cloudTops', 'icing', 'turbulence'];
+        const gridNames = ['radarConus', 'radarRegional', 'lightning', 'cloudTops', 'icing', 'turbulence'];
         const presets = {
             airport: ['metar', 'taf', 'pirep', 'notam', 'winds', 'stations'],
-            convective: ['radar', 'lightning', 'cloudTops', 'sigmet', 'cwa', 'pirep'],
+            convective: ['radarRegional', 'radarConus', 'lightning', 'cloudTops', 'sigmet', 'cwa', 'pirep'],
             ifr: ['metar', 'taf', 'pirep', 'airmet', 'sigmet', 'icing', 'turbulence', 'winds'],
             clear: [],
         };
@@ -553,13 +554,18 @@
             cwa: layer('FIS-B · CWA', advisory(SYMBOLS.cwa)),
             sua: layer('FIS-B · SUA', advisory(SYMBOLS.sua)),
             winds: layer('FIS-B · Winds aloft', point(SYMBOLS.winds)),
-            radar: layer('FIS-B · NEXRAD radar', grid),
+            radarConus: layer('FIS-B · NEXRAD CONUS', grid),
+            radarRegional: layer('FIS-B · NEXRAD regional', grid),
             lightning: layer('FIS-B · Lightning', grid),
             cloudTops: layer('FIS-B · Cloud tops', grid),
             icing: layer('FIS-B · Icing', grid),
             turbulence: layer('FIS-B · Turbulence', grid),
             stations: layer('FIS-B · Ground stations', point(SYMBOLS.stations)),
         };
+        if (localStorage.getItem('layer_fisb_nexrad_radar') === 'true') {
+            if (localStorage.getItem('layer_fisb_nexrad_conus') === null) layers.radarConus.setVisible(true);
+            if (localStorage.getItem('layer_fisb_nexrad_regional') === null) layers.radarRegional.setVisible(true);
+        }
         for (const [name, item] of Object.entries(layers)) item.set('help', LAYER_HELP[name]);
         const layerItems = Object.values(layers);
         let layerGroup = null;
@@ -623,9 +629,13 @@
                     sua: reportFeatures(decoder, (r) => r.productId === 13, PRODUCT_COLORS.sua),
                 };
                 for (const name in reports) { layers[name].getSource().clear(); layers[name].getSource().addFeatures(reports[name]); }
-                for (const name of ['radar', 'lightning', 'cloudTops', 'icing', 'turbulence']) {
+                const gridDefinitions = Object.assign({}, F.GRIDS, {
+                    radarConus: Object.assign({}, F.GRIDS.radar, { products: [64] }),
+                    radarRegional: Object.assign({}, F.GRIDS.radar, { products: [63] }),
+                });
+                for (const name of ['radarConus', 'radarRegional', 'lightning', 'cloudTops', 'icing', 'turbulence']) {
                     layers[name].getSource().clear();
-                    layers[name].getSource().addFeatures(gridFeatures(decoder, F.GRIDS[name], state.altitudeFt, name, name === 'radar' ? state.radarFrameMs : null));
+                    layers[name].getSource().addFeatures(gridFeatures(decoder, gridDefinitions[name], state.altitudeFt, name, name.startsWith('radar') ? state.radarFrameMs : null));
                 }
                 const stations = [];
                 for (const station of decoder.stations.values()) {
