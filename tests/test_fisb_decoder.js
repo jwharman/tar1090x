@@ -70,6 +70,9 @@ assert.strictEqual(pirepDetails.Temperature, '-5 °C / 23 °F (M05)');
 assert.strictEqual(pirepDetails.Wind, '270° at 25 kt, gusting 35 kt (27025G35KT)');
 assert.match(pirepDetails.Turbulence, /moderate occasional chop/);
 assert.match(pirepDetails.Icing, /light rime ice/);
+const urgentPirep = Fisb.parsePirep('PIREP OKC 302015Z OKC UUA /OV OKC/TM 2015/FL080/TB SEV');
+assert.strictEqual(urgentPirep.urgent, true);
+assert.strictEqual(Object.fromEntries(Fisb.pirepDetails(urgentPirep)).Report, 'Urgent pilot report (UUA)');
 
 Fisb.setStations('KAAA6Y0DW0KBBB70SDYS|');
 assert.strictEqual(Fisb.nearestStation([0.1, 0.1]).id, 'KAAA');

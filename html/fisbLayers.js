@@ -12,7 +12,7 @@
     const LAYER_HELP = {
         metar: 'Current observed airport weather. Marker color is VFR (green), MVFR (blue), IFR (red), or LIFR (magenta). Hover for received METAR and TAF text.',
         taf: 'Terminal Aerodrome Forecast: expected conditions near an airport, commonly covering 24–30 hours. Hover for received TAF and METAR text.',
-        pirep: 'Pilot report of encountered conditions such as turbulence, icing, clouds, visibility, winds, and temperature.',
+        pirep: 'Pilot report of encountered conditions. Amber ◆ markers are routine UA reports; larger red ◆! markers are urgent UUA reports.',
         notam: 'Notice to Air Missions affecting airports, facilities, procedures, or airspace. FIS-B NOTAM coverage is incomplete; verify officially.',
         tfr: 'Temporary Flight Restriction boundary. For situational awareness only; verify current dimensions and validity with FAA/FSS/ATC.',
         sigmet: 'Significant hazardous weather warning, potentially including severe turbulence, severe icing, convection, dust, or volcanic ash.',
@@ -53,10 +53,10 @@
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const project = (latLon) => ol.proj.fromLonLat([latLon[1], latLon[0]]);
 
-    function pointStyle(symbol, color) {
+    function pointStyle(symbol, color, fontSize) {
         return new ol.style.Style({
             text: new ol.style.Text({
-                text: symbol, font: 'bold 14px sans-serif', fill: new ol.style.Fill({ color }),
+                text: symbol, font: `bold ${fontSize || 14}px sans-serif`, fill: new ol.style.Fill({ color }),
                 stroke: new ol.style.Stroke({ color: '#fff', width: 2 }),
             }),
         });
@@ -202,13 +202,15 @@
         for (const item of decoder.texts.values()) {
             if (item.kind !== kind) continue;
             let position = F.stationPosition(item.id, decoder);
-            if (kind === 'PIREP') position = F.pirepPosition(F.parsePirep(item.text), decoder);
+            const pirep = kind === 'PIREP' ? F.parsePirep(item.text) : null;
+            if (pirep) position = F.pirepPosition(pirep, decoder);
             if (!position) continue;
             const itemColor = kind === 'METAR' ? (METAR_COLORS[item.category] || '#888') : color;
             let html = `<b>${escapeHtml(kind)} ${escapeHtml(item.id)}</b><pre>${escapeHtml(item.text)}</pre>`;
-            if (kind === 'PIREP') {
-                const details = F.pirepDetails(F.parsePirep(item.text));
-                html = `<b>${escapeHtml(item.id || 'PIREP')} · decoded pilot report</b><div>${details.map(([label, value]) => `<b>${escapeHtml(label)}:</b> ${escapeHtml(value)}`).join('<br>')}</div><pre>${escapeHtml(item.text)}</pre>`;
+            if (pirep) {
+                const details = F.pirepDetails(pirep);
+                html = `<b style="color:${pirep.urgent ? '#d7191c' : '#9a5a00'}">${pirep.urgent ? 'URGENT PIREP (UUA)' : 'Routine PIREP (UA)'}</b>` +
+                    `<div>${details.map(([label, value]) => `<b>${escapeHtml(label)}:</b> ${escapeHtml(value)}`).join('<br>')}</div><pre>${escapeHtml(item.text)}</pre>`;
             }
             if (kind === 'METAR' || kind === 'TAF') {
                 const weather = [...decoder.texts.values()]
@@ -219,7 +221,10 @@
                 ).join('');
             }
             output.push(feature(new ol.geom.Point(project(position)), {
-                color: itemColor, symbol, label: item.id,
+                color: pirep && pirep.urgent ? '#d7191c' : pirep ? '#e88b00' : itemColor,
+                symbol: pirep && pirep.urgent ? '◆!' : symbol,
+                fontSize: pirep && pirep.urgent ? 17 : 14,
+                urgent: !!(pirep && pirep.urgent), label: item.id,
                 html, fisbKey: item.key, receivedMs: item.rxMs || item.timeMs || 0,
             }));
         }
@@ -450,7 +455,7 @@
             <p><b>Advisory use only.</b> FIS-B supports strategic situational awareness, not close tactical maneuvering around weather. Product age can exceed the displayed age; verify NOTAMs, TFRs, and critical weather through FAA/FSS/ATC.</p>
             <b>Stations and observations</b>
             <p><span style="color:#24a148">●</span> METAR VFR &nbsp; <span style="color:#1976d2">●</span> MVFR &nbsp; <span style="color:#e53935">●</span> IFR &nbsp; <span style="color:#b42fb4">●</span> LIFR<br>
-            <b>T</b> TAF forecast &nbsp; <b style="color:#e80">◆</b> PIREP encountered conditions<br><b>W</b> winds/temperature aloft &nbsp; <b>▲</b> broadcasting UAT ground station</p>
+            <b>T</b> TAF forecast &nbsp; <b style="color:#e88b00">◆</b> routine PIREP (UA) &nbsp; <b style="color:#d7191c;font-size:15px">◆!</b> urgent PIREP (UUA)<br><b>W</b> winds/temperature aloft &nbsp; <b>▲</b> broadcasting UAT ground station</p>
             <b>Airspace and advisories</b>
             <p><span style="color:#d22">N</span> NOTAM: operational notice. <span style="color:#f00">T</span> TFR: temporary restriction.<br>
             <span style="color:#e60">S</span> SIGMET: significant hazardous weather. <span style="color:#d90">A</span> AIRMET/G-AIRMET: moderate or widespread hazards.<br>
@@ -587,7 +592,7 @@
         options = options || {};
         const decoder = new F.Decoder();
         const state = { altitudeFt: +(localStorage.getItem('fisbAltitudeFt') || 8000) };
-        const point = (symbol) => (candidate) => pointStyle(candidate.get('symbol') || symbol, candidate.get('color') || '#555');
+        const point = (symbol) => (candidate) => pointStyle(candidate.get('symbol') || symbol, candidate.get('color') || '#555', candidate.get('fontSize') || 14);
         const advisory = (symbol) => (candidate) => {
             const geometry = candidate.getGeometry && candidate.getGeometry();
             return geometry && geometry.getType() === 'Point'

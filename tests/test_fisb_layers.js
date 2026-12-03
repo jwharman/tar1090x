@@ -101,6 +101,10 @@ assert.match(attached.layers.radarConus.get('help'), /CONUS NEXRAD/);
 assert.match(attached.layers.radarRegional.get('help'), /Regional NEXRAD/);
 assert.match(attached.layers.turbulence.get('help'), /eddy dissipation rate/);
 assert.strictEqual(attached.layers.metar.get('baseTitle'), 'FIS-B · METAR');
+const urgentPirepStyle = attached.layers.pirep.style({ get(key) { return key === 'symbol' ? '◆!' : key === 'color' ? '#d7191c' : key === 'fontSize' ? 17 : undefined; } });
+assert.strictEqual(urgentPirepStyle.text.text, '◆!');
+assert.strictEqual(urgentPirepStyle.text.font, 'bold 17px sans-serif');
+assert.strictEqual(urgentPirepStyle.text.fill.color, '#d7191c');
 const turbulenceStyle = attached.layers.turbulence.style({
     get(key) { return key === 'color' ? '#cf7' : key === 'opacity' ? 0.6 : undefined; },
 });
