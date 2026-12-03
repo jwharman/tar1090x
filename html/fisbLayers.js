@@ -231,10 +231,17 @@
         return '';
     }
 
-    function gridFeatures(decoder, grid, altitudeFt, name) {
+    function gridFeatures(decoder, grid, altitudeFt, name, frameMs) {
         const output = [];
         for (const productId of grid.products) {
-            for (const block of (decoder.grids.get(productId) || new Map()).values()) {
+            let blocks = decoder.grids.get(productId) || new Map();
+            if (name === 'radar' && frameMs && decoder.gridHistory) {
+                const history = decoder.gridHistory.get(productId) || new Map();
+                const times = [...new Set([...history.values()].map((item) => item.timeMs))].filter((time) => time <= frameMs);
+                const selected = times.length ? Math.max(...times) : 0;
+                blocks = new Map([...history].filter(([, item]) => item.timeMs === selected));
+            }
+            for (const block of blocks.values()) {
                 if (grid.levels && block.altitudeFt !== altitudeFt) continue;
                 if (!block.bins) continue;
                 const bounds = F.blockBounds(block.blockNumber, block.scale, block.south);
@@ -255,7 +262,8 @@
                             output.push(feature(new ol.geom.LineString(stripe), {
                                 color, opacity: grid.opacity || 0.65, receivedMs: block.rxMs || block.timeMs || 0,
                                 html: `<b>${escapeHtml(F.PRODUCT_NAMES[productId])}</b>` +
-                                    `<div>${escapeHtml(gridDescription(name, value, block.altitudeFt || altitudeFt))}</div>`,
+                                    `<div>${escapeHtml(gridDescription(name, value, block.altitudeFt || altitudeFt))}</div>` +
+                                    `<div><b>Product time:</b> ${escapeHtml(formatUtc(block.timeMs))}<br><b>Received:</b> ${escapeHtml(formatUtc(block.rxMs))}<br><b>Expires:</b> ${escapeHtml(formatUtc(block.expiresMs))}</div>`,
                             }));
                         }
                         column = end;
@@ -332,6 +340,45 @@
         applyOpacity();
         element.addEventListener('click', (event) => event.stopPropagation());
         map.addControl(new ol.control.Control({ element }));
+    }
+
+    function addRadarTimeline(map, state, decoder, refresh) {
+        const element = document.createElement('div');
+        element.className = 'ol-unselectable ol-control fisb-timeline';
+        element.style.cssText = 'left:50%;bottom:3.5em;transform:translateX(-50%);background:#fff;color:#111;padding:5px 8px;font:11px/1.35 sans-serif;box-shadow:0 1px 4px #0005;min-width:260px';
+        const button = document.createElement('button');
+        const slider = document.createElement('input');
+        const label = document.createElement('span');
+        button.type = 'button'; button.textContent = '▶'; button.title = 'Animate recent NEXRAD frames';
+        slider.type = 'range'; slider.min = '0'; slider.max = '0'; slider.value = '0'; slider.style.width = '150px';
+        label.textContent = ' No recent radar frames';
+        element.appendChild(button); element.appendChild(slider); element.appendChild(label);
+        let frames = [], playing = null;
+        const select = (index) => {
+            if (!frames.length) { state.radarFrameMs = null; label.textContent = ' No recent radar frames'; return; }
+            slider.value = String(Math.max(0, Math.min(index, frames.length - 1)));
+            state.radarFrameMs = frames[+slider.value];
+            label.textContent = ` ${formatUtc(state.radarFrameMs)} (${+slider.value + 1}/${frames.length})`;
+            refresh();
+        };
+        state.updateRadarTimeline = () => {
+            const next = [...new Set([63, 64].flatMap((id) => [...(decoder.gridHistory.get(id) || new Map()).values()].map((item) => item.timeMs)))].sort((a, b) => a - b);
+            const wasLive = !state.radarFrameMs || state.radarFrameMs === frames[frames.length - 1];
+            frames = next; slider.max = String(Math.max(0, frames.length - 1));
+            if (frames.length && wasLive) { state.radarFrameMs = frames[frames.length - 1]; slider.value = slider.max; }
+            label.textContent = frames.length ? ` ${formatUtc(state.radarFrameMs || frames[frames.length - 1])} (${+slider.value + 1}/${frames.length})` : ' No recent radar frames';
+        };
+        slider.addEventListener('input', () => select(+slider.value));
+        button.addEventListener('click', () => {
+            if (playing) { clearInterval(playing); playing = null; button.textContent = '▶'; return; }
+            if (frames.length < 2) return;
+            button.textContent = 'Ⅱ';
+            playing = setInterval(() => select((+slider.value + 1) % frames.length), 900);
+        });
+        element.addEventListener('click', (event) => event.stopPropagation());
+        state.updateRadarTimeline();
+        map.addControl(new ol.control.Control({ element }));
+        return () => { if (playing) clearInterval(playing); };
     }
 
     function addLegendControl(map) {
@@ -578,7 +625,7 @@
                 for (const name in reports) { layers[name].getSource().clear(); layers[name].getSource().addFeatures(reports[name]); }
                 for (const name of ['radar', 'lightning', 'cloudTops', 'icing', 'turbulence']) {
                     layers[name].getSource().clear();
-                    layers[name].getSource().addFeatures(gridFeatures(decoder, F.GRIDS[name], state.altitudeFt, name));
+                    layers[name].getSource().addFeatures(gridFeatures(decoder, F.GRIDS[name], state.altitudeFt, name, name === 'radar' ? state.radarFrameMs : null));
                 }
                 const stations = [];
                 for (const station of decoder.stations.values()) {
@@ -590,6 +637,7 @@
                     }));
                 }
                 layers.stations.getSource().clear(); layers.stations.getSource().addFeatures(stations);
+                if (state.updateRadarTimeline) state.updateRadarTimeline();
                 updateLayerStatus();
                 localStorage.setItem('fisbAltitudeFt', state.altitudeFt);
                 focusRequestedFeature();
@@ -615,7 +663,7 @@
         };
         const expiryTimer = setInterval(() => decoder.expire(Date.now()), 30000);
         try { addLayerTooltips(layers); } catch (error) { console.warn('FIS-B layer tooltips unavailable', error); }
-        let uiTimer = null, stopHealthControl = null;
+        let uiTimer = null, stopHealthControl = null, stopRadarTimeline = null;
         let uiAttached = false;
         const attachMapUi = () => {
             const readyMap = map || (options.getMap && options.getMap());
@@ -626,6 +674,7 @@
             try { addLegendControl(map); } catch (error) { console.warn('FIS-B legend unavailable', error); }
             try { stopHealthControl = addHealthControl(map, connection); } catch (error) { console.warn('FIS-B health control unavailable', error); }
             try { addWeatherControls(map, layers); } catch (error) { console.warn('FIS-B weather controls unavailable', error); }
+            try { stopRadarTimeline = addRadarTimeline(map, state, decoder, refresh); } catch (error) { console.warn('FIS-B radar timeline unavailable', error); }
             try { popupController = addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
             const params = new URLSearchParams(location.search);
             const hasLocation = params.has('fisbLat') && params.has('fisbLon');
@@ -643,7 +692,7 @@
         if (!attachMapUi()) uiTimer = setInterval(attachMapUi, 100);
         return {
             decoder, layers, layerGroup, events, connection, refresh, attachMapUi,
-            close: () => { events.close(); clearInterval(expiryTimer); if (uiTimer) clearInterval(uiTimer); if (stopHealthControl) stopHealthControl(); },
+            close: () => { events.close(); clearInterval(expiryTimer); if (uiTimer) clearInterval(uiTimer); if (stopHealthControl) stopHealthControl(); if (stopRadarTimeline) stopRadarTimeline(); },
         };
     }
 
