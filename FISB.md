@@ -109,6 +109,21 @@ node tests/test_fisb_decoder.js
 node tests/test_fisb_layers.js
 ```
 
+## Safe deployment
+
+Deploy the optional browser assets without replacing tar1090's generated,
+cache-busted core files:
+
+```sh
+sudo ./deploy-fisb.sh ./html /usr/local/share/tar1090/html https://example.test/fisb/healthz
+```
+
+The command validates all JavaScript first, snapshots the files it will replace,
+checks the lighttpd configuration when available, optionally probes the FIS-B
+health endpoint, and restores the snapshot automatically if validation fails.
+It intentionally does not overwrite `index.html`, `early_*.js`, or
+`script_*.js`; those files must remain from one matching tar1090 build.
+
 ## Source and license
 
 `html/fisb.js` and `html/fisb_stations.js` are extracted verbatim from the
