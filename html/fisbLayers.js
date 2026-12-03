@@ -103,6 +103,13 @@
         return `${Math.floor(ageMs / 3600000)}h old`;
     }
 
+    function distanceNm(a, b) {
+        if (!a || !b) return Infinity;
+        const rad = Math.PI / 180, dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
+        const value = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+        return 3440.065 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
+    }
+
     function circleGeometry(center, radiusNm) {
         const points = [];
         const lat = center[0] * Math.PI / 180;
@@ -380,6 +387,35 @@
         state.updateRadarTimeline();
         map.addControl(new ol.control.Control({ element }));
         return () => { if (playing) clearInterval(playing); };
+    }
+
+    function addAircraftWeatherControl(map, decoder) {
+        const element = document.createElement('div');
+        element.className = 'ol-unselectable ol-control fisb-aircraft-weather';
+        element.style.cssText = 'left:.5em;bottom:3.5em;background:#fff;color:#111;padding:6px 8px;font:11px/1.4 sans-serif;box-shadow:0 1px 4px #0005;max-width:310px;display:none';
+        const render = () => {
+            const aircraft = typeof SelectedPlane !== 'undefined' ? SelectedPlane : null;
+            if (!aircraft || !aircraft.position) { element.style.display = 'none'; return; }
+            const position = [aircraft.position[1], aircraft.position[0]];
+            const observations = [...decoder.texts.values()].filter((item) => item.kind === 'METAR').map((item) => {
+                const station = F.stationPosition(item.id, decoder); return { item, range: distanceNm(position, station) };
+            }).filter((entry) => entry.range <= 75).sort((a, b) => a.range - b.range).slice(0, 3);
+            const hazards = [...decoder.reports.values()].map((report) => {
+                const outline = F.reportOutlines(report)[0];
+                const point = outline && (outline.center || outline.points && outline.points[0]) || F.stationPosition(report.location, decoder);
+                return { report, range: distanceNm(position, point) };
+            }).filter((entry) => entry.range <= 100 && ['sigmet', 'airmet', 'tfr', 'cwa'].includes(F.reportCategory(entry.report))).sort((a, b) => a.range - b.range);
+            const name = aircraft.flight || aircraft.registration || aircraft.icao || 'Selected aircraft';
+            const altitude = aircraft.altitude === 'ground' ? 'ground' : Number.isFinite(+aircraft.altitude) ? `${(+aircraft.altitude).toLocaleString()} ft` : 'altitude unknown';
+            element.innerHTML = `<b>${escapeHtml(name)} · nearby FIS-B</b><br>${escapeHtml(altitude)}<br>` +
+                (observations.length ? observations.map(({ item, range }) => `${escapeHtml(item.id)} ${escapeHtml(item.category || '')} · ${range.toFixed(0)} NM`).join('<br>') : 'No METAR within 75 NM') +
+                `<br><b>${hazards.length} advisories within 100 NM</b><br><small>Strategic situational awareness only; verify operationally.</small>`;
+            element.style.display = 'block';
+        };
+        render();
+        const timer = setInterval(render, 2000);
+        map.addControl(new ol.control.Control({ element }));
+        return () => clearInterval(timer);
     }
 
     function addLegendControl(map) {
@@ -673,7 +709,7 @@
         };
         const expiryTimer = setInterval(() => decoder.expire(Date.now()), 30000);
         try { addLayerTooltips(layers); } catch (error) { console.warn('FIS-B layer tooltips unavailable', error); }
-        let uiTimer = null, stopHealthControl = null, stopRadarTimeline = null;
+        let uiTimer = null, stopHealthControl = null, stopRadarTimeline = null, stopAircraftWeather = null;
         let uiAttached = false;
         const attachMapUi = () => {
             const readyMap = map || (options.getMap && options.getMap());
@@ -685,6 +721,7 @@
             try { stopHealthControl = addHealthControl(map, connection); } catch (error) { console.warn('FIS-B health control unavailable', error); }
             try { addWeatherControls(map, layers); } catch (error) { console.warn('FIS-B weather controls unavailable', error); }
             try { stopRadarTimeline = addRadarTimeline(map, state, decoder, refresh); } catch (error) { console.warn('FIS-B radar timeline unavailable', error); }
+            try { stopAircraftWeather = addAircraftWeatherControl(map, decoder); } catch (error) { console.warn('FIS-B aircraft weather unavailable', error); }
             try { popupController = addPopup(map, layers); } catch (error) { console.warn('FIS-B popup unavailable', error); }
             const params = new URLSearchParams(location.search);
             const hasLocation = params.has('fisbLat') && params.has('fisbLon');
@@ -702,7 +739,7 @@
         if (!attachMapUi()) uiTimer = setInterval(attachMapUi, 100);
         return {
             decoder, layers, layerGroup, events, connection, refresh, attachMapUi,
-            close: () => { events.close(); clearInterval(expiryTimer); if (uiTimer) clearInterval(uiTimer); if (stopHealthControl) stopHealthControl(); if (stopRadarTimeline) stopRadarTimeline(); },
+            close: () => { events.close(); clearInterval(expiryTimer); if (uiTimer) clearInterval(uiTimer); if (stopHealthControl) stopHealthControl(); if (stopRadarTimeline) stopRadarTimeline(); if (stopAircraftWeather) stopAircraftWeather(); },
         };
     }
 
