@@ -108,7 +108,19 @@ async function main() {
     let ring = 0;
     for (const v of fb()) { const [r, g, b] = rgb(v); if (r < 40 && g > 45 && g < 80 && b > 140 && b < 180) ring++; }
     assert.ok(ring > 20, `selection ring drawn (${ring} px)`);
-    X.key(27); X.frame(t += 16);
+    // hovering that aircraft (found from its ring) shows a tooltip beside the pointer
+    let rx = 0, ry = 0, rn = 0;
+    fb().forEach((v, i) => { const [r, g, b] = rgb(v); if (r < 40 && g > 45 && g < 80 && b > 140 && b < 180) { rx += i % W; ry += Math.floor(i / W); rn++; } });
+    rx /= rn; ry /= rn;
+    X.key(27); X.frame(t);
+    const noTip = fb().slice();
+    const tipArea = (a, b) => { let n = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.abs(x - rx) > 14 && Math.abs(y - ry) > 14 && a[y * W + x] !== b[y * W + x]) n++; return n; };
+    X.pointer(1, 1, rx, ry); X.frame(t);
+    const tipPx = tipArea(fb(), noTip);
+    assert.ok(tipPx > 3000, 'aircraft tooltip drawn: ' + tipPx);
+    X.pointer(4, 1, 0, 0); X.frame(t);
+    assert.ok(tipArea(fb(), noTip) < 100, 'tooltip gone when the pointer leaves');
+    X.frame(t += 16);
 
     // the Classic map button asks the page to navigate
     X.pointer(0, 1, W - 40, 22); X.pointer(2, 1, W - 40, 22);

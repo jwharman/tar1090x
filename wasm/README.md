@@ -175,6 +175,20 @@ aircraft to where it will be in 30 seconds, 1, 2 or 3 minutes at its current
 ground speed and track, in the aircraft's altitude colour with a larger dot at
 the end. Off by default; the choice is kept in the browser.
 
+## Hover tooltips
+
+Resting the mouse pointer on an aircraft shows a tooltip beside it: callsign,
+type and registration, the full type name, altitude and vertical rate, speed,
+track and squawk, the route when known, the source (ADS-B, MLAT, TIS-B, Mode S)
+and the distance from the receiver. On a METAR / TAF station it shows the
+station, its flight category and the METAR and TAF text; on a PIREP the decoded
+report (location, time, altitude, aircraft type, sky, weather, temperature,
+wind, turbulence, icing, remarks); on a FIS-B ground station its uplinks.
+Longer text is cut at 14 lines; a click opens the whole of it (and winds aloft
+for a station, the raw report for a PIREP). The selected aircraft or item gets
+no tooltip, since the panel shows it already. Touch screens have no hover: tap
+instead.
+
 ## Range rings
 
 **Range rings** in Options sets the distance between the five rings around the

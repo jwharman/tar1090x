@@ -166,6 +166,20 @@ async function main() {
     assert.ok(changed > 3000, 'details panel opened: ' + changed);
     X.key(27); X.frame(t += 16);
 
+    // hovering a station or a PIREP shows its tooltip (no click needed); leaving hides it
+    const quiet = fb().slice();
+    const near = (x0, y0) => { x0 = Math.round(x0); y0 = Math.round(y0); const f = fb(); let n = 0; for (let y = Math.max(0, y0 - 300); y < Math.min(H, y0 + 300); y++) for (let x = Math.max(0, x0 - 420); x < Math.min(W, x0 + 420); x++) if (f[y * W + x] !== quiet[y * W + x]) n++; return n; };
+    X.pointer(1, 1, lx(-97.6), ly(35.39)); X.frame(t);
+    const metarTip = near(lx(-97.6), ly(35.39));
+    assert.ok(metarTip > 3000, 'METAR/TAF tooltip drawn: ' + metarTip);
+    const okc = refText.find((x) => x.kind === 'PIREP' && x.text.includes('OKC090020'));
+    const at = Fisb.pirepPosition(Fisb.parsePirep(okc.text), ref);
+    X.pointer(1, 1, lx(at[1]), ly(at[0])); X.frame(t);
+    const pirepTip = near(lx(at[1]), ly(at[0]));
+    assert.ok(pirepTip > 3000, 'PIREP tooltip drawn: ' + pirepTip);
+    X.pointer(4, 1, 0, 0); X.frame(t);
+    assert.ok(near(lx(-97.6), ly(35.39)) < 50, 'tooltip hidden after leaving');
+
     // the loop: an older radar frame further west; P plays from the oldest frame
     const reddish = (x0, x1) => { const f = fb(); let n = 0; for (let y = 0; y < H; y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) { const v = f[y * W + x]; const r = v & 255; if (r > 120 && r > 2.5 * ((v >> 8) & 255) && r > 2.5 * ((v >> 16) & 255)) n++; } return n; };
     /* scale-1 blocks are 4 degrees wide: the older one reaches west of the newer, the newer east of the older */

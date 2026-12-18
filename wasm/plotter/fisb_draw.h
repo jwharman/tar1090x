@@ -222,7 +222,10 @@ static char fsel_id[8];
 static u32 fsel_keys[12];
 static int fsel_n;
 
+/* select 2: remember the item under the pointer for the tooltip (areas excluded) */
+static int fhov_kind; static u32 fhov_key; static char fhov_id[8];
 static int fisb_hit(float x, float y, int select) {
+    if (select == 2) fhov_kind = 0;
     if (!fisb_on) return 0;
     float u = V.dpr, best = (10 * u) * (10 * u);
     int kind = 0; u32 key = 0; const char *id = 0;
@@ -265,12 +268,13 @@ static int fisb_hit(float x, float y, int select) {
                     if ((xy[2 * a + 1] > y) != (xy[2 * b + 1] > y)
                         && x < (xy[2 * b] - xy[2 * a]) * (y - xy[2 * a + 1]) / (xy[2 * b + 1] - xy[2 * a + 1]) + xy[2 * a]) in = !in;
             }
-            if (in) { if (select) fsel_keys[n] = r->keyh; n++; }
+            if (in) { if (select == 1) fsel_keys[n] = r->keyh; n++; }
         }
-        if (n) { if (select) { fsel = FS_AREAS; fsel_n = n; } return 2; }
+        if (n) { if (select == 1) { fsel = FS_AREAS; fsel_n = n; } return 2; }
         return 0;
     }
     if (!kind) return 0;
+    if (select == 2) { fhov_kind = kind; fhov_key = key; if (id) scpy(fhov_id, id, sizeof(fhov_id)); return 1; }
     if (select) {
         fsel = kind; fsel_keys[0] = key; fsel_n = 1;
         if (id) scpy(fsel_id, id, sizeof(fsel_id));
@@ -303,6 +307,7 @@ static void hazard(char *out, u32 cap, const char *v) {
     if (changed) { sb_s(&b, " ("); sb_s(&b, v); sb_c(&b, ')'); }
     else { sb_init(&b, out, cap); sb_s(&b, v); }
 }
+static int fd_compact;   /* tooltip: leave out winds aloft, bulletin time and the raw PIREP */
 static int fisb_details(dstr_t *s) {
     char line[300]; sb_t b;
     if (fsel == FS_AIRPORT) {
@@ -315,7 +320,7 @@ static int fisb_details(dstr_t *s) {
             if (!m) { sb_s(&b, "  TAF"); ds_line(s, line, t->text); }
             else ds_line(s, "TAF", t->text);
         }
-        for (u32 i = 0; i < ftext_n; i++) {
+        for (u32 i = 0; i < ftext_n && !fd_compact; i++) {
             ftext_t *w = &ftexts[i];
             if (w->kind != TK_WINDS) continue;
             if (!seq(w->id, fsel_id) && !(slen(w->id) == 3 && fsel_id[0] == 'K' && seq(w->id, fsel_id + 1))) continue;
@@ -335,7 +340,7 @@ static int fisb_details(dstr_t *s) {
         ds_line(s, line, "");
         s->n--; s->p[s->n] = 0;
         static const char *labels[PF_N] = { "Location", "Observation time", "Altitude", "Aircraft type", "Sky conditions", "Weather", "Temperature", "Wind", "Turbulence", "Icing", "Remarks" };
-        if (p.issued[0]) { sb_init(&b, line, sizeof(line)); sb_s(&b, "Bulletin time: "); sb_s(&b, p.issued); ds_line(s, 0, line); }
+        if (p.issued[0] && !fd_compact) { sb_init(&b, line, sizeof(line)); sb_s(&b, "Bulletin time: "); sb_s(&b, p.issued); ds_line(s, 0, line); }
         for (int k = 0; k < PF_N; k++) {
             if (!p.f[k][0]) continue;
             sb_init(&b, line, sizeof(line)); sb_s(&b, labels[k]); sb_s(&b, ": ");
@@ -344,7 +349,7 @@ static int fisb_details(dstr_t *s) {
             else sb_s(&b, p.f[k]);
             ds_line(s, 0, line);
         }
-        ds_line(s, "Report", t->text);
+        if (!fd_compact) ds_line(s, "Report", t->text);
         return 1;
     }
     if (fsel == FS_STATION) {
@@ -500,3 +505,16 @@ static void frames_tick(double t) {
 }
 
 static int grids_shown(void) { return fisb_on && (fisb_layers & (FL_RADAR | FL_LIGHTNING | FL_CLOUDS | FL_ICING | FL_TURB)) && ftimes_n >= 2; }
+
+/* tooltip text for the hovered FIS-B item: the details, shortened */
+static int fisb_tip(dstr_t *s) {
+    if (!fhov_kind || (fsel == fhov_kind && (fhov_kind == FS_AIRPORT ? seq(fsel_id, fhov_id) : fsel_keys[0] == fhov_key))) return 0;
+    int k = fsel, n = fsel_n; u32 key = fsel_keys[0]; char id[8];
+    scpy(id, fsel_id, sizeof(id));
+    fsel = fhov_kind; fsel_n = 1; fsel_keys[0] = fhov_key; scpy(fsel_id, fhov_id, sizeof(fsel_id));
+    fd_compact = 1;
+    int ok = fisb_details(s);
+    fd_compact = 0;
+    fsel = k; fsel_n = n; fsel_keys[0] = key; scpy(fsel_id, id, sizeof(fsel_id));
+    return ok;
+}

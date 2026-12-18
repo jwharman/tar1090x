@@ -235,6 +235,10 @@ static int nui;
 static void ui_rect(float x0, float y0, float x1, float y1) {
     if (nui < 48) { ui_rects[nui][0] = x0; ui_rects[nui][1] = y0; ui_rects[nui][2] = x1; ui_rects[nui][3] = y1; nui++; }
 }
+static int panel_at(float x, float y) {
+    for (int i = 0; i < nui; i++) if (x >= ui_rects[i][0] && x < ui_rects[i][2] && y >= ui_rects[i][1] && y < ui_rects[i][3]) return 1;
+    return 0;
+}
 static void panel(float x0, float y0, float x1, float y1) {
     ui_rect(x0, y0, x1, y1);
     fill_rect(FB, V.W, V.H, (int)x0, (int)y0, (int)x1, (int)y1, RGB(255, 255, 255), 0.92f);
@@ -383,32 +387,21 @@ static void draw_info(double now) {
 #include "sidebar.h"
 
 /* details of the FIS-B item clicked, word-wrapped under the info panel */
-static void draw_fisb_panel(void) {
-    if (!fsel) return;
-    static dstr_t s;
-    s.n = 0;
-    if (s.p) s.p[0] = 0;
-    if (!fisb_details(&s) || !s.p) { fsel = 0; return; }
-    float u = V.dpr, pad = 10 * u, w = MIN(460 * u, V.W * 0.6f), x0 = pad, y0 = info_y1 + 8 * u;
-    float maxh = V.H - 44 * u - y0;
-    if (maxh < 80 * u) return;
-    int fn = font_pick(0, 12 * u), fb = font_pick(1, 12.5f * u);
-    float lh = fonts[fn].ascent + fonts[fn].descent + 2 * u, tw = w - 2 * pad;
-    enum { NL = 160 };
-    static char out[NL][120];
-    static u8 bold[NL];
+/* word-wraps details text (lines split by \n, a line starting \x01 is a heading) to width tw */
+enum { WRAP_N = 160, WRAP_W = 120 };
+static char wrap_out[WRAP_N][WRAP_W];
+static u8 wrap_bold[WRAP_N];
+static int wrap_text(const char *p, float tw, int fn, int fb) {
     int n = 0;
-    const char *p = s.p;
-    while (*p && n < NL) {
+    while (*p && n < WRAP_N) {
         int head = *p == 1;
         if (head) p++;
         const char *e = p;
         while (*e && *e != '\n') e++;
-        /* wrap this source line */
         const char *q = p;
-        if (q == e && n < NL) { out[n][0] = 0; bold[n++] = 0; }
-        while (q < e && n < NL) {
-            char line[120]; u32 len = 0;
+        if (q == e) { wrap_out[n][0] = 0; wrap_bold[n++] = 0; }
+        while (q < e && n < WRAP_N) {
+            char line[WRAP_W]; u32 len = 0;
             const char *last_break = 0; u32 last_len = 0;
             const char *c = q;
             while (c < e && len + 1 < sizeof(line)) {
@@ -419,20 +412,95 @@ static void draw_fisb_panel(void) {
             }
             if (c < e && last_break && last_break > q) { len = last_len; c = last_break + 1; }
             line[len] = 0;
-            scpy(out[n], line, sizeof(out[0]));
-            bold[n++] = (u8)head;
+            scpy(wrap_out[n], line, WRAP_W);
+            wrap_bold[n++] = (u8)head;
             q = c;
         }
         p = *e ? e + 1 : e;
     }
+    return n;
+}
+
+/* details of the FIS-B item clicked, word-wrapped under the info panel */
+static void draw_fisb_panel(void) {
+    if (!fsel) return;
+    static dstr_t s;
+    s.n = 0;
+    if (s.p) s.p[0] = 0;
+    if (!fisb_details(&s) || !s.p) { fsel = 0; return; }
+    float u = V.dpr, pad = 10 * u, w = MIN(460 * u, V.W * 0.6f), x0 = pad, y0 = info_y1 + 8 * u;
+    float maxh = V.H - 44 * u - y0;
+    if (maxh < 80 * u) return;
+    int fn = font_pick(0, 12 * u), fb = font_pick(1, 12.5f * u);
+    float lh = fonts[fn].ascent + fonts[fn].descent + 2 * u;
+    int n = wrap_text(s.p, w - 2 * pad, fn, fb);
     int rows = MIN(n, (int)((maxh - pad) / lh));
     if (rows <= 0) return;
     panel(x0, y0, x0 + w, y0 + rows * lh + pad + 4 * u);
     float y = y0 + pad * 0.6f;
     for (int i = 0; i < rows; i++) {
-        draw_text(FB, V.W, V.H, bold[i] ? fb : fn, x0 + pad, y + fonts[fn].ascent, out[i], bold[i] ? RGB(20, 30, 70) : RGB(35, 40, 55), 1);
+        draw_text(FB, V.W, V.H, wrap_bold[i] ? fb : fn, x0 + pad, y + fonts[fn].ascent, wrap_out[i], wrap_bold[i] ? RGB(20, 30, 70) : RGB(35, 40, 55), 1);
         y += lh;
     }
+}
+
+/* ---- hover tooltip: aircraft, METAR/TAF stations, PIREPs, ground stations ---- */
+static u32 tip_addr;       /* aircraft under the pointer */
+static int tip_on;         /* pointer over the map (not a panel, not dragging) */
+static void tip_aircraft(dstr_t *s, const ac_t *a) {
+    char line[160]; sb_t b;
+    sb_init(&b, line, sizeof(line));
+    sb_s(&b, a->flight[0] ? a->flight : a->hex);
+    if (a->type[0]) { sb_s(&b, "  "); sb_s(&b, a->type); }
+    if (a->reg[0] && !seq(a->reg, a->flight)) { sb_s(&b, "  "); sb_s(&b, a->reg); }
+    ds_line(s, line, a->type_long[0] ? a->type_long : "");
+    if (!a->type_long[0]) { s->n--; s->p[s->n] = 0; }
+    sb_init(&b, line, sizeof(line));
+    fmt_alt(&b, a); if (a->has_alt && !a->ground) sb_s(&b, " ft");
+    if (a->has_rate && !a->ground && (a->rate >= 100 || a->rate <= -100)) { sb_s(&b, "   "); if (a->rate > 0) sb_c(&b, '+'); sb_thou(&b, (s64)a->rate); sb_s(&b, " ft/min"); }
+    ds_line(s, 0, line);
+    sb_init(&b, line, sizeof(line));
+    if (a->has_gs) { sb_i(&b, (s64)(a->gs + 0.5f)); sb_s(&b, " kt"); }
+    if (a->has_track) { if (b.n) sb_s(&b, "   "); sb_s(&b, "track "); sb_i(&b, (s64)(a->track + 0.5f)); sb_c(&b, (char)0xb0); }
+    if (a->squawk[0]) { if (b.n) sb_s(&b, "   "); sb_s(&b, "squawk "); sb_s(&b, a->squawk); }
+    if (b.n) ds_line(s, 0, line);
+    const char *rt = route_of(a);
+    if (rt && rt[0]) { sb_init(&b, line, sizeof(line)); sb_s(&b, "Route "); sb_s(&b, rt); ds_line(s, 0, line); }
+    sb_init(&b, line, sizeof(line));
+    sb_s(&b, a->mlat ? "MLAT" : a->tisb ? "TIS-B" : seq(a->src, "mode_s") ? "Mode S" : "ADS-B");
+    if (a->has_pos && have_rx) { sb_s(&b, "   "); sb_f(&b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 1); sb_s(&b, " nm from receiver"); }
+    ds_line(s, 0, line);
+    if (a->emergency[0] && !seq(a->emergency, "none")) { sb_init(&b, line, sizeof(line)); sb_s(&b, "Emergency: "); sb_s(&b, a->emergency); ds_line(s, 0, line); }
+}
+static void draw_tooltip(void) {
+    if (!tip_on || cursor_x < 0) return;   /* pointer down clears tip_on */
+    static dstr_t s;
+    s.n = 0;
+    if (s.p) s.p[0] = 0;
+    float u = V.dpr;
+    ac_t *a = tip_addr && tip_addr != selected_addr ? ac_find(tip_addr) : 0;
+    if (a && (!a->drawn || fabs_(a->sx - cursor_x) > 28 * u || fabs_(a->sy - cursor_y) > 28 * u)) a = 0;   /* it moved away */
+    if (a) tip_aircraft(&s, a);
+    else if (tip_addr || !fisb_tip(&s)) return;
+    if (!s.p || !s.n) return;
+    int fn = font_pick(0, 11.5f * u), fb = font_pick(1, 12 * u);
+    float pad = 8 * u, w = MIN(380 * u, V.W - 20 * u), lh = fonts[fn].ascent + fonts[fn].descent + 1.5f * u;
+    int n = wrap_text(s.p, w - 2 * pad, fn, fb), rows = MIN(n, 14);
+    float tw = 0;
+    for (int i = 0; i < rows; i++) tw = MAX(tw, text_width(wrap_bold[i] ? fb : fn, wrap_out[i]));
+    w = tw + 2 * pad;
+    float h = rows * lh + pad * 1.2f + (n > rows ? lh : 0);
+    float x0 = (float)cursor_x + 16 * u, y0 = (float)cursor_y + 18 * u;
+    if (x0 + w > V.W - 4 * u) x0 = (float)cursor_x - 12 * u - w;
+    if (y0 + h > V.H - 4 * u) y0 = (float)cursor_y - 12 * u - h;
+    x0 = MAX(x0, 4 * u); y0 = MAX(y0, 4 * u);
+    panel(x0, y0, x0 + w, y0 + h);
+    float y = y0 + pad * 0.6f;
+    for (int i = 0; i < rows; i++) {
+        draw_text(FB, V.W, V.H, wrap_bold[i] ? fb : fn, x0 + pad, y + fonts[fn].ascent, wrap_out[i], wrap_bold[i] ? RGB(20, 30, 70) : RGB(35, 40, 55), 1);
+        y += lh;
+    }
+    if (n > rows) draw_text(FB, V.W, V.H, fn, x0 + pad, y + fonts[fn].ascent, "... click for the rest", RGB(110, 115, 130), 1);
 }
 
 static void draw_scale_bar(void) {
@@ -576,6 +644,7 @@ static void render_overlay(void) {
     draw_options();
     draw_buttons();
     draw_player();
+    draw_tooltip();
     if (dark_map) {
         for (int i = 0; i < nui; i++) dark_rect(FB, (int)ui_rects[i][0], (int)ui_rects[i][1], (int)ui_rects[i][2] + 1, (int)ui_rects[i][3] + 1);
         sidebar_chips(now_ms);   /* altitude colours stay true */
@@ -672,17 +741,22 @@ static void hover(double x, double y) {
     int in_list = !b && ho < 0 && !options_inside((float)x, (float)y) && sb_inside((float)x, (float)y);
     int hr = in_list ? sidebar_row_at((float)y) : -1;
     if (ho != hover_opt || hr != hover_row) { hover_opt = ho; hover_row = hr; overlay_dirty = 1; }
+    tip_on = 0; tip_addr = 0;
     if (options_inside((float)x, (float)y)) { set_cursor(ho >= 0 ? 1 : 0); return; }
     if (player_inside((float)x, (float)y)) { set_cursor(1); return; }
     if (in_list) { set_cursor(hr >= 0 || (float)y < sb_head_y1 ? 1 : 0); return; }
-    set_cursor(dragging && moved ? 2 : (b || ac_hit((float)x, (float)y) || fisb_hit((float)x, (float)y, 0) == 1) ? 1 : 0);
+    ac_t *ha = b ? 0 : ac_hit((float)x, (float)y);
+    int hf = b || ha ? 0 : fisb_hit((float)x, (float)y, 2);
+    tip_on = !b && !(dragging && moved) && !panel_at((float)x, (float)y);
+    tip_addr = ha ? ha->addr : 0;
+    set_cursor(dragging && moved ? 2 : (b || ha || hf == 1) ? 1 : 0);
 }
 
 /* kind: 0 down, 1 move, 2 up, 3 cancel, 4 leave */
 EXPORT(pointer)
 void pointer(int kind, int id, double x, double y) {
     ptr_t *p = ptr_find(id);
-    if (kind == 4) { cursor_x = -1; overlay_dirty = 1; return; }
+    if (kind == 4) { cursor_x = -1; tip_on = 0; overlay_dirty = 1; return; }
     if (kind == 0) {
         if (!p) {
             for (int i = 0; i < 2; i++) if (!ptrs[i].active) { p = &ptrs[i]; break; }
@@ -690,6 +764,7 @@ void pointer(int kind, int id, double x, double y) {
             p->active = 1; p->id = id;
         }
         p->x = p->sx = x; p->y = p->sy = y;
+        tip_on = 0;
         if (ptr_count() == 1 && !button_at((float)x, (float)y)
             && (options_inside((float)x, (float)y) || sb_inside((float)x, (float)y))) {
             list_dragging = 1; list_drag_y = y; moved = 0; dragging = 0;
