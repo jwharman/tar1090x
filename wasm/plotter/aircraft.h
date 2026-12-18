@@ -33,9 +33,11 @@ static s32 ac_hash[MAX_AC * 2];   /* addr -> index + 1, open addressing */
 static u32 selected_addr;
 static int show_labels = -1;      /* -1 automatic by zoom */
 static int show_all_trails;
+static int hide_tisb;             /* B key / TIS-B button */
+#define C_TISB RGB(225, 30, 125)    /* outline for TIS-B targets */
 static double json_now, last_update_ms, msg_rate;
 static double prev_msgs, prev_msgs_ms;
-static int total_ac, pos_ac;
+static int total_ac, pos_ac, tisb_ac;
 
 static u32 addr_hash(u32 a) { a ^= a >> 13; a *= 0x5bd1e995u; a ^= a >> 15; return a; }
 
@@ -140,6 +142,11 @@ static void alt_hsl(float alt, float *h, float *s, float *l) {
 }
 
 static u32 alt_color(float alt) { float h, s, l; alt_hsl(alt, &h, &s, &l); return hsl(h, s, l); }
+
+/* TIS-B target: listed as tisb_* or its position came from TIS-B (like tar1090) */
+static int ac_is_tisb(const ac_t *a) {
+    return a->tisb || (a->src[0] == 't' && a->src[1] == 'i' && a->src[2] == 's' && a->src[3] == 'b');
+}
 
 static float ac_alt_key(const ac_t *a) { return a->ground ? -1 : a->has_alt ? a->alt : -2; }
 
@@ -476,13 +483,13 @@ static void aircraft_update(const char *buf, u32 len, double recv_ms) {
         else js_skip(&j);
     }
     ac_expire(recv_ms);
-    total_ac = 0; pos_ac = 0;
+    total_ac = 0; pos_ac = 0; tisb_ac = 0;
     for (int i = 0; i < nac; i++) {
         ac_t *a = &acs[i];
         if (recv_ms - a->present_ms > 5000) continue;
         total_ac++;
         a->stale = (u8)(a->has_pos && recv_ms - a->pos_ms > 15000);
-        if (a->has_pos && recv_ms - a->pos_ms < 60000) pos_ac++;
+        if (a->has_pos && recv_ms - a->pos_ms < 60000) { pos_ac++; if (ac_is_tisb(a)) tisb_ac++; }
     }
     last_update_ms = recv_ms;
 }
@@ -522,13 +529,13 @@ static float icon_scale(const ac_t *a) {
     return V.dpr * a->shape_scale * (V.z >= 8.5 ? 1.0f : 0.9f);
 }
 
-static void draw_icon(ac_t *a, float x, float y, u32 fill, u32 outline) {
+static void draw_icon(ac_t *a, float x, float y, u32 fill, u32 outline, float stroke_mult) {
     const icon_shape_t *s = &icon_shapes[a->shape];
     float k = icon_scale(a) / ICON_UNIT;
     double sn = 0, cs = 1;
     if (!s->no_rotate && a->has_track) sincos_(a->track * PI / 180, &sn, &cs);
     float ca = (float)cs, sa = (float)sn;
-    float stroke = 2 * 0.9f * s->stroke_px * icon_scale(a);
+    float stroke = 2 * 0.9f * s->stroke_px * icon_scale(a) * stroke_mult;
     static float buf[2 * 2048];
     for (int pass = 0; pass < 3; pass++) {
         int r0 = pass == 2 ? s->accent0 : s->fill0, nr = pass == 2 ? s->naccent : s->nfill;
@@ -585,7 +592,8 @@ static void draw_aircraft(double now) {
     int n = 0;
     for (int i = 0; i < nac; i++) {
         acs[i].drawn = 0;
-        if (acs[i].has_pos && now - acs[i].pos_ms < 60000 && now - acs[i].present_ms < 30000) order[n++] = (u16)i;
+        if (acs[i].has_pos && now - acs[i].pos_ms < 60000 && now - acs[i].present_ms < 30000
+            && !(hide_tisb && ac_is_tisb(&acs[i]) && acs[i].addr != selected_addr)) order[n++] = (u16)i;
     }
     /* insertion sort by altitude so higher aircraft draw on top */
     for (int i = 1; i < n; i++) {
@@ -616,8 +624,10 @@ static void draw_aircraft(double now) {
             acc_stroke(&ACC, pts, 48, 1, 1.6f * V.dpr, 0);
             acc_fill(&ACC, FB, RGB(20, 60, 160), 1);
         }
-        u32 outline = seq(a->squawk, "7700") || seq(a->squawk, "7600") || seq(a->squawk, "7500") ? RGB(230, 0, 0) : RGB(0, 0, 0);
-        draw_icon(a, x, y, ac_color(a, sel), outline);
+        int tisb = ac_is_tisb(a);
+        u32 outline = seq(a->squawk, "7700") || seq(a->squawk, "7600") || seq(a->squawk, "7500") ? RGB(230, 0, 0)
+            : tisb ? C_TISB : RGB(0, 0, 0);
+        draw_icon(a, x, y, ac_color(a, sel), outline, tisb ? 1.8f : 1.0f);
         if (lab || sel) {
             char l1[24], l2[32]; sb_t b;
             sb_init(&b, l1, sizeof(l1));
@@ -625,6 +635,7 @@ static void draw_aircraft(double now) {
             sb_init(&b, l2, sizeof(l2));
             fmt_alt(&b, a);
             if (a->has_gs && !a->ground) { sb_s(&b, "  "); sb_i(&b, (s64)(a->gs + 0.5f)); sb_s(&b, " kt"); }
+            if (tisb) sb_s(&b, "  TIS-B");
             float lx = x + a->sr + 3 * V.dpr, ly = y - 1 * V.dpr;
             draw_text_halo(FB, V.W, V.H, lfb, lx, ly, l1, RGB(15, 15, 25), RGB(255, 255, 255), 1.3f * V.dpr);
             draw_text_halo(FB, V.W, V.H, lf, lx, ly + fonts[lf].ascent + 1 * V.dpr, l2, RGB(45, 45, 60), RGB(255, 255, 255), 1.3f * V.dpr);

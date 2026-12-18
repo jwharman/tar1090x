@@ -69,14 +69,14 @@ What runs in WebAssembly:
 | Aircraft database walk (`db-*/<prefix>.js`, `icao_aircraft_types2.js`) | `plotter/aircraft.h` |
 | tar1090's 92 aircraft icons, chosen by type, type description and category like `getBaseMarker()`, coloured by altitude like `ColorByAlt` | `plotter/icons_data.h` from `markers.js` |
 | Anti-aliased rasterizer (polygons, strokes, discs) and text | `plotter/raster.h`, glyphs in `plotter/font_data.h` |
-| Range rings, receiver, trails, labels, info panel, toolbar, scale bar, altitude legend | `plotter/plotter.c` |
+| Range rings, receiver, trails, labels, info panel, toolbar, scale bar, altitude legend, TIS-B outline (pink) and source key | `plotter/plotter.c` |
 
 The JavaScript in `index.html` is only the loader that browsers require: it
 instantiates the module, forwards pointer, wheel and key events, copies the
 framebuffer to the canvas, and performs the fetches the module asks for. The
 module imports four functions: `fetch`, `log`, `cursor` and `open`.
 
-Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `H` home,
+Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `B` show/hide TIS-B, `H` home,
 `N` select the aircraft nearest the centre, `Esc` deselect, `F2` icon test sheet.
 
 ## Building the plotter

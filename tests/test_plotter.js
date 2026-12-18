@@ -85,6 +85,22 @@ async function main() {
     const centre = saturated(W / 2 - 60, H / 2 - 60, W / 2 + 60, H / 2 + 60);
     assert.ok(centre > 300, `aircraft drawn near the receiver (${centre} coloured px)`);
 
+    // TIS-B targets get a pink outline (225, 30, 125); B hides them
+    const pink = () => {   /* map area around the receiver only, not the panel text */
+        const f = fb(); let n = 0;
+        for (let y = H / 2 - 120; y < H / 2 + 120; y++) for (let x = W / 2 - 160; x < W / 2 + 160; x++) {
+            const [r, g, b] = rgb(f[y * W + x]);
+            if (r > 200 && g < 60 && b > 100 && b < 150) n++;
+        }
+        return n;
+    };
+    const pinkOn = pink();
+    assert.ok(pinkOn > 15, `TIS-B outline drawn (${pinkOn} px)`);
+    X.key(66); X.frame(t += 16);
+    const pinkOff = pink();
+    assert.ok(pinkOff < pinkOn, `B hides TIS-B targets (${pinkOn} -> ${pinkOff} px)`);
+    X.key(66); X.frame(t += 16);
+
     // selecting with N puts a selection ring (dark blue) on the map and fills the panel
     X.key(78); X.frame(t += 16);
     let ring = 0;

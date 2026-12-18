@@ -122,7 +122,8 @@ static void render_base(void) {
 
 /* ---- UI ----------------------------------------------------------------- */
 typedef struct { float x0, y0, x1, y1; int id; } button_t;
-enum { B_ZOOM_IN = 1, B_ZOOM_OUT, B_LABELS, B_TRAILS, B_HOME, B_CLASSIC };
+enum { B_ZOOM_IN = 1, B_ZOOM_OUT, B_LABELS, B_TRAILS, B_TISB, B_HOME, B_CLASSIC };
+static const char *button_names[] = { "", "+", "-", "Labels", "Trails", "TIS-B", "Home", "Classic map" };
 static button_t buttons[8];
 static int nbuttons, hover_button;
 
@@ -134,7 +135,7 @@ static void panel(float x0, float y0, float x1, float y1) {
 }
 
 static void layout_buttons(void) {
-    static const char *names[] = { "", "+", "-", "Labels", "Trails", "Home", "Classic map" };
+    const char **names = button_names;
     float u = V.dpr, h = 28 * u, pad = 10 * u, gap = 6 * u;
     int f = font_pick(1, 12.5f * u);
     float x = V.W - pad;
@@ -150,12 +151,12 @@ static void layout_buttons(void) {
 }
 
 static void draw_buttons(void) {
-    static const char *names[] = { "", "+", "-", "Labels", "Trails", "Home", "Classic map" };
+    const char **names = button_names;
     float u = V.dpr;
     int f = font_pick(1, 12.5f * u), fb = font_pick(1, 16 * u);
     for (int i = 0; i < nbuttons; i++) {
         button_t *b = &buttons[i];
-        int on = (b->id == B_LABELS && labels_on()) || (b->id == B_TRAILS && show_all_trails);
+        int on = (b->id == B_LABELS && labels_on()) || (b->id == B_TRAILS && show_all_trails) || (b->id == B_TISB && !hide_tisb);
         u32 bg = on ? RGB(40, 80, 170) : b->id == hover_button ? RGB(232, 238, 250) : RGB(255, 255, 255);
         fill_rect(FB, V.W, V.H, (int)b->x0, (int)b->y0, (int)b->x1, (int)b->y1, bg, 0.95f);
         acc_rect(&ACC, b->x0, b->y0, b->x1, b->y1);
@@ -197,6 +198,8 @@ static void draw_info(double now) {
     b = line_new(2, RGB(25, 35, 70)); sb_s(b, "tar1090 WASM plotter");
     b = line_new(0, RGB(60, 65, 80));
     sb_i(b, total_ac); sb_s(b, " aircraft, "); sb_i(b, pos_ac); sb_s(b, " with positions");
+    b = line_new(0, tisb_ac ? C_TISB : RGB(60, 65, 80));
+    sb_i(b, tisb_ac); sb_s(b, " TIS-B"); if (hide_tisb) sb_s(b, " (hidden, press B)");
     b = line_new(0, RGB(60, 65, 80));
     sb_f(b, msg_rate, msg_rate < 100 ? 1 : 0); sb_s(b, " msg/s");
     if (fetch_errors > 2) sb_s(b, "   (data feed unreachable)");
@@ -299,6 +302,21 @@ static void draw_legend(void) {
         float x = x0 + w * ticks[k] / 45000.0f, tw = text_width(f, t);
         draw_text_halo(FB, V.W, V.H, f, x - (k ? tw / 2 : 0), y0 + h + fonts[f].ascent + 2 * u, t, RGB(30, 35, 55), RGB(255, 255, 255), 1.2f * u);
     }
+    /* outline key: which colour marks which source */
+    static const char *src_names[] = { "ADS-B / other", "TIS-B" };
+    u32 src_cols[] = { RGB(0, 0, 0), C_TISB };
+    float lx = x0 + w + 18 * u, ly = y0 + h / 2;
+    for (int k = 0; k < 2; k++) {
+        float tw = text_width(f, src_names[k]);
+        if (lx + 14 * u + tw > V.W - 10 * u) break;
+        float r = 5 * u, sw = k ? 2.6f * u : 1.6f * u;
+        acc_rect(&ACC, lx, ly - r, lx + 2 * r, ly + r);
+        acc_fill(&ACC, FB, src_cols[k], 1);
+        acc_rect(&ACC, lx + sw, ly - r + sw, lx + 2 * r - sw, ly + r - sw);
+        acc_fill(&ACC, FB, alt_color(10000), 1);
+        draw_text_halo(FB, V.W, V.H, f, lx + 2 * r + 4 * u, ly + fonts[f].ascent / 2.0f - u, src_names[k], RGB(30, 35, 55), RGB(255, 255, 255), 1.2f * u);
+        lx += 2 * r + 4 * u + tw + 14 * u;
+    }
 }
 
 static void draw_footer(void) {
@@ -324,7 +342,7 @@ static void draw_icon_sheet(void) {
     for (int i = 0; i < ICON_COUNT; i++) {
         float x = (i % cols + 0.5f) * cell, y = (i / cols + 0.45f) * cell;
         dummy.shape = (u8)i; dummy.shape_scale = 1; dummy.has_track = 1; dummy.track = 0;
-        draw_icon(&dummy, x, y, alt_color(8000 + 1000.0f * (i % 30)), RGB(0, 0, 0));
+        draw_icon(&dummy, x, y, alt_color(8000 + 1000.0f * (i % 30)), RGB(0, 0, 0), 1);
         char t[8]; sb_t b; sb_init(&b, t, sizeof(t)); sb_i(&b, i);
         draw_text(FB, V.W, V.H, f, x - cell * 0.45f, y + cell * 0.5f, t, RGB(90, 90, 90), 1);
     }
@@ -373,6 +391,7 @@ static void press_button(int id) {
     case B_ZOOM_OUT: zoom_at(-1, V.W / 2.0, V.H / 2.0); break;
     case B_LABELS: show_labels = !labels_on(); break;
     case B_TRAILS: show_all_trails = !show_all_trails; break;
+    case B_TISB: hide_tisb = !hide_tisb; break;
     case B_HOME: go_home(); break;
     case B_CLASSIC: js_open(classic_url, slen(classic_url)); break;
     }
@@ -485,6 +504,7 @@ void key(int code) {
     case 40: pan_by(0, -step); break;
     case 76: press_button(B_LABELS); break;   /* L */
     case 84: press_button(B_TRAILS); break;   /* T */
+    case 66: press_button(B_TISB); break;     /* B: show/hide TIS-B */
     case 72: press_button(B_HOME); break;     /* H */
     case 27: selected_addr = 0; break;        /* Esc */
     case 113: icon_sheet = !icon_sheet; break;  /* F2 */
