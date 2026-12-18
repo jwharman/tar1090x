@@ -20,3 +20,5 @@ style.css
 wasm.js
 tar1090.wasm
 egm96.bin
+plotter.wasm
+basemap.bin

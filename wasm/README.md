@@ -50,3 +50,65 @@ The map (OpenLayers), the tables and settings (jQuery/DOM) and the aircraft
 objects all live in JavaScript. WebAssembly cannot touch the DOM, and every
 crossing costs a copy, so it only pays off for byte-level number crunching like
 the routines above.
+
+# WebAssembly plotter (the default page)
+
+`html/index.html` is now a map written entirely in WebAssembly:
+`plotter/plotter.c` builds `html/plotter.wasm` (about 360 KB, 140 KB gzipped),
+which draws everything into an RGBA framebuffer itself. The previous OpenLayers
+interface is unchanged at `html/classic.html`, linked from the plotter's
+toolbar.
+
+What runs in WebAssembly:
+
+| Part | Source |
+| --- | --- |
+| Base map: land, lakes, coastlines, country and state borders, US ARTCC boundaries, city and airport labels with collision avoidance | `plotter/map.h`, data in `html/basemap.bin` |
+| Web Mercator view, pan, wheel and pinch zoom, double-click zoom | `plotter/plotter.c` |
+| `data/aircraft.json` and `data/receiver.json` parsing, refresh scheduling, dead reckoning between updates | `plotter/aircraft.h`, `plotter/json.h` |
+| Aircraft database walk (`db-*/<prefix>.js`, `icao_aircraft_types2.js`) | `plotter/aircraft.h` |
+| tar1090's 92 aircraft icons, chosen by type, type description and category like `getBaseMarker()`, coloured by altitude like `ColorByAlt` | `plotter/icons_data.h` from `markers.js` |
+| Anti-aliased rasterizer (polygons, strokes, discs) and text | `plotter/raster.h`, glyphs in `plotter/font_data.h` |
+| Range rings, receiver, trails, labels, info panel, toolbar, scale bar, altitude legend | `plotter/plotter.c` |
+
+The JavaScript in `index.html` is only the loader that browsers require: it
+instantiates the module, forwards pointer, wheel and key events, copies the
+framebuffer to the canvas, and performs the fetches the module asks for. The
+module imports four functions: `fetch`, `log`, `cursor` and `open`.
+
+Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `H` home,
+`N` select the aircraft nearest the centre, `Esc` deselect, `F2` icon test sheet.
+
+## Building the plotter
+
+The generated inputs are committed, so `wasm/build.sh` only needs clang.
+To regenerate them:
+
+```sh
+node wasm/pack-icons.js                       # html/markers.js -> plotter/icons_data.h
+python wasm/pack-font.py DejaVuSans.ttf DejaVuSans-Bold.ttf   # Pillow -> plotter/font_data.h
+node wasm/pack-basemap.js <natural-earth-geojson-dir>          # -> html/basemap.bin
+```
+
+`pack-basemap.js` reads these files from
+https://github.com/nvkelso/natural-earth-vector/tree/master/geojson (public
+domain): `ne_110m_land`, `ne_50m_land`, `ne_50m_lakes`,
+`ne_50m_admin_0_boundary_lines_land`, `ne_50m_admin_1_states_provinces_lines`,
+`ne_10m_populated_places_simple`, `ne_10m_airports`, plus
+`html/geojson/US_ARTCC_boundaries.geojson`.
+
+## Testing the plotter
+
+```sh
+node tests/test_plotter.js                                   # synthetic data, no network
+node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG
+```
+
+Rendering cost at 1920x1080: about 1 ms for an aircraft-only frame and about
+22 ms when the base map is redrawn (pan and zoom). Edges add signed coverage to
+an accumulation buffer and a per-row bitset of touched cells lets the resolve
+skip untouched runs, so line layers cost their length rather than the screen.
+
+Known limits: the base map is drawn once, so a view that crosses the
+antimeridian shows ocean on one side; there is no aircraft table or settings
+page yet (use the classic map for those).

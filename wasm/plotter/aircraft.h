@@ -1,0 +1,645 @@
+/* Aircraft state from data/aircraft.json, the aircraft database, icons and drawing. */
+
+#define MAX_AC 4096
+#define TRAIL 240
+#define NONICAO 0x1000000u
+
+enum { DB_NEW, DB_WAIT, DB_DONE };
+
+typedef struct {
+    u32 addr;
+    char hex[8], flight[10], squawk[6], cat[4], src[20], emergency[16];
+    char reg[16], type[8], desc[4], wtc[2], type_long[48];
+    u8 has_pos, has_alt, ground, has_gs, has_track, has_rate, has_geom, mlat, tisb, stale;
+    u8 db_state, db_level, shape, military;
+    float shape_scale;
+    double lat, lon, mx, my;      /* last reported position */
+    double pos_ms;                /* client time the position was valid */
+    double seen_ms;               /* client time of the last message */
+    double present_ms;            /* client time it was last listed */
+    float alt, alt_geom, gs, track, rate, rssi, nav_alt;
+    double messages;
+    /* trail ring buffer: mercator x, y and altitude (-1 ground, -2 unknown) */
+    float *tx, *ty, *talt;
+    u16 tn, thead;
+    /* last drawn screen position */
+    float sx, sy, sr;
+    u8 drawn;
+} ac_t;
+
+static ac_t *acs;
+static int nac;
+static s32 ac_hash[MAX_AC * 2];   /* addr -> index + 1, open addressing */
+static u32 selected_addr;
+static int show_labels = -1;      /* -1 automatic by zoom */
+static int show_all_trails;
+static double json_now, last_update_ms, msg_rate;
+static double prev_msgs, prev_msgs_ms;
+static int total_ac, pos_ac;
+
+static u32 addr_hash(u32 a) { a ^= a >> 13; a *= 0x5bd1e995u; a ^= a >> 15; return a; }
+
+static void ac_rehash(void) {
+    for (int i = 0; i < MAX_AC * 2; i++) ac_hash[i] = 0;
+    for (int i = 0; i < nac; i++) {
+        u32 h = addr_hash(acs[i].addr) & (MAX_AC * 2 - 1);
+        while (ac_hash[h]) h = (h + 1) & (MAX_AC * 2 - 1);
+        ac_hash[h] = i + 1;
+    }
+}
+
+static ac_t *ac_find(u32 addr) {
+    u32 h = addr_hash(addr) & (MAX_AC * 2 - 1);
+    while (ac_hash[h]) {
+        ac_t *a = &acs[ac_hash[h] - 1];
+        if (a->addr == addr) return a;
+        h = (h + 1) & (MAX_AC * 2 - 1);
+    }
+    return 0;
+}
+
+static ac_t *ac_get(u32 addr, const char *hex) {
+    ac_t *a = ac_find(addr);
+    if (a || nac >= MAX_AC) return a;
+    a = &acs[nac];
+    float *tx = a->tx, *ty = a->ty, *ta = a->talt;   /* trail buffers are reused per slot */
+    zero_bytes(a, sizeof(*a));
+    a->tx = tx; a->ty = ty; a->talt = ta;
+    if (!a->tx) {
+        a->tx = xmalloc(TRAIL * 3 * sizeof(float));
+        a->ty = a->tx + TRAIL;
+        a->talt = a->ty + TRAIL;
+    }
+    a->addr = addr;
+    scpy(a->hex, hex, sizeof(a->hex));
+    a->shape = ICON_UNKNOWN;
+    a->shape_scale = 1;
+    nac++;
+    u32 h = addr_hash(addr) & (MAX_AC * 2 - 1);
+    while (ac_hash[h]) h = (h + 1) & (MAX_AC * 2 - 1);
+    ac_hash[h] = nac;
+    return a;
+}
+
+/* drop aircraft that have not been listed for a while (keeps slot buffers) */
+static void ac_expire(double now) {
+    int w = 0;
+    for (int i = 0; i < nac; i++) {
+        if (now - acs[i].present_ms > 30000 && acs[i].addr != selected_addr) {
+            continue;
+        }
+        if (w != i) {
+            ac_t tmp = acs[w];
+            acs[w] = acs[i];
+            acs[i] = tmp;
+        }
+        w++;
+    }
+    if (w != nac) { nac = w; ac_rehash(); }
+}
+
+/* ---- altitude colours (tar1090's ColorByAlt) ----------------------------- */
+static const float hue_pts[][2] = {
+    {0, 20}, {2000, 32.5f}, {4000, 43}, {6000, 54}, {8000, 72}, {9000, 85}, {11000, 140}, {40000, 300}, {51000, 360}};
+static const float light_pts[][2] = {
+    {0, 53}, {20, 50}, {32, 54}, {40, 52}, {46, 51}, {50, 46}, {60, 43}, {80, 41}, {100, 41}, {120, 41}, {140, 41},
+    {160, 40}, {180, 40}, {190, 44}, {198, 50}, {200, 58}, {220, 58}, {240, 58}, {255, 55}, {266, 55}, {270, 58},
+    {280, 58}, {290, 47}, {300, 43}, {310, 48}, {320, 48}, {340, 52}, {360, 53}};
+
+static float interp(const float (*pts)[2], int n, float v) {
+    float out = pts[0][1];
+    for (int i = n - 1; i >= 0; i--) {
+        if (v > pts[i][0]) {
+            out = i == n - 1 ? pts[i][1] : pts[i][1] + (pts[i + 1][1] - pts[i][1]) * (v - pts[i][0]) / (pts[i + 1][0] - pts[i][0]);
+            break;
+        }
+    }
+    return out;
+}
+
+static u32 hsl(float h, float s, float l) {
+    s = CLAMP(s, 0, 100) / 100; l = CLAMP(l, 0, 100) / 100;
+    while (h < 0) h += 360;
+    while (h >= 360) h -= 360;
+    float c = (1 - fabs_(2 * l - 1)) * s, hp = h / 60, x = c * (1 - fabs_(hp - 2 * floor_(hp / 2) - 1)), m = l - c / 2;
+    float r = 0, g = 0, b = 0;
+    if (hp < 1) { r = c; g = x; } else if (hp < 2) { r = x; g = c; } else if (hp < 3) { g = c; b = x; }
+    else if (hp < 4) { g = x; b = c; } else if (hp < 5) { r = x; b = c; } else { r = c; b = x; }
+    return RGB((u32)((r + m) * 255 + 0.5f), (u32)((g + m) * 255 + 0.5f), (u32)((b + m) * 255 + 0.5f));
+}
+
+/* alt: feet, -1 ground, -2 unknown */
+static void alt_hsl(float alt, float *h, float *s, float *l) {
+    if (alt == -2) { *h = 0; *s = 0; *l = 75; return; }
+    if (alt == -1) { *h = 220; *s = 0; *l = 30; return; }
+    float step = alt < 8000 ? 50 : 200;
+    alt = step * (float)round_(alt / step);
+    *s = 88;
+    *h = interp(hue_pts, sizeof(hue_pts) / sizeof(hue_pts[0]), alt);
+    *l = interp(light_pts, sizeof(light_pts) / sizeof(light_pts[0]), *h);
+}
+
+static u32 alt_color(float alt) { float h, s, l; alt_hsl(alt, &h, &s, &l); return hsl(h, s, l); }
+
+static float ac_alt_key(const ac_t *a) { return a->ground ? -1 : a->has_alt ? a->alt : -2; }
+
+static u32 ac_color(const ac_t *a, int selected) {
+    float h, s, l;
+    float alt = ac_alt_key(a);
+    if (seq(a->cat, "C3") || seq(a->type, "TWR") || (!a->type[0] && seq(a->squawk, "7777"))) alt = -1;
+    alt_hsl(alt, &h, &s, &l);
+    if (a->stale) { s -= 35; l += 9; }
+    if (alt == -1) l += 15;
+    if (selected) { s += 10; l += 5; }
+    return hsl(h, s, l);
+}
+
+/* ---- icon choice (tar1090's getBaseMarker) --------------------------------- */
+static const icon_map_t *icon_lookup(const icon_map_t *t, int n, const char *key) {
+    int lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2, c = scmp(t[mid].key, key);
+        if (!c) return &t[mid];
+        if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return 0;
+}
+
+static void ac_pick_shape(ac_t *a) {
+    const icon_map_t *m = 0;
+    a->shape = ICON_UNKNOWN; a->shape_scale = 1;
+    if (a->type[0]) m = icon_lookup(icon_designators, ICON_DESIGNATORS_COUNT, a->type);
+    if (!m && slen(a->desc) == 3) {
+        if (seq(a->desc, "L1P") && seq(a->cat, "B4")) m = icon_lookup(icon_categories, ICON_CATEGORIES_COUNT, "B4");
+        if (!m && a->wtc[0]) {
+            char k[8];
+            k[0] = a->desc[0]; k[1] = a->desc[1]; k[2] = a->desc[2]; k[3] = '-'; k[4] = a->wtc[0]; k[5] = 0;
+            if (seq(k, "L2J-M") && seq(a->cat, "A2")) { a->shape = ICON_JET_SWEPT; return; }
+            m = icon_lookup(icon_descriptions, ICON_DESCRIPTIONS_COUNT, k);
+        }
+        if (!m) m = icon_lookup(icon_descriptions, ICON_DESCRIPTIONS_COUNT, a->desc);
+        if (!m) {
+            char k[2] = { a->desc[0], 0 };
+            m = icon_lookup(icon_descriptions, ICON_DESCRIPTIONS_COUNT, k);
+            if (m) { a->shape = m->shape; return; }
+        }
+    }
+    if (!m && a->cat[0]) m = icon_lookup(icon_categories, ICON_CATEGORIES_COUNT, a->cat);
+    if (m) { a->shape = m->shape; a->shape_scale = m->scale; return; }
+    if (a->ground && (seq(a->src, "adsb_icao_nt") || seq(a->src, "tisb_other") || seq(a->src, "tisb_trackfile")))
+        a->shape = ICON_GROUND_SQUARE;
+}
+
+/* ---- aircraft database (db folder: one JSON file per hex prefix, plus icao_aircraft_types2.js) */
+typedef struct {
+    char key[8];
+    u8 state;            /* 0 unused, 1 loading, 2 ready, 3 failed */
+    char *buf; u32 len;
+    u32 *tab; u32 cap;   /* (key offset, key length, value offset) triples */
+} dbfile_t;
+
+#define MAX_DBFILES 96
+static dbfile_t dbfiles[MAX_DBFILES];
+static dbfile_t types_db;
+static char db_folder[64] = "db2";
+static int types_requested;
+
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES };
+#define NOSTORE 0x80000000u
+static void request(u32 kind, u32 idx, const char *url, int nostore) {
+    js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));
+}
+
+static u32 fnv(const char *s, u32 n) { u32 h = 2166136261u; for (u32 i = 0; i < n; i++) { h ^= (u8)s[i]; h *= 16777619u; } return h; }
+
+/* index the members of the top-level object in place */
+static int db_index(dbfile_t *f) {
+    js_t j; int first = 1; u32 count = 0;
+    js_init(&j, f->buf, f->len);
+    if (!js_eat(&j, '{')) return 0;
+    while (js_member(&j, &first, 0, 0)) { js_skip(&j); count++; }
+    if (j.err) return 0;
+    u32 cap = 16;
+    while (cap < count * 2) cap <<= 1;
+    f->tab = xcalloc(cap * 3 * sizeof(u32));
+    if (!f->tab) return 0;
+    f->cap = cap;
+    js_init(&j, f->buf, f->len);
+    js_eat(&j, '{');
+    first = 1;
+    while (1) {
+        if (js_eat(&j, '}')) break;
+        if (!first && !js_eat(&j, ',')) break;
+        first = 0;
+        js_peek(&j);
+        const char *k = j.p + 1;
+        int kl = js_str(&j, 0, 0);
+        if (kl < 0 || !js_eat(&j, ':')) break;
+        js_peek(&j);
+        u32 v = (u32)(j.p - f->buf);
+        js_skip(&j);
+        u32 h = fnv(k, (u32)kl) & (cap - 1);
+        while (f->tab[3 * h + 1]) h = (h + 1) & (cap - 1);
+        f->tab[3 * h] = (u32)(k - f->buf); f->tab[3 * h + 1] = (u32)kl; f->tab[3 * h + 2] = v;
+    }
+    return 1;
+}
+
+/* value of key, as a parser positioned on it */
+static int db_find(dbfile_t *f, const char *key, js_t *out) {
+    if (f->state != 2 || !f->cap) return 0;
+    u32 n = slen(key), h = fnv(key, n) & (f->cap - 1);
+    while (f->tab[3 * h + 1]) {
+        if (f->tab[3 * h + 1] == n) {
+            const char *k = f->buf + f->tab[3 * h];
+            u32 i = 0;
+            while (i < n && k[i] == key[i]) i++;
+            if (i == n) { js_init(out, f->buf + f->tab[3 * h + 2], f->len - f->tab[3 * h + 2]); return 1; }
+        }
+        h = (h + 1) & (f->cap - 1);
+    }
+    return 0;
+}
+
+static dbfile_t *db_file(const char *bkey) {
+    int fresh = -1;
+    for (int i = 0; i < MAX_DBFILES; i++) {
+        if (dbfiles[i].state && seq(dbfiles[i].key, bkey)) return &dbfiles[i];
+        if (!dbfiles[i].state && fresh < 0) fresh = i;
+    }
+    if (fresh < 0) return 0;
+    dbfile_t *f = &dbfiles[fresh];
+    scpy(f->key, bkey, sizeof(f->key));
+    f->state = 1;
+    char url[128]; sb_t b; sb_init(&b, url, sizeof(url));
+    sb_s(&b, db_folder); sb_c(&b, '/'); sb_s(&b, bkey); sb_s(&b, ".js");
+    request(F_DB, (u32)fresh, url, 0);
+    return f;
+}
+
+static void db_apply_type(ac_t *a) {
+    js_t j;
+    if (!a->type[0] || !db_find(&types_db, a->type, &j)) return;
+    int first = 1;
+    char tl[48] = "", desc[8] = "", wtc[4] = "";
+    if (!js_eat(&j, '[')) return;
+    if (js_elem(&j, &first)) js_str_or_null(&j, tl, sizeof(tl));
+    if (js_elem(&j, &first)) js_str_or_null(&j, desc, sizeof(desc));
+    if (js_elem(&j, &first)) js_str_or_null(&j, wtc, sizeof(wtc));
+    if (!a->type_long[0]) scpy(a->type_long, tl, sizeof(a->type_long));
+    scpy(a->desc, desc, sizeof(a->desc));
+    scpy(a->wtc, wtc, sizeof(a->wtc));
+}
+
+/* walk the db tree for one aircraft; returns when it must wait for a file */
+static void db_resolve(ac_t *a) {
+    if (a->db_state == DB_DONE) return;
+    if (a->addr & NONICAO) { a->db_state = DB_DONE; return; }
+    char hex[8];
+    for (int i = 0; i < 6; i++) hex[i] = upper(a->hex[i]);
+    hex[6] = 0;
+    if (!a->db_level) a->db_level = 1;
+    while (a->db_level <= 5) {
+        char bkey[8];
+        for (int i = 0; i < a->db_level; i++) bkey[i] = hex[i];
+        bkey[a->db_level] = 0;
+        dbfile_t *f = db_file(bkey);
+        if (!f || f->state == 3) break;
+        if (f->state == 1) { a->db_state = DB_WAIT; return; }
+        js_t j;
+        if (db_find(f, hex + a->db_level, &j)) {
+            int first = 1;
+            char flags[8] = "";
+            if (js_eat(&j, '[')) {
+                if (js_elem(&j, &first)) js_str_or_null(&j, a->reg, sizeof(a->reg));
+                if (js_elem(&j, &first)) js_str_or_null(&j, a->type, sizeof(a->type));
+                if (js_elem(&j, &first)) js_str_or_null(&j, flags, sizeof(flags));
+                if (js_elem(&j, &first)) js_str_or_null(&j, a->type_long, sizeof(a->type_long));
+            }
+            a->military = flags[0] == '1';
+            break;
+        }
+        /* descend if the next level exists */
+        int deeper = 0;
+        if (db_find(f, "children", &j) && js_eat(&j, '[')) {
+            char want[8], c[8];
+            for (int i = 0; i <= a->db_level; i++) want[i] = hex[i];
+            want[a->db_level + 1] = 0;
+            int first = 1;
+            while (js_elem(&j, &first)) {
+                if (js_str(&j, c, sizeof(c)) < 0) break;
+                if (seq(c, want)) { deeper = 1; break; }
+            }
+        }
+        if (!deeper) break;
+        a->db_level++;
+    }
+    a->db_state = DB_DONE;
+    db_apply_type(a);
+    ac_pick_shape(a);
+}
+
+static void db_loaded(u32 idx, char *buf, u32 len, int ok) {
+    dbfile_t *f = idx == 0xffffff ? &types_db : idx < MAX_DBFILES ? &dbfiles[idx] : 0;
+    if (!f) { xfree(buf); return; }
+    f->buf = buf; f->len = len;
+    f->state = ok && buf && db_index(f) ? 2 : 3;
+    if (f->state == 3) { xfree(buf); f->buf = 0; }
+    for (int i = 0; i < nac; i++) {
+        if (f == &types_db) { db_apply_type(&acs[i]); ac_pick_shape(&acs[i]); }
+        else if (acs[i].db_state == DB_WAIT) acs[i].db_state = DB_NEW;
+    }
+}
+
+/* ---- aircraft.json ------------------------------------------------------- */
+static u32 parse_hex(const char *s, int *nonicao) {
+    u32 v = 0;
+    *nonicao = 0;
+    if (*s == '~') { *nonicao = 1; s++; }
+    for (int i = 0; i < 6 && s[i]; i++) {
+        char c = s[i];
+        v = v * 16 + (u32)(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0');
+    }
+    return v;
+}
+
+static void trail_push(ac_t *a, double mx, double my, float alt) {
+    if (a->tn) {
+        int last = (a->thead + TRAIL - 1) % TRAIL;
+        if (a->tx[last] == (float)mx && a->ty[last] == (float)my) return;
+    }
+    a->tx[a->thead] = (float)mx; a->ty[a->thead] = (float)my; a->talt[a->thead] = alt;
+    a->thead = (u16)((a->thead + 1) % TRAIL);
+    if (a->tn < TRAIL) a->tn++;
+}
+
+static void parse_aircraft_obj(js_t *j, double recv_ms) {
+    char key[24], hex[12] = "";
+    char flight[10] = "", squawk[6] = "", cat[4] = "", src[20] = "", emerg[16] = "";
+    double lat = 0, lon = 0, alt = 0, alt_geom = 0, gs = 0, track = 0, heading = 0, rate = 0, rssi = 0, seen = 0, seen_pos = 0, msgs = 0, nav_alt = 0;
+    int has_lat = 0, has_lon = 0, has_alt = 0, ground = 0, has_geom = 0, has_gs = 0, has_track = 0, has_heading = 0, has_rate = 0, has_seen_pos = 0, has_nav = 0;
+    int mlat = 0, tisb = 0;
+    int first = 1;
+    while (js_member(j, &first, key, sizeof(key))) {
+        int c = js_peek(j);
+        if (seq(key, "hex")) js_str_or_null(j, hex, sizeof(hex));
+        else if (seq(key, "flight")) js_str_or_null(j, flight, sizeof(flight));
+        else if (seq(key, "squawk")) js_str_or_null(j, squawk, sizeof(squawk));
+        else if (seq(key, "category")) js_str_or_null(j, cat, sizeof(cat));
+        else if (seq(key, "type")) js_str_or_null(j, src, sizeof(src));
+        else if (seq(key, "emergency")) js_str_or_null(j, emerg, sizeof(emerg));
+        else if (seq(key, "alt_baro")) {
+            if (c == '"') { char g[12]; js_str(j, g, sizeof(g)); ground = seq(g, "ground"); has_alt = ground; }
+            else { alt = js_num(j); has_alt = 1; }
+        }
+        else if (seq(key, "lat") && c != 'n') { lat = js_num(j); has_lat = 1; }
+        else if (seq(key, "lon") && c != 'n') { lon = js_num(j); has_lon = 1; }
+        else if (seq(key, "alt_geom") && c != 'n') { alt_geom = js_num(j); has_geom = 1; }
+        else if (seq(key, "gs") && c != 'n') { gs = js_num(j); has_gs = 1; }
+        else if (seq(key, "track") && c != 'n') { track = js_num(j); has_track = 1; }
+        else if ((seq(key, "true_heading") || (seq(key, "mag_heading") && !has_heading)) && c != 'n') { heading = js_num(j); has_heading = 1; }
+        else if (seq(key, "baro_rate") && c != 'n') { rate = js_num(j); has_rate = 1; }
+        else if (seq(key, "geom_rate") && c != 'n' && !has_rate) { rate = js_num(j); has_rate = 1; }
+        else if (seq(key, "rssi") && c != 'n') rssi = js_num(j);
+        else if (seq(key, "seen") && c != 'n') seen = js_num(j);
+        else if (seq(key, "seen_pos") && c != 'n') { seen_pos = js_num(j); has_seen_pos = 1; }
+        else if (seq(key, "messages") && c != 'n') msgs = js_num(j);
+        else if (seq(key, "nav_altitude_mcp") && c != 'n') { nav_alt = js_num(j); has_nav = 1; }
+        else if ((seq(key, "mlat") || seq(key, "tisb")) && c == '[') {
+            int is_mlat = key[0] == 'm', f2 = 1;
+            char fld[12];
+            j->p++;
+            while (js_elem(j, &f2)) {
+                if (js_str(j, fld, sizeof(fld)) < 0) break;
+                if (seq(fld, "lat")) { if (is_mlat) mlat = 1; else tisb = 1; }
+            }
+        }
+        else js_skip(j);
+    }
+    if (!hex[0]) return;
+    int non;
+    u32 addr = parse_hex(hex, &non) | (non ? NONICAO : 0);
+    ac_t *a = ac_get(addr, hex);
+    if (!a) return;
+    trim_right(flight);
+    scpy(a->flight, flight, sizeof(a->flight));
+    scpy(a->squawk, squawk, sizeof(a->squawk));
+    scpy(a->emergency, emerg, sizeof(a->emergency));
+    scpy(a->src, src, sizeof(a->src));
+    if (!seq(a->cat, cat)) { scpy(a->cat, cat, sizeof(a->cat)); if (a->db_state == DB_DONE) ac_pick_shape(a); }
+    a->has_alt = (u8)has_alt; a->ground = (u8)ground; a->alt = (float)alt;
+    a->has_geom = (u8)has_geom; a->alt_geom = (float)alt_geom;
+    a->has_gs = (u8)has_gs; a->gs = (float)gs;
+    a->has_track = (u8)(has_track || has_heading); a->track = (float)(has_track ? track : heading);
+    a->has_rate = (u8)has_rate; a->rate = (float)rate;
+    a->nav_alt = has_nav ? (float)nav_alt : -1;
+    a->rssi = (float)rssi; a->messages = msgs;
+    a->mlat = (u8)mlat; a->tisb = (u8)tisb;
+    a->seen_ms = recv_ms - seen * 1000;
+    a->present_ms = recv_ms;
+    if (has_lat && has_lon && has_seen_pos) {
+        double pms = recv_ms - seen_pos * 1000;
+        if (!a->has_pos || lat != a->lat || lon != a->lon) {
+            a->lat = lat; a->lon = lon;
+            a->mx = merc_x(lon); a->my = merc_y(lat);
+            a->pos_ms = pms;
+            trail_push(a, a->mx, a->my, ac_alt_key(a));
+        }
+        a->has_pos = 1;
+    }
+    if (a->db_state == DB_NEW && a->addr == 0) a->db_state = DB_DONE;
+}
+
+static void aircraft_update(const char *buf, u32 len, double recv_ms) {
+    js_t j; char key[16]; int first = 1;
+    js_init(&j, buf, len);
+    if (!js_eat(&j, '{')) return;
+    while (js_member(&j, &first, key, sizeof(key))) {
+        if (seq(key, "now")) json_now = js_num(&j);
+        else if (seq(key, "messages")) {
+            double m = js_num(&j);
+            if (prev_msgs_ms > 0 && recv_ms > prev_msgs_ms && m >= prev_msgs) {
+                double r = (m - prev_msgs) / ((recv_ms - prev_msgs_ms) / 1000);
+                msg_rate = msg_rate > 0 ? msg_rate * 0.6 + r * 0.4 : r;
+            }
+            prev_msgs = m; prev_msgs_ms = recv_ms;
+        }
+        else if (seq(key, "aircraft") && js_peek(&j) == '[') {
+            int f2 = 1;
+            j.p++;
+            while (js_elem(&j, &f2)) {
+                if (js_peek(&j) != '{') { js_skip(&j); continue; }
+                j.p++;
+                parse_aircraft_obj(&j, recv_ms);
+            }
+        }
+        else js_skip(&j);
+    }
+    ac_expire(recv_ms);
+    total_ac = 0; pos_ac = 0;
+    for (int i = 0; i < nac; i++) {
+        ac_t *a = &acs[i];
+        if (recv_ms - a->present_ms > 5000) continue;
+        total_ac++;
+        a->stale = (u8)(a->has_pos && recv_ms - a->pos_ms > 15000);
+        if (a->has_pos && recv_ms - a->pos_ms < 60000) pos_ac++;
+    }
+    last_update_ms = recv_ms;
+}
+
+/* a few database walks per frame so a full update never stalls */
+static void db_pump(void) {
+    int budget = 64;
+    if (!types_requested) {
+        types_requested = 1;
+        types_db.state = 1;
+        char url[128]; sb_t b; sb_init(&b, url, sizeof(url));
+        sb_s(&b, db_folder); sb_s(&b, "/icao_aircraft_types2.js");
+        request(F_TYPES, 0xffffff, url, 0);
+    }
+    for (int i = 0; i < nac && budget; i++) {
+        if (acs[i].db_state == DB_NEW) { db_resolve(&acs[i]); budget--; }
+    }
+}
+
+/* ---- drawing ------------------------------------------------------------- */
+
+/* displayed position: dead reckoning along the track for up to 3 s */
+static void ac_now_pos(const ac_t *a, double now, double *mx, double *my) {
+    *mx = a->mx; *my = a->my;
+    if (!a->has_gs || !a->has_track || a->ground || a->gs < 1) return;
+    double dt = (now - a->pos_ms) / 1000;
+    if (dt <= 0) return;
+    if (dt > 3) dt = 3;
+    double nm = a->gs * dt / 3600, s, c;
+    sincos_(a->track * PI / 180, &s, &c);
+    double lat = a->lat + nm * c / 60;
+    double lon = a->lon + nm * s / (60 * MAX(0.01, cos_(a->lat * PI / 180)));
+    *mx = merc_x(lon); *my = merc_y(lat);
+}
+
+static float icon_scale(const ac_t *a) {
+    return V.dpr * a->shape_scale * (V.z >= 8.5 ? 1.0f : 0.9f);
+}
+
+static void draw_icon(ac_t *a, float x, float y, u32 fill, u32 outline) {
+    const icon_shape_t *s = &icon_shapes[a->shape];
+    float k = icon_scale(a) / ICON_UNIT;
+    double sn = 0, cs = 1;
+    if (!s->no_rotate && a->has_track) sincos_(a->track * PI / 180, &sn, &cs);
+    float ca = (float)cs, sa = (float)sn;
+    float stroke = 2 * 0.9f * s->stroke_px * icon_scale(a);
+    static float buf[2 * 2048];
+    for (int pass = 0; pass < 3; pass++) {
+        int r0 = pass == 2 ? s->accent0 : s->fill0, nr = pass == 2 ? s->naccent : s->nfill;
+        for (int r = r0; r < r0 + nr; r++) {
+            u32 st = icon_rings[3 * r], n = icon_rings[3 * r + 1], closed = icon_rings[3 * r + 2];
+            if (n > 2048) n = 2048;
+            for (u32 i = 0; i < n; i++) {
+                float px = icon_pts[2 * (st + i)] * k, py = icon_pts[2 * (st + i) + 1] * k;
+                buf[2 * i] = x + px * ca - py * sa;
+                buf[2 * i + 1] = y + px * sa + py * ca;
+            }
+            if (pass == 0) acc_stroke(&ACC, buf, (int)n, 1, stroke, 1);
+            else if (pass == 1) acc_poly(&ACC, buf, (int)n);
+            else acc_stroke(&ACC, buf, (int)n, (int)closed, MAX(0.7f * V.dpr, 0.9f * s->accent_px * icon_scale(a)), 0);
+        }
+        acc_fill(&ACC, FB, pass == 1 ? fill : outline, 1);
+    }
+    a->sx = x; a->sy = y;
+    a->sr = MAX(s->w, s->h) * 0.5f * icon_scale(a);
+    a->drawn = 1;
+}
+
+static void draw_trail(const ac_t *a) {
+    if (a->tn < 2) return;
+    float w = 1.6f * V.dpr;
+    u32 cur = 0;
+    int have = 0;
+    float px = 0, py = 0;
+    for (int i = 0; i < a->tn; i++) {
+        int idx = (a->thead + TRAIL - a->tn + i) % TRAIL;
+        float x = (float)((a->tx[idx] - V.vx0) * V.scale), y = (float)((a->ty[idx] - V.vy0) * V.scale);
+        if (i) {
+            u32 c = alt_color(a->talt[idx]);
+            if (have && c != cur) acc_fill(&ACC, FB, cur, 0.9f);
+            cur = c; have = 1;
+            acc_segment(&ACC, px, py, x, y, w / 2);
+            acc_disc(&ACC, x, y, w / 2, 6);
+        }
+        px = x; py = y;
+    }
+    if (have) acc_fill(&ACC, FB, cur, 0.9f);
+}
+
+static void fmt_alt(sb_t *b, const ac_t *a) {
+    if (a->ground) sb_s(b, "ground");
+    else if (a->has_alt) sb_thou(b, (s64)a->alt);
+    else sb_s(b, "?");
+}
+
+static int labels_on(void) { return show_labels < 0 ? V.z >= 8.5 : show_labels; }
+
+static void draw_aircraft(double now) {
+    static u16 order[MAX_AC];
+    int n = 0;
+    for (int i = 0; i < nac; i++) {
+        acs[i].drawn = 0;
+        if (acs[i].has_pos && now - acs[i].pos_ms < 60000 && now - acs[i].present_ms < 30000) order[n++] = (u16)i;
+    }
+    /* insertion sort by altitude so higher aircraft draw on top */
+    for (int i = 1; i < n; i++) {
+        u16 v = order[i];
+        float key = ac_alt_key(&acs[v]);
+        int k = i - 1;
+        while (k >= 0 && ac_alt_key(&acs[order[k]]) > key) { order[k + 1] = order[k]; k--; }
+        order[k + 1] = v;
+    }
+    for (int i = 0; i < nac; i++)
+        if ((show_all_trails || acs[i].addr == selected_addr) && acs[i].has_pos) draw_trail(&acs[i]);
+    int lab = labels_on();
+    int lf = font_pick(0, 11 * V.dpr), lfb = font_pick(1, 11.5f * V.dpr);
+    for (int oi = 0; oi < n; oi++) {
+        ac_t *a = &acs[order[oi]];
+        double mx, my;
+        ac_now_pos(a, now, &mx, &my);
+        float x = (float)((mx - V.vx0) * V.scale), y = (float)((my - V.vy0) * V.scale);
+        if (x < -60 || y < -60 || x > V.W + 60 || y > V.H + 60) continue;
+        int sel = a->addr == selected_addr;
+        a->stale = (u8)(now - a->pos_ms > 15000);
+        if (sel) {
+            float r = MAX(icon_shapes[a->shape].w, icon_shapes[a->shape].h) * 0.5f * icon_scale(a) + 5 * V.dpr;
+            acc_disc(&ACC, x, y, r, 32);
+            acc_fill(&ACC, FB, RGB(255, 255, 255), 0.55f);
+            float pts[2 * 48];
+            for (int k = 0; k < 48; k++) { double s, c; sincos_(2 * PI * k / 48, &s, &c); pts[2 * k] = x + r * (float)c; pts[2 * k + 1] = y + r * (float)s; }
+            acc_stroke(&ACC, pts, 48, 1, 1.6f * V.dpr, 0);
+            acc_fill(&ACC, FB, RGB(20, 60, 160), 1);
+        }
+        u32 outline = seq(a->squawk, "7700") || seq(a->squawk, "7600") || seq(a->squawk, "7500") ? RGB(230, 0, 0) : RGB(0, 0, 0);
+        draw_icon(a, x, y, ac_color(a, sel), outline);
+        if (lab || sel) {
+            char l1[24], l2[32]; sb_t b;
+            sb_init(&b, l1, sizeof(l1));
+            sb_s(&b, a->flight[0] ? a->flight : a->reg[0] ? a->reg : a->hex);
+            sb_init(&b, l2, sizeof(l2));
+            fmt_alt(&b, a);
+            if (a->has_gs && !a->ground) { sb_s(&b, "  "); sb_i(&b, (s64)(a->gs + 0.5f)); sb_s(&b, " kt"); }
+            float lx = x + a->sr + 3 * V.dpr, ly = y - 1 * V.dpr;
+            draw_text_halo(FB, V.W, V.H, lfb, lx, ly, l1, RGB(15, 15, 25), RGB(255, 255, 255), 1.3f * V.dpr);
+            draw_text_halo(FB, V.W, V.H, lf, lx, ly + fonts[lf].ascent + 1 * V.dpr, l2, RGB(45, 45, 60), RGB(255, 255, 255), 1.3f * V.dpr);
+        }
+    }
+}
+
+static ac_t *ac_hit(float x, float y) {
+    ac_t *best = 0;
+    float bd = 1e9f;
+    for (int i = 0; i < nac; i++) {
+        ac_t *a = &acs[i];
+        if (!a->drawn) continue;
+        float dx = a->sx - x, dy = a->sy - y, d = dx * dx + dy * dy, r = a->sr + 6 * V.dpr;
+        if (d < r * r && d < bd) { bd = d; best = a; }
+    }
+    return best;
+}

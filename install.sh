@@ -299,7 +299,7 @@ do
 
     cp -r -T html "$TMP"
     cp -r -T "$gpath/git-db/db" "$TMP/db-$DB_VERSION"
-    sed -i -e "s/let databaseFolder = .*;/let databaseFolder = \"db-$DB_VERSION\";/" "$TMP/index.html"
+    sed -i -e "s/let databaseFolder = .*;/let databaseFolder = \"db-$DB_VERSION\";/" "$TMP/index.html" "$TMP/classic.html"
     echo "{ \"tar1090Version\": \"$TAR_VERSION\", \"databaseVersion\": \"$DB_VERSION\" }" > "$TMP/version.json"
 
     # keep some stuff around
@@ -339,7 +339,7 @@ do
     dir=$(pwd)
     cd "$TMP"
 
-    sed -i -e 's/id="webinterface_version">/\0'"(${TAR_VERSION})/" index.html
+    sed -i -e 's/id="webinterface_version">/\0'"(${TAR_VERSION})/" classic.html
 
     "$gpath/git/cachebust.sh" "$gpath/git/cachebust.list" "$TMP"
 

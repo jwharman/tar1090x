@@ -1,0 +1,632 @@
+/*
+ * tar1090 WebAssembly plotter: a complete map and aircraft display rendered in
+ * WebAssembly. It draws its own base map (Natural Earth, packed into
+ * html/basemap.bin), range rings, place labels, aircraft icons, trails, labels
+ * and the user interface into an RGBA framebuffer; it parses data/aircraft.json
+ * and the aircraft database itself and decides what to fetch and when.
+ *
+ * The page's JavaScript is only a loader (html/index.html): it copies the
+ * framebuffer to a canvas, forwards pointer/wheel/key events, and performs the
+ * fetches this module asks for. Imports: fetch, log, cursor, open.
+ *
+ * Build: wasm/build.sh (clang --target=wasm32, no libc, no Emscripten).
+ */
+
+#include "base.h"
+#include "raster.h"
+#include "json.h"
+
+/* ---- view and buffers ---------------------------------------------------- */
+typedef struct {
+    int W, H;               /* device pixels */
+    float dpr;
+    double cx, cy;          /* view centre, mercator unit square */
+    double z;               /* zoom level (256 px tiles at 1x) */
+    double scale;           /* device px per mercator unit */
+    double vx0, vy0;        /* mercator of the top-left pixel */
+} view_t;
+
+static view_t V = { 0, 0, 1, 0.5, 0.5, 3, 0, 0, 0 };
+static u32 *FB, *BASE;
+static acc_t ACC;
+
+#include "icons_data.h"
+#include "map.h"
+#include "aircraft.h"
+
+static void view_update(void) {
+    V.z = CLAMP(V.z, 2.0, 14.0);
+    V.scale = 256.0 * V.dpr * exp_(V.z * 0.69314718055994531);
+    double hy = V.H / 2.0 / V.scale;
+    V.cy = CLAMP(V.cy, MIN(hy, 0.5), MAX(1 - hy, 0.5));
+    if (V.cx < 0) V.cx += 1;
+    if (V.cx > 1) V.cx -= 1;
+    V.vx0 = V.cx - V.W / 2.0 / V.scale;
+    V.vy0 = V.cy - V.H / 2.0 / V.scale;
+}
+
+/* ---- app state ----------------------------------------------------------- */
+static char cfg[1024];
+static char basemap_url[128] = "basemap.bin", classic_url[128] = "classic.html";
+static int base_dirty = 1, overlay_dirty = 1;
+static double now_ms, last_overlay_ms;
+static double rx_lat, rx_lon;
+static int have_rx, rx_requested, ac_inflight, basemap_requested;
+static double refresh_ms = 1000, last_ac_request, last_rx_request;
+static int fetch_errors;
+static double cursor_x = -1, cursor_y = -1;
+
+/* ---- range rings and receiver -------------------------------------------- */
+#define RING_PTS 181
+static const int ring_nm[] = { 50, 100, 150, 200, 250 };
+#define NRINGS 5
+static double ring_xy[NRINGS][RING_PTS][2];
+
+static void rings_build(void) {
+    for (int r = 0; r < NRINGS; r++)
+        for (int k = 0; k < RING_PTS; k++) {
+            double lat, lon;
+            gc_dest(rx_lat, rx_lon, ring_nm[r], 360.0 * k / (RING_PTS - 1), &lat, &lon);
+            ring_xy[r][k][0] = merc_x(lon);
+            ring_xy[r][k][1] = merc_y(lat);
+        }
+}
+
+static void draw_rings(void) {
+    if (!have_rx) return;
+    static float pts[RING_PTS * 2];
+    float u = V.dpr;
+    int f = font_pick(0, 11 * u);
+    for (int r = 0; r < NRINGS; r++) {
+        for (int k = 0; k < RING_PTS; k++) {
+            pts[2 * k] = (float)((ring_xy[r][k][0] - V.vx0) * V.scale);
+            pts[2 * k + 1] = (float)((ring_xy[r][k][1] - V.vy0) * V.scale);
+        }
+        acc_stroke(&ACC, pts, RING_PTS, 0, 1.1f * u, 0);
+        acc_fill(&ACC, BASE, RGB(70, 90, 140), 0.75f);
+        char t[16]; sb_t b; sb_init(&b, t, sizeof(t)); sb_i(&b, ring_nm[r]); sb_s(&b, " nm");
+        float tw = text_width(f, t);
+        draw_text_halo(BASE, V.W, V.H, f, pts[0] - tw / 2, pts[1] - 3 * u, t, RGB(60, 75, 120), RGB(255, 255, 255), 1.3f * u);
+    }
+    float x = (float)((merc_x(rx_lon) - V.vx0) * V.scale), y = (float)((merc_y(rx_lat) - V.vy0) * V.scale);
+    acc_rect(&ACC, x - 4 * u, y - 4 * u, x + 4 * u, y + 4 * u);
+    acc_fill(&ACC, BASE, RGB(255, 255, 255), 1);
+    acc_rect(&ACC, x - 2.6f * u, y - 2.6f * u, x + 2.6f * u, y + 2.6f * u);
+    acc_fill(&ACC, BASE, RGB(30, 40, 70), 1);
+}
+
+/* ---- base layer: everything that only changes with the view --------------- */
+#define C_OCEAN RGB(170, 200, 222)
+#define C_LAND RGB(241, 238, 230)
+static void render_base(void) {
+    u32 n = (u32)V.W * (u32)V.H;
+    for (u32 i = 0; i < n; i++) BASE[i] = C_OCEAN | 0xff000000u;
+    if (map_ready) {
+        float u = V.dpr;
+        draw_area_layer(V.z < 3.5 ? L_LAND110 : L_LAND50, C_LAND);
+        if (V.z >= 3) draw_area_layer(L_LAKES, C_OCEAN);
+        draw_line_layer(V.z < 3.5 ? L_LAND110 : L_LAND50, RGB(120, 150, 175), 0.9f * u, 0.9f, 0);
+        if (V.z >= 3) draw_line_layer(L_LAKES, RGB(130, 160, 185), 0.7f * u, 0.8f, 0);
+        draw_line_layer(L_STATES, RGB(160, 150, 170), 0.9f * u, 0.9f, 0);
+        draw_line_layer(L_BORDERS, RGB(120, 105, 135), 1.5f * u, 1, 0);
+        if (V.z >= 4) draw_line_layer(L_ARTCC, RGB(190, 120, 205), 1.0f * u, 0.85f, 6 * u);
+    }
+    draw_rings();
+    nboxes = 0;
+    if (map_ready) {
+        int big = font_pick(0, 12.5f * V.dpr), small = font_pick(0, 11 * V.dpr);
+        draw_places(L_CITIES, V.z >= 7 ? big : small, RGB(70, 70, 80), RGB(40, 40, 50), 0, 0.0f, 400);
+        draw_places(L_AIRPORTS, small, RGB(60, 90, 170), RGB(40, 60, 130), 1, 0.0f, 200);
+    }
+}
+
+/* ---- UI ----------------------------------------------------------------- */
+typedef struct { float x0, y0, x1, y1; int id; } button_t;
+enum { B_ZOOM_IN = 1, B_ZOOM_OUT, B_LABELS, B_TRAILS, B_HOME, B_CLASSIC };
+static button_t buttons[8];
+static int nbuttons, hover_button;
+
+static void panel(float x0, float y0, float x1, float y1) {
+    fill_rect(FB, V.W, V.H, (int)x0, (int)y0, (int)x1, (int)y1, RGB(255, 255, 255), 0.92f);
+    acc_rect(&ACC, x0, y0, x1, y1);
+    acc_rect(&ACC, x1 - V.dpr, y0 + V.dpr, x0 + V.dpr, y1 - V.dpr); /* mirrored inner rect = hole */
+    acc_fill(&ACC, FB, RGB(150, 155, 170), 1);
+}
+
+static void layout_buttons(void) {
+    static const char *names[] = { "", "+", "-", "Labels", "Trails", "Home", "Classic map" };
+    float u = V.dpr, h = 28 * u, pad = 10 * u, gap = 6 * u;
+    int f = font_pick(1, 12.5f * u);
+    float x = V.W - pad;
+    nbuttons = 0;
+    for (int id = B_CLASSIC; id >= B_ZOOM_IN; id--) {
+        float w = MAX(h, text_width(f, names[id]) + 18 * u);
+        buttons[nbuttons].x1 = x; buttons[nbuttons].x0 = x - w;
+        buttons[nbuttons].y0 = pad; buttons[nbuttons].y1 = pad + h;
+        buttons[nbuttons].id = id;
+        nbuttons++;
+        x -= w + gap;
+    }
+}
+
+static void draw_buttons(void) {
+    static const char *names[] = { "", "+", "-", "Labels", "Trails", "Home", "Classic map" };
+    float u = V.dpr;
+    int f = font_pick(1, 12.5f * u), fb = font_pick(1, 16 * u);
+    for (int i = 0; i < nbuttons; i++) {
+        button_t *b = &buttons[i];
+        int on = (b->id == B_LABELS && labels_on()) || (b->id == B_TRAILS && show_all_trails);
+        u32 bg = on ? RGB(40, 80, 170) : b->id == hover_button ? RGB(232, 238, 250) : RGB(255, 255, 255);
+        fill_rect(FB, V.W, V.H, (int)b->x0, (int)b->y0, (int)b->x1, (int)b->y1, bg, 0.95f);
+        acc_rect(&ACC, b->x0, b->y0, b->x1, b->y1);
+        acc_rect(&ACC, b->x1 - u, b->y0 + u, b->x0 + u, b->y1 - u);
+        acc_fill(&ACC, FB, RGB(140, 150, 175), 1);
+        int ff = (b->id == B_ZOOM_IN || b->id == B_ZOOM_OUT) ? fb : f;
+        float tw = text_width(ff, names[b->id]);
+        float ty = (b->y0 + b->y1) / 2 + (fonts[ff].ascent - fonts[ff].descent) / 2.0f - u;
+        draw_text(FB, V.W, V.H, ff, (b->x0 + b->x1 - tw) / 2, ty, names[b->id], on ? RGB(255, 255, 255) : RGB(30, 40, 70), 1);
+    }
+}
+
+static int button_at(float x, float y) {
+    for (int i = 0; i < nbuttons; i++)
+        if (x >= buttons[i].x0 && x < buttons[i].x1 && y >= buttons[i].y0 && y < buttons[i].y1) return buttons[i].id;
+    return 0;
+}
+
+/* text lines for the info panel */
+#define MAXL 20
+static char lines[MAXL][64];
+static u8 line_font[MAXL];   /* 0 normal, 1 bold, 2 title */
+static u32 line_color[MAXL];
+static int nlines;
+static sb_t *line_new(int font, u32 color) {
+    static sb_t b;
+    if (nlines >= MAXL) nlines = MAXL - 1;
+    line_font[nlines] = (u8)font; line_color[nlines] = color;
+    sb_init(&b, lines[nlines], sizeof(lines[0]));
+    nlines++;
+    return &b;
+}
+
+static void draw_info(double now) {
+    float u = V.dpr, pad = 10 * u;
+    int fn = font_pick(0, 12.5f * u), fbd = font_pick(1, 12.5f * u), ft = font_pick(1, 16 * u);
+    sb_t *b;
+    nlines = 0;
+    b = line_new(2, RGB(25, 35, 70)); sb_s(b, "tar1090 WASM plotter");
+    b = line_new(0, RGB(60, 65, 80));
+    sb_i(b, total_ac); sb_s(b, " aircraft, "); sb_i(b, pos_ac); sb_s(b, " with positions");
+    b = line_new(0, RGB(60, 65, 80));
+    sb_f(b, msg_rate, msg_rate < 100 ? 1 : 0); sb_s(b, " msg/s");
+    if (fetch_errors > 2) sb_s(b, "   (data feed unreachable)");
+    else if (!last_update_ms) sb_s(b, "   (waiting for data)");
+
+    ac_t *a = selected_addr ? ac_find(selected_addr) : 0;
+    if (a) {
+        b = line_new(-1, 0);
+        b = line_new(2, RGB(15, 25, 60));
+        sb_s(b, a->flight[0] ? a->flight : a->hex);
+        if (a->military) sb_s(b, "  (military)");
+        b = line_new(0, RGB(50, 55, 70));
+        sb_s(b, "Hex "); for (const char *p = a->hex; *p; p++) sb_c(b, upper(*p));
+        if (a->reg[0]) { sb_s(b, "   Reg "); sb_s(b, a->reg); }
+        if (a->type[0]) { sb_s(b, "   Type "); sb_s(b, a->type); }
+        if (a->type_long[0]) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, a->type_long); }
+        b = line_new(1, RGB(30, 35, 50));
+        sb_s(b, "Altitude  "); fmt_alt(b, a); if (a->has_alt && !a->ground) sb_s(b, " ft");
+        if (a->has_rate && !a->ground) { sb_s(b, "   "); if (a->rate > 0) sb_c(b, '+'); sb_thou(b, (s64)a->rate); sb_s(b, " ft/min"); }
+        if (a->has_geom) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Geometric  "); sb_thou(b, (s64)a->alt_geom); sb_s(b, " ft"); }
+        if (a->nav_alt >= 0) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Selected  "); sb_thou(b, (s64)a->nav_alt); sb_s(b, " ft"); }
+        b = line_new(1, RGB(30, 35, 50));
+        sb_s(b, "Speed  "); if (a->has_gs) { sb_i(b, (s64)(a->gs + 0.5f)); sb_s(b, " kt"); } else sb_s(b, "n/a");
+        sb_s(b, "   Track  "); if (a->has_track) { sb_i(b, (s64)(a->track + 0.5f)); sb_c(b, (char)0xb0); } else sb_s(b, "n/a");
+        b = line_new(0, RGB(50, 55, 70));
+        sb_s(b, "Squawk  "); sb_s(b, a->squawk[0] ? a->squawk : "n/a");
+        if (a->cat[0]) { sb_s(b, "   Category  "); sb_s(b, a->cat); }
+        if (a->emergency[0] && !seq(a->emergency, "none")) { b = line_new(1, RGB(200, 0, 0)); sb_s(b, "Emergency: "); sb_s(b, a->emergency); }
+        if (a->has_pos) {
+            b = line_new(0, RGB(50, 55, 70));
+            sb_s(b, "Position  "); sb_f(b, a->lat, 4); sb_s(b, ", "); sb_f(b, a->lon, 4);
+            if (have_rx) {
+                b = line_new(0, RGB(50, 55, 70));
+                sb_s(b, "Distance  "); sb_f(b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 1); sb_s(b, " nm at ");
+                sb_i(b, (s64)(gc_bearing(rx_lat, rx_lon, a->lat, a->lon) + 0.5)); sb_c(b, (char)0xb0);
+            }
+        }
+        b = line_new(0, RGB(50, 55, 70));
+        sb_s(b, a->mlat ? "MLAT" : a->tisb ? "TIS-B" : seq(a->src, "mode_s") ? "Mode S" : a->src[0] == 'a' && a->src[1] == 'd' && a->src[2] == 's' && a->src[3] == 'r' ? "ADS-R" : "ADS-B");
+        sb_s(b, "   RSSI "); sb_f(b, a->rssi, 1);
+        sb_s(b, "   Seen "); sb_f(b, MAX(0, (now - a->seen_ms) / 1000), 1); sb_s(b, " s");
+        if (a->has_pos) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Position age "); sb_f(b, MAX(0, (now - a->pos_ms) / 1000), 1); sb_s(b, " s   Messages "); sb_thou(b, (s64)a->messages); }
+    } else {
+        b = line_new(0, RGB(110, 115, 130)); sb_s(b, "Click an aircraft for details");
+    }
+    float w = 0, h = pad;
+    for (int i = 0; i < nlines; i++) {
+        int f = line_font[i] == 2 ? ft : line_font[i] == 1 ? fbd : fn;
+        if (line_font[i] != (u8)-1) w = MAX(w, text_width(f, lines[i]));
+        h += line_font[i] == (u8)-1 ? 6 * u : fonts[f].ascent + fonts[f].descent + 2 * u;
+    }
+    w = MAX(w, 230 * u);
+    panel(pad, pad, pad + w + 2 * pad, pad + h + pad * 0.5f);
+    float y = pad + pad;
+    for (int i = 0; i < nlines; i++) {
+        if (line_font[i] == (u8)-1) {
+            fill_rect(FB, V.W, V.H, (int)(2 * pad), (int)(y + 2 * u), (int)(2 * pad + w), (int)(y + 2 * u + u), RGB(200, 205, 215), 1);
+            y += 6 * u;
+            continue;
+        }
+        int f = line_font[i] == 2 ? ft : line_font[i] == 1 ? fbd : fn;
+        draw_text(FB, V.W, V.H, f, 2 * pad, y + fonts[f].ascent - 2 * u, lines[i], line_color[i], 1);
+        y += fonts[f].ascent + fonts[f].descent + 2 * u;
+    }
+}
+
+static void draw_scale_bar(void) {
+    float u = V.dpr;
+    /* nm per device pixel at the view centre latitude */
+    double lat = merc_lat(V.cy);
+    double nm_px = (40075.016686 / 1.852) * cos_(lat * PI / 180) / V.scale;
+    double target = 120 * u * nm_px, step = 1;
+    while (step * 10 <= target) step *= 10;
+    double nice = target >= step * 5 ? step * 5 : target >= step * 2 ? step * 2 : step;
+    float len = (float)(nice / nm_px), x0 = 12 * u, y0 = V.H - 14 * u;
+    int f = font_pick(0, 11 * u);
+    acc_rect(&ACC, x0, y0 - 1.5f * u, x0 + len, y0 + 1.5f * u);
+    acc_rect(&ACC, x0, y0 - 6 * u, x0 + 1.5f * u, y0 + 1.5f * u);
+    acc_rect(&ACC, x0 + len - 1.5f * u, y0 - 6 * u, x0 + len, y0 + 1.5f * u);
+    acc_fill(&ACC, FB, RGB(30, 35, 55), 1);
+    char t[24]; sb_t b; sb_init(&b, t, sizeof(t));
+    if (nice < 1) sb_f(&b, nice, 1); else sb_i(&b, (s64)nice);
+    sb_s(&b, " nm");
+    draw_text_halo(FB, V.W, V.H, f, x0 + len + 6 * u, y0 + 3 * u, t, RGB(30, 35, 55), RGB(255, 255, 255), 1.3f * u);
+}
+
+static void draw_legend(void) {
+    float u = V.dpr, w = 260 * u, h = 8 * u;
+    float x0 = (V.W - w) / 2, y0 = V.H - 26 * u;
+    if (x0 < 160 * u) return;
+    for (int i = 0; i < (int)w; i++) {
+        float alt = 45000.0f * i / w;
+        fill_rect(FB, V.W, V.H, (int)x0 + i, (int)y0, (int)x0 + i + 1, (int)(y0 + h), alt_color(alt), 1);
+    }
+    int f = font_pick(0, 11 * u);
+    static const int ticks[] = { 0, 10000, 20000, 30000, 40000 };
+    for (int k = 0; k < 5; k++) {
+        char t[16]; sb_t b; sb_init(&b, t, sizeof(t));
+        if (ticks[k]) { sb_i(&b, ticks[k] / 1000); sb_s(&b, "k"); } else sb_s(&b, "0 ft");
+        float x = x0 + w * ticks[k] / 45000.0f, tw = text_width(f, t);
+        draw_text_halo(FB, V.W, V.H, f, x - (k ? tw / 2 : 0), y0 + h + fonts[f].ascent + 2 * u, t, RGB(30, 35, 55), RGB(255, 255, 255), 1.2f * u);
+    }
+}
+
+static void draw_footer(void) {
+    float u = V.dpr;
+    int f = font_pick(0, 11 * u);
+    char t[96]; sb_t b; sb_init(&b, t, sizeof(t));
+    if (cursor_x >= 0) {
+        double mx = V.vx0 + cursor_x / V.scale, my = V.vy0 + cursor_y / V.scale;
+        sb_f(&b, merc_lat(my), 4); sb_s(&b, ", "); sb_f(&b, merc_lon(mx), 4); sb_s(&b, "   ");
+    }
+    sb_s(&b, "Map data: Natural Earth");
+    float tw = text_width(f, t);
+    draw_text_halo(FB, V.W, V.H, f, V.W - tw - 10 * u, V.H - 8 * u, t, RGB(50, 55, 75), RGB(255, 255, 255), 1.3f * u);
+}
+
+/* F2: every icon shape on a grid, for checking the converter */
+static int icon_sheet;
+static void draw_icon_sheet(void) {
+    fill_rect(FB, V.W, V.H, 0, 0, V.W, V.H, RGB(245, 245, 245), 1);
+    float cell = 64 * V.dpr;
+    int cols = MAX(1, (int)(V.W / cell)), f = font_pick(0, 11 * V.dpr);
+    static ac_t dummy;
+    for (int i = 0; i < ICON_COUNT; i++) {
+        float x = (i % cols + 0.5f) * cell, y = (i / cols + 0.45f) * cell;
+        dummy.shape = (u8)i; dummy.shape_scale = 1; dummy.has_track = 1; dummy.track = 0;
+        draw_icon(&dummy, x, y, alt_color(8000 + 1000.0f * (i % 30)), RGB(0, 0, 0));
+        char t[8]; sb_t b; sb_init(&b, t, sizeof(t)); sb_i(&b, i);
+        draw_text(FB, V.W, V.H, f, x - cell * 0.45f, y + cell * 0.5f, t, RGB(90, 90, 90), 1);
+    }
+}
+
+static void render_overlay(void) {
+    copy_bytes(FB, BASE, (u32)V.W * (u32)V.H * 4);
+    if (icon_sheet) { draw_icon_sheet(); last_overlay_ms = now_ms; return; }
+    draw_aircraft(now_ms);
+    draw_info(now_ms);
+    draw_buttons();
+    draw_scale_bar();
+    draw_legend();
+    draw_footer();
+    last_overlay_ms = now_ms;
+}
+
+/* ---- navigation ---------------------------------------------------------- */
+static void zoom_at(double dz, double px, double py) {
+    double wx = V.vx0 + px / V.scale, wy = V.vy0 + py / V.scale;
+    V.z += dz;
+    view_update();
+    V.cx = wx - (px - V.W / 2.0) / V.scale;
+    V.cy = wy - (py - V.H / 2.0) / V.scale;
+    view_update();
+    base_dirty = 1;
+}
+
+static void pan_by(double dx, double dy) {
+    V.cx -= dx / V.scale;
+    V.cy -= dy / V.scale;
+    view_update();
+    base_dirty = 1;
+}
+
+static void go_home(void) {
+    if (have_rx) { V.cx = merc_x(rx_lon); V.cy = merc_y(rx_lat); V.z = 7; }
+    else { V.cx = merc_x(-97); V.cy = merc_y(39); V.z = 4; }
+    view_update();
+    base_dirty = 1;
+}
+
+static void press_button(int id) {
+    switch (id) {
+    case B_ZOOM_IN: zoom_at(1, V.W / 2.0, V.H / 2.0); break;
+    case B_ZOOM_OUT: zoom_at(-1, V.W / 2.0, V.H / 2.0); break;
+    case B_LABELS: show_labels = !labels_on(); break;
+    case B_TRAILS: show_all_trails = !show_all_trails; break;
+    case B_HOME: go_home(); break;
+    case B_CLASSIC: js_open(classic_url, slen(classic_url)); break;
+    }
+    overlay_dirty = 1;
+}
+
+/* ---- pointer input (mouse, pen and touch) ---------------------------------- */
+typedef struct { int id, active; double x, y, sx, sy; } ptr_t;
+static ptr_t ptrs[2];
+static int dragging, moved, pinching;
+static double pinch_d, last_click_ms, last_click_x, last_click_y;
+static u32 cur_cursor = 99;
+
+static void set_cursor(u32 c) { if (c != cur_cursor) { cur_cursor = c; js_cursor(c); } }
+
+static ptr_t *ptr_find(int id) {
+    for (int i = 0; i < 2; i++) if (ptrs[i].active && ptrs[i].id == id) return &ptrs[i];
+    return 0;
+}
+static int ptr_count(void) { return ptrs[0].active + ptrs[1].active; }
+static double ptr_dist(void) {
+    double dx = ptrs[0].x - ptrs[1].x, dy = ptrs[0].y - ptrs[1].y;
+    return sqrt_(dx * dx + dy * dy);
+}
+
+static void click(double x, double y) {
+    int b = button_at((float)x, (float)y);
+    if (b) { press_button(b); return; }
+    if (now_ms - last_click_ms < 350 && fabs_(x - last_click_x) < 12 * V.dpr && fabs_(y - last_click_y) < 12 * V.dpr) {
+        zoom_at(1, x, y);
+        last_click_ms = 0;
+        return;
+    }
+    last_click_ms = now_ms; last_click_x = x; last_click_y = y;
+    ac_t *a = ac_hit((float)x, (float)y);
+    selected_addr = a ? a->addr : 0;
+    overlay_dirty = 1;
+}
+
+static void hover(double x, double y) {
+    int b = button_at((float)x, (float)y);
+    if (b != hover_button) { hover_button = b; overlay_dirty = 1; }
+    set_cursor(dragging && moved ? 2 : (b || ac_hit((float)x, (float)y)) ? 1 : 0);
+}
+
+/* kind: 0 down, 1 move, 2 up, 3 cancel, 4 leave */
+EXPORT(pointer)
+void pointer(int kind, int id, double x, double y) {
+    ptr_t *p = ptr_find(id);
+    if (kind == 4) { cursor_x = -1; overlay_dirty = 1; return; }
+    if (kind == 0) {
+        if (!p) {
+            for (int i = 0; i < 2; i++) if (!ptrs[i].active) { p = &ptrs[i]; break; }
+            if (!p) return;
+            p->active = 1; p->id = id;
+        }
+        p->x = p->sx = x; p->y = p->sy = y;
+        if (ptr_count() == 2) { pinching = 1; pinch_d = ptr_dist(); moved = 1; }
+        else { dragging = 1; moved = 0; }
+        return;
+    }
+    if (kind == 1) {
+        cursor_x = x; cursor_y = y;
+        overlay_dirty = 1;
+        if (!p) { hover(x, y); return; }
+        double dx = x - p->x, dy = y - p->y;
+        p->x = x; p->y = y;
+        if (pinching && ptr_count() == 2) {
+            double d = ptr_dist();
+            if (pinch_d > 0 && d > 0) {
+                double mx = (ptrs[0].x + ptrs[1].x) / 2, my = (ptrs[0].y + ptrs[1].y) / 2;
+                pan_by(dx / 2, dy / 2);
+                zoom_at(log_(d / pinch_d) / 0.69314718055994531, mx, my);
+            }
+            pinch_d = d;
+            return;
+        }
+        if (dragging) {
+            if (!moved && fabs_(x - p->sx) + fabs_(y - p->sy) > 4 * V.dpr) moved = 1;
+            if (moved) { pan_by(dx, dy); set_cursor(2); }
+        }
+        return;
+    }
+    if (kind == 2 || kind == 3) {
+        if (!p) return;
+        int was_click = kind == 2 && dragging && !moved && !pinching;
+        p->active = 0;
+        if (!ptr_count()) { dragging = 0; pinching = 0; }
+        else if (pinching) { pinching = 0; dragging = 1; moved = 1; }
+        if (was_click) click(x, y);
+        hover(x, y);
+    }
+}
+
+EXPORT(wheel)
+void wheel(double x, double y, double dy) {
+    zoom_at(CLAMP(-dy / 300.0, -1.0, 1.0), x, y);
+}
+
+/* DOM keyCode values */
+EXPORT(key)
+void key(int code) {
+    double step = 80 * V.dpr;
+    switch (code) {
+    case 187: case 107: case 61: zoom_at(1, V.W / 2.0, V.H / 2.0); break;   /* + = */
+    case 189: case 109: case 173: zoom_at(-1, V.W / 2.0, V.H / 2.0); break; /* - */
+    case 37: pan_by(step, 0); break;
+    case 39: pan_by(-step, 0); break;
+    case 38: pan_by(0, step); break;
+    case 40: pan_by(0, -step); break;
+    case 76: press_button(B_LABELS); break;   /* L */
+    case 84: press_button(B_TRAILS); break;   /* T */
+    case 72: press_button(B_HOME); break;     /* H */
+    case 27: selected_addr = 0; break;        /* Esc */
+    case 113: icon_sheet = !icon_sheet; break;  /* F2 */
+    case 78: {                                  /* N: nearest to the centre */
+        ac_t *best = 0; float bd = 1e30f;
+        for (int i = 0; i < nac; i++) {
+            if (!acs[i].drawn) continue;
+            float dx = acs[i].sx - V.W / 2.0f, dy = acs[i].sy - V.H / 2.0f;
+            if (dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = &acs[i]; }
+        }
+        if (best) selected_addr = best->addr;
+        break;
+    }
+    }
+    overlay_dirty = 1;
+}
+
+/* ---- fetch plumbing ------------------------------------------------------ */
+EXPORT(alloc)
+void *alloc(u32 n) { return xmalloc(n ? n : 1); }
+
+EXPORT(fetched)
+void fetched(u32 id, char *buf, u32 len, int status) {
+    u32 kind = (id >> 24) & 0x7f, idx = id & 0xffffff;
+    int ok = status >= 200 && status < 300 && buf;
+    switch (kind) {
+    case F_AIRCRAFT:
+        ac_inflight = 0;
+        if (ok) { aircraft_update(buf, len, now_ms); fetch_errors = 0; overlay_dirty = 1; }
+        else fetch_errors++;
+        xfree(buf);
+        break;
+    case F_RECEIVER:
+        if (ok) {
+            js_t j; char key[16]; int first = 1;
+            js_init(&j, buf, len);
+            if (js_eat(&j, '{')) {
+                double lat = 0, lon = 0; int hl = 0, hn = 0;
+                while (js_member(&j, &first, key, sizeof(key))) {
+                    int c = js_peek(&j);
+                    if (seq(key, "lat") && c != 'n') { lat = js_num(&j); hl = 1; }
+                    else if (seq(key, "lon") && c != 'n') { lon = js_num(&j); hn = 1; }
+                    else if (seq(key, "refresh") && c != 'n') { double r = js_num(&j); refresh_ms = CLAMP(r, 500, 10000); }
+                    else js_skip(&j);
+                }
+                if (hl && hn) { rx_lat = lat; rx_lon = lon; have_rx = 1; rings_build(); }
+            }
+            {
+                char m[96]; sb_t b; sb_init(&b, m, sizeof(m));
+                sb_s(&b, "plotter: receiver ");
+                if (have_rx) { sb_f(&b, rx_lat, 4); sb_s(&b, ", "); sb_f(&b, rx_lon, 4); }
+                else sb_s(&b, "position not set");
+                logs(m);
+            }
+            go_home();
+        } else {
+            rx_requested = 0;   /* retry later */
+            if (!have_rx && V.z == 3) go_home();
+        }
+        xfree(buf);
+        break;
+    case F_BASEMAP:
+        if (ok) { if (!map_load((const u8 *)buf, len)) logs("plotter: basemap.bin is invalid"); }
+        else logs("plotter: basemap.bin did not load");
+        xfree(buf);   /* decoded into its own arrays */
+        base_dirty = 1;
+        break;
+    case F_DB: case F_TYPES:
+        db_loaded(idx, buf, len, ok);
+        overlay_dirty = 1;
+        break;
+    default:
+        xfree(buf);
+    }
+}
+
+/* ---- lifecycle ----------------------------------------------------------- */
+EXPORT(config_buf)
+char *config_buf(void) { return cfg; }
+
+/* config text: key=value lines (basemap, db, classic) */
+EXPORT(init)
+void init(u32 len) {
+    if (len >= sizeof(cfg)) len = sizeof(cfg) - 1;
+    cfg[len] = 0;
+    char *p = cfg;
+    while (*p) {
+        char *k = p, *v = 0;
+        while (*p && *p != '\n') { if (*p == '=' && !v) { *p = 0; v = p + 1; } p++; }
+        if (*p) *p++ = 0;
+        if (!v) continue;
+        if (seq(k, "basemap")) scpy(basemap_url, v, sizeof(basemap_url));
+        else if (seq(k, "db")) scpy(db_folder, v, sizeof(db_folder));
+        else if (seq(k, "classic")) scpy(classic_url, v, sizeof(classic_url));
+    }
+    acs = xcalloc(MAX_AC * sizeof(ac_t));
+    go_home();
+}
+
+EXPORT(resize)
+void resize(int w, int h, double dpr) {
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (w == V.W && h == V.H && (float)dpr == V.dpr && FB) return;
+    xfree(FB); xfree(BASE); xfree(ACC.a); xfree(ACC.bits);
+    V.W = w; V.H = h; V.dpr = (float)CLAMP(dpr, 0.5, 4);
+    FB = xmalloc((u32)w * (u32)h * 4);
+    BASE = xmalloc((u32)w * (u32)h * 4);
+    ACC.a = xcalloc((u32)(w + 2) * (u32)h * sizeof(float));
+    ACC.w = w; ACC.h = h; ACC.bw = (w + 2 + 31) >> 5;
+    ACC.bits = xcalloc((u32)ACC.bw * (u32)h * 4);
+    acc_reset(&ACC);
+    view_update();
+    layout_buttons();
+    base_dirty = 1;
+}
+
+EXPORT(fb)
+u32 *fb(void) { return FB; }
+
+/* called every animation frame; returns 1 when the framebuffer changed */
+EXPORT(frame)
+int frame(double t) {
+    now_ms = t;
+    if (!FB) return 0;
+    if (!basemap_requested) { basemap_requested = 1; request(F_BASEMAP, 0, basemap_url, 0); }
+    if (!rx_requested && (!last_rx_request || t - last_rx_request > 5000)) {
+        rx_requested = 1; last_rx_request = t;
+        request(F_RECEIVER, 0, "data/receiver.json", 1);
+    }
+    if (!ac_inflight && t - last_ac_request >= refresh_ms) {
+        ac_inflight = 1; last_ac_request = t;
+        request(F_AIRCRAFT, 0, "data/aircraft.json", 1);
+    }
+    if (ac_inflight && t - last_ac_request > 15000) ac_inflight = 0;   /* lost request */
+    db_pump();
+    if (base_dirty) { render_base(); base_dirty = 0; overlay_dirty = 1; }
+    /* aircraft move by dead reckoning, so redraw at ~20 fps when idle */
+    if (overlay_dirty || t - last_overlay_ms > 50) {
+        render_overlay();
+        overlay_dirty = 0;
+        return 1;
+    }
+    return 0;
+}
