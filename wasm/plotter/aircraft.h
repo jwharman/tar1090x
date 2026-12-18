@@ -1,7 +1,7 @@
 /* Aircraft state from data/aircraft.json, the aircraft database, icons and drawing. */
 
 #define MAX_AC 4096
-#define TRAIL 240
+#define TRAIL 512     /* trail points kept per aircraft (thinned, see trail_keep) */
 #define NONICAO 0x1000000u
 
 enum { DB_NEW, DB_WAIT, DB_DONE };
@@ -22,6 +22,11 @@ typedef struct {
     /* trail ring buffer: mercator x, y and altitude (-1 ground, -2 unknown) */
     float *tx, *ty, *talt;
     u16 tn, thead;
+    double tl_ms; float tl_track, tl_alt;   /* last committed trail point */
+    double trail_first_unix;                /* server time of the first live trail point */
+    /* history from chunks, staged until it is merged in front of the trail */
+    float *hb; u16 hn, hcap;
+    double hl_ms, hf_unix; float hl_track, hl_alt;
     /* last drawn screen position */
     float sx, sy, sr;
     u8 drawn;
@@ -34,6 +39,11 @@ static u32 selected_addr;
 static int show_labels = -1;      /* -1 automatic by zoom */
 static int show_all_trails;
 static int hide_tisb;             /* B key / TIS-B button */
+/* aircraft label fields (Options panel) */
+enum { LF_CALLSIGN = 1, LF_REG = 2, LF_TYPE = 4, LF_ROUTE = 8, LF_ALT = 16, LF_SPEED = 32, LF_VS = 64, LF_HDG = 128, LF_SQUAWK = 256 };
+#define LF_DEFAULT (LF_CALLSIGN | LF_ALT | LF_SPEED)
+static u32 label_fields = LF_DEFAULT;
+static const char *route_of(const ac_t *a);   /* routes.h */
 #define C_TISB RGB(225, 30, 125)    /* outline for TIS-B targets */
 static double json_now, last_update_ms, msg_rate;
 static double prev_msgs, prev_msgs_ms;
@@ -65,6 +75,7 @@ static ac_t *ac_get(u32 addr, const char *hex) {
     if (a || nac >= MAX_AC) return a;
     a = &acs[nac];
     float *tx = a->tx, *ty = a->ty, *ta = a->talt;   /* trail buffers are reused per slot */
+    xfree(a->hb);
     zero_bytes(a, sizeof(*a));
     a->tx = tx; a->ty = ty; a->talt = ta;
     if (!a->tx) {
@@ -211,7 +222,7 @@ static dbfile_t types_db;
 static char db_folder[64] = "db2";
 static int types_requested;
 
-enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM };
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES };
 #define NOSTORE 0x80000000u
 static void request(u32 kind, u32 idx, const char *url, int nostore) {
     js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));
@@ -370,14 +381,26 @@ static u32 parse_hex(const char *s, int *nonicao) {
     return v;
 }
 
-static void trail_push(ac_t *a, double mx, double my, float alt) {
-    if (a->tn) {
-        int last = (a->thead + TRAIL - 1) % TRAIL;
-        if (a->tx[last] == (float)mx && a->ty[last] == (float)my) return;
+/* Trails keep a point when the aircraft turns (4 degrees), climbs or descends
+ * (250 ft) or every 20 s; the drawn trail always ends at the live position. */
+static int trail_keep(double dt_ms, float track, float last_track, float alt, float last_alt) {
+    if (dt_ms >= 20000) return 1;
+    if (track >= 0 && last_track >= 0) {
+        float d = track - last_track;
+        if (d > 180) d -= 360;
+        if (d < -180) d += 360;
+        if (d >= 4 || d <= -4) return 1;
     }
+    float da = alt - last_alt;
+    return da >= 250 || da <= -250 || ((alt < 0) != (last_alt < 0));
+}
+
+static void trail_push(ac_t *a, double mx, double my, float alt, float track, double t_ms) {
+    if (a->tn && !trail_keep(t_ms - a->tl_ms, track, a->tl_track, alt, a->tl_alt)) return;
     a->tx[a->thead] = (float)mx; a->ty[a->thead] = (float)my; a->talt[a->thead] = alt;
     a->thead = (u16)((a->thead + 1) % TRAIL);
     if (a->tn < TRAIL) a->tn++;
+    a->tl_ms = t_ms; a->tl_track = track; a->tl_alt = alt;
 }
 
 static void parse_aircraft_obj(js_t *j, double recv_ms) {
@@ -450,7 +473,8 @@ static void parse_aircraft_obj(js_t *j, double recv_ms) {
             a->lat = lat; a->lon = lon;
             a->mx = merc_x(lon); a->my = merc_y(lat);
             a->pos_ms = pms;
-            trail_push(a, a->mx, a->my, ac_alt_key(a));
+            if (!a->tn && json_now > 0) a->trail_first_unix = json_now - seen_pos;
+            trail_push(a, a->mx, a->my, ac_alt_key(a), a->has_track ? a->track : -1, pms);
         }
         a->has_pos = 1;
     }
@@ -558,8 +582,8 @@ static void draw_icon(ac_t *a, float x, float y, u32 fill, u32 outline, float st
     a->drawn = 1;
 }
 
-static void draw_trail(const ac_t *a) {
-    if (a->tn < 2) return;
+static void draw_trail(const ac_t *a, double now) {
+    if (a->tn < 1) return;
     float w = 1.6f * V.dpr;
     u32 cur = 0;
     int have = 0;
@@ -576,7 +600,15 @@ static void draw_trail(const ac_t *a) {
         }
         px = x; py = y;
     }
-    if (have) acc_fill(&ACC, FB, cur, 0.9f);
+    /* last kept point to where the aircraft is now */
+    double mx, my;
+    ac_now_pos(a, now, &mx, &my);
+    float x = (float)((mx - V.vx0) * V.scale), y = (float)((my - V.vy0) * V.scale);
+    u32 c = alt_color(ac_alt_key(a));
+    if (have && c != cur) { acc_fill(&ACC, FB, cur, 0.9f); have = 0; }
+    acc_segment(&ACC, px, py, x, y, w / 2);
+    acc_fill(&ACC, FB, c, 0.9f);
+    (void)have;
 }
 
 static void fmt_alt(sb_t *b, const ac_t *a) {
@@ -604,7 +636,9 @@ static void draw_aircraft(double now) {
         order[k + 1] = v;
     }
     for (int i = 0; i < nac; i++)
-        if ((show_all_trails || acs[i].addr == selected_addr) && acs[i].has_pos) draw_trail(&acs[i]);
+        if ((show_all_trails || acs[i].addr == selected_addr) && acs[i].has_pos
+            && now - acs[i].pos_ms < 60000 && !(hide_tisb && ac_is_tisb(&acs[i]) && acs[i].addr != selected_addr))
+            draw_trail(&acs[i], now);
     int lab = labels_on();
     int lf = font_pick(0, 11 * V.dpr), lfb = font_pick(1, 11.5f * V.dpr);
     for (int oi = 0; oi < n; oi++) {
@@ -629,16 +663,32 @@ static void draw_aircraft(double now) {
             : tisb ? C_TISB : RGB(0, 0, 0);
         draw_icon(a, x, y, ac_color(a, sel), outline, tisb ? 1.8f : 1.0f);
         if (lab || sel) {
-            char l1[24], l2[32]; sb_t b;
+            char l1[48], l2[64], l3[48]; sb_t b;
+            u32 lfm = label_fields;
+            /* line 1: identity */
             sb_init(&b, l1, sizeof(l1));
-            sb_s(&b, a->flight[0] ? a->flight : a->reg[0] ? a->reg : a->hex);
+            if (lfm & LF_CALLSIGN) sb_s(&b, a->flight[0] ? a->flight : (lfm & LF_REG) && a->reg[0] ? "" : a->reg[0] ? a->reg : a->hex);
+            if ((lfm & LF_REG) && a->reg[0] && !seq(a->reg, a->flight)) { if (b.n) sb_s(&b, "  "); sb_s(&b, a->reg); }
+            if ((lfm & LF_TYPE) && a->type[0]) { if (b.n) sb_s(&b, "  "); sb_s(&b, a->type); }
+            /* line 2: flight data */
             sb_init(&b, l2, sizeof(l2));
-            fmt_alt(&b, a);
-            if (a->has_gs && !a->ground) { sb_s(&b, "  "); sb_i(&b, (s64)(a->gs + 0.5f)); sb_s(&b, " kt"); }
-            if (tisb) sb_s(&b, "  TIS-B");
-            float lx = x + a->sr + 3 * V.dpr, ly = y - 1 * V.dpr;
-            draw_text_halo(FB, V.W, V.H, lfb, lx, ly, l1, RGB(15, 15, 25), RGB(255, 255, 255), 1.3f * V.dpr);
-            draw_text_halo(FB, V.W, V.H, lf, lx, ly + fonts[lf].ascent + 1 * V.dpr, l2, RGB(45, 45, 60), RGB(255, 255, 255), 1.3f * V.dpr);
+            if (lfm & LF_ALT) fmt_alt(&b, a);
+            if ((lfm & LF_SPEED) && a->has_gs && !a->ground) { if (b.n) sb_s(&b, "  "); sb_i(&b, (s64)(a->gs + 0.5f)); sb_s(&b, " kt"); }
+            if ((lfm & LF_VS) && a->has_rate && !a->ground && (a->rate >= 100 || a->rate <= -100)) {
+                if (b.n) sb_s(&b, "  ");
+                if (a->rate > 0) sb_c(&b, '+');
+                sb_thou(&b, (s64)a->rate); sb_s(&b, " fpm");
+            }
+            if ((lfm & LF_HDG) && a->has_track) { if (b.n) sb_s(&b, "  "); sb_i(&b, (s64)(a->track + 0.5f)); sb_c(&b, (char)0xb0); }
+            if ((lfm & LF_SQUAWK) && a->squawk[0]) { if (b.n) sb_s(&b, "  "); sb_s(&b, a->squawk); }
+            if (tisb) { if (b.n) sb_s(&b, "  "); sb_s(&b, "TIS-B"); }
+            /* line 3: route */
+            sb_init(&b, l3, sizeof(l3));
+            if (lfm & LF_ROUTE) sb_s(&b, route_of(a));
+            float lx = x + a->sr + 3 * V.dpr, ly = y - 1 * V.dpr, step = fonts[lf].ascent + 1 * V.dpr;
+            if (l1[0]) { draw_text_halo(FB, V.W, V.H, lfb, lx, ly, l1, RGB(15, 15, 25), RGB(255, 255, 255), 1.3f * V.dpr); ly += step; }
+            if (l2[0]) { draw_text_halo(FB, V.W, V.H, lf, lx, ly, l2, RGB(45, 45, 60), RGB(255, 255, 255), 1.3f * V.dpr); ly += step; }
+            if (l3[0]) draw_text_halo(FB, V.W, V.H, lf, lx, ly, l3, RGB(40, 70, 140), RGB(255, 255, 255), 1.3f * V.dpr);
         }
     }
 }

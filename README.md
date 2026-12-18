@@ -19,7 +19,9 @@ The `wasm-plotter` branch makes the default page a map drawn entirely in
 WebAssembly, with the OpenLayers interface kept at `classic.html`. See
 [wasm/README.md](wasm/README.md). Its OpenStreetMap street detail needs the
 tile cache service installed once on the web server:
-[osm-cache/README.md](osm-cache/README.md).
+[osm-cache/README.md](osm-cache/README.md). It has an aircraft list, label
+options, flight routes and trail history at page load, and can be served at
+`/wasm1090/` with `wasm/wasm1090-lighttpd.sh`.
 
 ## NO WARRANTY
 

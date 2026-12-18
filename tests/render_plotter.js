@@ -60,6 +60,8 @@ async function main() {
         log(p, n) { console.log('[wasm]', str(p, n)); },
         cursor() {},
         open(p, n) { console.log('[open]', str(p, n)); },
+        post(id) { setTimeout(() => deliver(id, null, 0)); },   /* no route lookups from here */
+        store(p, n) { console.log('[store]', str(p, n)); },
     };
     const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env });
     X = instance.exports;
@@ -72,7 +74,8 @@ async function main() {
     // PLOTTER_VIEW="lat,lon,zoom" starts the map there (like ?lat=&lon=&zoom= on the page)
     const [vlat, vlon, vz] = (process.env.PLOTTER_VIEW || '').split(',');
     const view = vlat ? `lat=${vlat}\nlon=${vlon}\nzoom=${vz || 10}\n` : '';
-    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\nosm=osm\n${view}`);
+    const settings = process.env.PLOTTER_SETTINGS ? `settings=${process.env.PLOTTER_SETTINGS}\n` : '';
+    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\nosm=osm\nchunks=chunks\n${settings}${view}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(w, h, dpr);

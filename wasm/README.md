@@ -71,17 +71,105 @@ What runs in WebAssembly:
 | tar1090's 92 aircraft icons, chosen by type, type description and category like `getBaseMarker()`, coloured by altitude like `ColorByAlt` | `plotter/icons_data.h` from `markers.js` |
 | Anti-aliased rasterizer (polygons, strokes, discs) and text | `plotter/raster.h`, glyphs in `plotter/font_data.h` |
 | Range rings, receiver, trails, labels, info panel, toolbar, scale bar, altitude legend, TIS-B outline (pink) and source key | `plotter/plotter.c` |
+| Aircraft list, Options panel, label fields, saved settings | `plotter/sidebar.h`, `plotter/aircraft.h` |
+| Trail history at page load, from tar1090's `chunks/` | `plotter/history.h` |
+| Flight routes from the route API the classic map uses | `plotter/routes.h` |
 
 The JavaScript in `index.html` is only the loader that browsers require: it
 instantiates the module, forwards pointer, wheel and key events, copies the
 framebuffer to the canvas, and performs the fetches the module asks for. The
-module imports four functions: `fetch`, `log`, `cursor` and `open`.
+module imports six functions: `fetch`, `post` (route lookups), `log`, `cursor`,
+`open` and `store` (keeps the settings line in `localStorage` under `wasm1090`).
+The loader also reads `defaults.js` and `config.js`, as the classic map does,
+for the route settings.
 
 The page takes the classic map's position parameters, for example
 `index.html?lat=35.4676&lon=-97.5164&zoom=15`. Zoom runs from 2 to 18.
 
 Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `B` show/hide TIS-B, `H` home,
-`N` select the aircraft nearest the centre, `Esc` deselect, `F2` icon test sheet.
+`A` aircraft list, `O` options, `Page Up`/`Page Down` scroll the list,
+`N` select the aircraft nearest the centre, `Esc` close options or deselect, `F2` icon test sheet.
+
+## Aircraft list, labels and options
+
+**List** (or `A`) shows every aircraft received in the last minute: callsign,
+registration, type, route, altitude, speed, track, vertical rate, distance from
+the receiver, squawk and seconds since the last message. A colour chip shows
+the altitude colour; aircraft without a position are grey, TIS-B targets pink
+and emergency squawks red. Click a column title to sort by it (again to reverse),
+click a row to select the aircraft and centre it beside the list. The wheel, a
+drag or `Page Up`/`Page Down` scroll the list. On narrow windows the list starts
+closed and drops columns to fit.
+
+**Options** (or `O`) chooses:
+
+- when labels show: automatically from zoom 8.5, always, or never;
+- the label fields: callsign, registration, type (first line), altitude, speed,
+  vertical rate (shown when climbing or descending), track, squawk (second line)
+  and route (third line);
+- whether to look up flight routes;
+- how much trail history to load when the page opens: off, 30 minutes, 1 hour
+  (default) or 2 hours.
+
+These and the Labels, Trails, TIS-B and List buttons and the sort order are
+kept in the browser for the next visit.
+
+## Trail history
+
+When the page opens, the plotter reads `chunks/chunks.json` and the chunks
+tar1090 already writes for its own history (`INTERVAL`, `HISTORY_SIZE` and
+`CHUNK_SIZE` in `/etc/default/tar1090`), oldest first, and puts the positions of
+aircraft being received now in front of their trails. So the trails start up
+to the chosen time back, not when the page opened. Points are thinned as they
+arrive: one is kept when the aircraft turns 4 degrees, changes altitude by 250
+ft, or every 20 seconds, up to 512 points per aircraft, and the drawn trail
+always ends at the aircraft. The history only reaches as far back as the chunks
+tar1090 lists (on a server with `INTERVAL=5` and `CHUNK_SIZE=20`, 65 chunks of
+about 100 seconds, so a little under two hours), and starts again when the
+tar1090 service restarts, which installing tar1090 does. Nothing has to be
+installed for this.
+
+## Flight routes
+
+Routes come from the same service the classic map uses, `routeApiUrl` in
+`config.js` (by default `https://adsb.im/api/0/routeset`; `http://` is used when
+the page itself is on `http://`, as the classic map does). `useRouteAPI = true`
+in `config.js` turns lookups on by default; Options can turn them on or off per
+browser. Callsigns of aircraft with positions are sent with their positions, at
+most 100 in one request and one request every 30 seconds, as the service asks.
+Answers are kept for 6 hours (30 minutes when the route is unknown) and shown
+as ICAO codes, for example `KOKC - KDFW`. Set `routeApiUrl = ""` in `config.js`
+to disable lookups for everyone. The service decides whether to answer; when it
+refuses, the Route column stays empty and nothing else changes.
+
+## Serving it at /wasm1090/
+
+The page is part of a tar1090 instance, so it is served where the instance is
+(`/tar1090/`). To give it its own address, on a lighttpd server run
+
+```
+sudo bash wasm/wasm1090-lighttpd.sh
+```
+
+from this repository. It writes `/etc/lighttpd/conf-available/89-wasm1090.conf`
+from the instance's `88-tar1090.conf` with every URL moved to `/wasm1090/`
+(the files served stay the same), adds a redirect from the old page address
+(`/tar1090/`, `/tar1090/index.html`, keeping `?lat=&lon=&zoom=`) to
+`/wasm1090/`, enables it and restarts lighttpd. The classic map, `data/` and
+`chunks/` still answer at `/tar1090/` too, so other tools reading them keep
+working. Arguments: `wasm1090-lighttpd.sh [instance] [path]`. Run it again after
+reinstalling tar1090. To undo:
+
+```
+sudo lighty-disable-mod wasm1090
+sudo rm /etc/lighttpd/conf-available/89-wasm1090.conf
+sudo systemctl restart lighttpd
+```
+
+The OpenStreetMap proxy rule matches any `/osm/z/x/y.pbf`, so it needs no change.
+With nginx, copy the instance's `location /tar1090/ ...` blocks to
+`/wasm1090/` with the same `alias` paths and add
+`location = /tar1090/ { return 301 /wasm1090/$is_args$args; }`.
 
 ## OpenStreetMap detail
 

@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
-<title>tar1090</title>
+<title>wasm1090</title>
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #aac8de; }
 canvas { display: block; width: 100vw; height: 100vh; touch-action: none; outline: none; }
@@ -16,17 +16,22 @@ noscript, #fallback { position: absolute; top: 1em; left: 1em; font: 15px sans-s
 <body>
 <canvas id="map" tabindex="0"></canvas>
 <noscript>This map runs in WebAssembly and needs JavaScript enabled to load it. <a href="classic.html">Classic map</a></noscript>
+<script src="defaults.js"></script>
+<script src="config.js"></script>
 <script>
 // The map, its data handling and its UI are all in plotter.wasm (see wasm/plotter/).
 // This loader only hands it a framebuffer canvas, input events and fetches.
 let databaseFolder = "db2";
 (async () => {
     const canvas = document.getElementById('map'), ctx = canvas.getContext('2d');
+    const done = (id, req) => req
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+        .then((b) => { const q = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer, q, b.byteLength).set(new Uint8Array(b)); X.fetched(id, q, b.byteLength, 200); },
+            (e) => X.fetched(id, 0, 0, typeof e === 'number' ? e : 0));
     const env = {
-        fetch: (id, p, n) => fetch(str(p, n), { cache: id & 0x80000000 ? 'no-store' : 'default' })
-            .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
-            .then((b) => { const q = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer, q, b.byteLength).set(new Uint8Array(b)); X.fetched(id, q, b.byteLength, 200); },
-                (e) => X.fetched(id, 0, 0, typeof e === 'number' ? e : 0)),
+        fetch: (id, p, n) => done(id, fetch(str(p, n), { cache: id & 0x80000000 ? 'no-store' : 'default' })),
+        post: (id, p, n, b, bn) => done(id, fetch(str(p, n), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: str(b, bn) })),
+        store: (p, n) => { try { localStorage.setItem('wasm1090', str(p, n)); } catch (e) { /* private mode */ } },
         log: (p, n) => console.log(str(p, n)),
         cursor: (k) => { canvas.style.cursor = ['default', 'pointer', 'grabbing'][k] || 'default'; },
         open: (p, n) => { location.href = str(p, n); },
@@ -36,7 +41,13 @@ let databaseFolder = "db2";
     const X = instance.exports;
     const q = new URLSearchParams(location.search);   // ?lat=&lon=&zoom= like the classic map
     const view = ['lat', 'lon', 'zoom'].filter((k) => /^-?[0-9.]+$/.test(q.get(k) || '')).map((k) => `${k}=${q.get(k)}\n`).join('');
-    const cfg = new TextEncoder().encode(`basemap=basemap.bin\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\n${view}`);
+    // flight routes: the classic map's route API settings from config.js
+    let routes = typeof routeApiUrl === 'string' ? routeApiUrl : '';
+    if (location.protocol === 'http:' && routes === 'https://adsb.im/api/0/routeset') routes = 'http://adsb.im/api/0/routeset';
+    let saved = '';
+    try { saved = (localStorage.getItem('wasm1090') || '').replace(/[^\w=&-]/g, ''); } catch (e) { /* private mode */ }
+    const cfg = new TextEncoder().encode(`basemap=basemap.bin\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
+        + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n${view}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     let w = 0, h = 0;

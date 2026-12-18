@@ -33,6 +33,8 @@ static acc_t ACC;
 #include "icons_data.h"
 #include "map.h"
 #include "aircraft.h"
+#include "history.h"
+#include "routes.h"
 
 static void view_update(void) {
     V.z = CLAMP(V.z, 2.0, 18.0);
@@ -134,7 +136,7 @@ static void render_area(int x0, int y0, int x1, int y1, int labels) {
         nboxes = 0;
         /* keep map labels out from under the info panel, toolbar and bottom legend */
         box_add(0, 0, 270 * u, 130 * u);
-        box_add(V.W - 470 * u, 0, V.W, 42 * u);
+        box_add(V.W - 600 * u, 0, V.W, 42 * u);
         box_add(0, V.H - 34 * u, V.W, V.H);
         int small = font_pick(0, 11 * u);
         if (osm_used) osm_labels(0);
@@ -180,10 +182,12 @@ static int shift_base(void) {
 
 /* ---- UI ----------------------------------------------------------------- */
 typedef struct { float x0, y0, x1, y1; int id; } button_t;
-enum { B_ZOOM_IN = 1, B_ZOOM_OUT, B_LABELS, B_TRAILS, B_TISB, B_HOME, B_CLASSIC };
-static const char *button_names[] = { "", "+", "-", "Labels", "Trails", "TIS-B", "Home", "Classic map" };
-static button_t buttons[8];
+enum { B_ZOOM_IN = 1, B_ZOOM_OUT, B_LABELS, B_TRAILS, B_TISB, B_HOME, B_LIST, B_OPTIONS, B_CLASSIC };
+static const char *button_names[] = { "", "+", "-", "Labels", "Trails", "TIS-B", "Home", "List", "Options", "Classic map" };
+static button_t buttons[10];
 static int nbuttons, hover_button;
+static int show_list = -1;        /* aircraft list; -1: decide by window width at the first resize */
+static int show_options, list_scroll, list_sort = 8 /* C_DIST */, list_desc;
 
 static void panel(float x0, float y0, float x1, float y1) {
     fill_rect(FB, V.W, V.H, (int)x0, (int)y0, (int)x1, (int)y1, RGB(255, 255, 255), 0.92f);
@@ -214,7 +218,8 @@ static void draw_buttons(void) {
     int f = font_pick(1, 12.5f * u), fb = font_pick(1, 16 * u);
     for (int i = 0; i < nbuttons; i++) {
         button_t *b = &buttons[i];
-        int on = (b->id == B_LABELS && labels_on()) || (b->id == B_TRAILS && show_all_trails) || (b->id == B_TISB && !hide_tisb);
+        int on = (b->id == B_LABELS && labels_on()) || (b->id == B_TRAILS && show_all_trails) || (b->id == B_TISB && !hide_tisb)
+            || (b->id == B_LIST && show_list > 0) || (b->id == B_OPTIONS && show_options);
         u32 bg = on ? RGB(40, 80, 170) : b->id == hover_button ? RGB(232, 238, 250) : RGB(255, 255, 255);
         fill_rect(FB, V.W, V.H, (int)b->x0, (int)b->y0, (int)b->x1, (int)b->y1, bg, 0.95f);
         acc_rect(&ACC, b->x0, b->y0, b->x1, b->y1);
@@ -253,7 +258,7 @@ static void draw_info(double now) {
     int fn = font_pick(0, 12.5f * u), fbd = font_pick(1, 12.5f * u), ft = font_pick(1, 16 * u);
     sb_t *b;
     nlines = 0;
-    b = line_new(2, RGB(25, 35, 70)); sb_s(b, "tar1090 WASM plotter");
+    b = line_new(2, RGB(25, 35, 70)); sb_s(b, "wasm1090");
     b = line_new(0, RGB(60, 65, 80));
     sb_i(b, total_ac); sb_s(b, " aircraft, "); sb_i(b, pos_ac); sb_s(b, " with positions");
     b = line_new(0, tisb_ac ? C_TISB : RGB(60, 65, 80));
@@ -323,6 +328,8 @@ static void draw_info(double now) {
         y += fonts[f].ascent + fonts[f].descent + 2 * u;
     }
 }
+
+#include "sidebar.h"
 
 static void draw_scale_bar(void) {
     float u = V.dpr;
@@ -415,6 +422,8 @@ static void render_overlay(void) {
     if (icon_sheet) { draw_icon_sheet(); last_overlay_ms = now_ms; return; }
     draw_aircraft(now_ms);
     draw_info(now_ms);
+    draw_sidebar(now_ms);
+    draw_options();
     draw_buttons();
     draw_scale_bar();
     draw_legend();
@@ -451,9 +460,11 @@ static void press_button(int id) {
     switch (id) {
     case B_ZOOM_IN: zoom_at(1, V.W / 2.0, V.H / 2.0); break;
     case B_ZOOM_OUT: zoom_at(-1, V.W / 2.0, V.H / 2.0); break;
-    case B_LABELS: show_labels = !labels_on(); break;
-    case B_TRAILS: show_all_trails = !show_all_trails; break;
-    case B_TISB: hide_tisb = !hide_tisb; break;
+    case B_LABELS: show_labels = !labels_on(); settings_save(); break;
+    case B_TRAILS: show_all_trails = !show_all_trails; settings_save(); break;
+    case B_TISB: hide_tisb = !hide_tisb; settings_save(); break;
+    case B_LIST: show_list = show_list <= 0; hover_row = -1; settings_save(); break;
+    case B_OPTIONS: show_options = !show_options; hover_opt = -1; break;
     case B_HOME: go_home(); break;
     case B_CLASSIC: js_open(classic_url, slen(classic_url)); break;
     }
@@ -482,6 +493,9 @@ static double ptr_dist(void) {
 static void click(double x, double y) {
     int b = button_at((float)x, (float)y);
     if (b) { press_button(b); return; }
+    if (options_inside((float)x, (float)y)) { options_click((float)y); return; }
+    if (show_options) { show_options = 0; overlay_dirty = 1; }   /* click outside closes it */
+    if (sb_inside((float)x, (float)y)) { sidebar_click((float)x, (float)y); return; }
     if (now_ms - last_click_ms < 350 && fabs_(x - last_click_x) < 12 * V.dpr && fabs_(y - last_click_y) < 12 * V.dpr) {
         zoom_at(1, x, y);
         last_click_ms = 0;
@@ -496,6 +510,12 @@ static void click(double x, double y) {
 static void hover(double x, double y) {
     int b = button_at((float)x, (float)y);
     if (b != hover_button) { hover_button = b; overlay_dirty = 1; }
+    int ho = options_inside((float)x, (float)y) ? options_row_at((float)y) : -1;
+    int in_list = !b && ho < 0 && !options_inside((float)x, (float)y) && sb_inside((float)x, (float)y);
+    int hr = in_list ? sidebar_row_at((float)y) : -1;
+    if (ho != hover_opt || hr != hover_row) { hover_opt = ho; hover_row = hr; overlay_dirty = 1; }
+    if (options_inside((float)x, (float)y)) { set_cursor(ho >= 0 ? 1 : 0); return; }
+    if (in_list) { set_cursor(hr >= 0 || (float)y < sb_head_y1 ? 1 : 0); return; }
     set_cursor(dragging && moved ? 2 : (b || ac_hit((float)x, (float)y)) ? 1 : 0);
 }
 
@@ -511,6 +531,12 @@ void pointer(int kind, int id, double x, double y) {
             p->active = 1; p->id = id;
         }
         p->x = p->sx = x; p->y = p->sy = y;
+        if (ptr_count() == 1 && !button_at((float)x, (float)y)
+            && (options_inside((float)x, (float)y) || sb_inside((float)x, (float)y))) {
+            list_dragging = 1; list_drag_y = y; moved = 0; dragging = 0;
+            return;
+        }
+        if (list_dragging) return;
         if (ptr_count() == 2) { pinching = 1; pinch_d = ptr_dist(); moved = 1; }
         else { dragging = 1; moved = 0; }
         return;
@@ -519,6 +545,15 @@ void pointer(int kind, int id, double x, double y) {
         cursor_x = x; cursor_y = y;
         overlay_dirty = 1;
         if (!p) { hover(x, y); return; }
+        if (list_dragging) {   /* drag the list (touch scrolling) */
+            if (!moved && fabs_(y - p->sy) > 6 * V.dpr) moved = 1;
+            if (moved && sb_row_h > 0) {
+                int rows = (int)((list_drag_y - y) / sb_row_h);
+                if (rows) { sidebar_scroll(rows); list_drag_y -= rows * sb_row_h; }
+            }
+            p->x = x; p->y = y;
+            return;
+        }
         double dx = x - p->x, dy = y - p->y;
         p->x = x; p->y = y;
         if (pinching && ptr_count() == 2) {
@@ -539,6 +574,13 @@ void pointer(int kind, int id, double x, double y) {
     }
     if (kind == 2 || kind == 3) {
         if (!p) return;
+        if (list_dragging) {
+            p->active = 0;
+            list_dragging = 0;
+            if (kind == 2 && !moved) click(x, y);
+            hover(x, y);
+            return;
+        }
         int was_click = kind == 2 && dragging && !moved && !pinching;
         p->active = 0;
         if (!ptr_count()) { dragging = 0; pinching = 0; }
@@ -550,6 +592,8 @@ void pointer(int kind, int id, double x, double y) {
 
 EXPORT(wheel)
 void wheel(double x, double y, double dy) {
+    if (options_inside((float)x, (float)y)) return;
+    if (sb_inside((float)x, (float)y)) { sidebar_scroll(dy > 0 ? 3 : dy < 0 ? -3 : 0); return; }
     zoom_at(CLAMP(-dy / 300.0, -1.0, 1.0), x, y);
 }
 
@@ -568,7 +612,11 @@ void key(int code) {
     case 84: press_button(B_TRAILS); break;   /* T */
     case 66: press_button(B_TISB); break;     /* B: show/hide TIS-B */
     case 72: press_button(B_HOME); break;     /* H */
-    case 27: selected_addr = 0; break;        /* Esc */
+    case 65: press_button(B_LIST); break;     /* A: aircraft list */
+    case 79: press_button(B_OPTIONS); break;  /* O: options */
+    case 33: sidebar_scroll(-sb_visible_rows); break;   /* Page Up / Down: the list */
+    case 34: sidebar_scroll(sb_visible_rows); break;
+    case 27: if (show_options) show_options = 0; else selected_addr = 0; break;   /* Esc */
     case 113: icon_sheet = !icon_sheet; break;  /* F2 */
     case 78: {                                  /* N: nearest to the centre */
         ac_t *best = 0; float bd = 1e30f;
@@ -637,6 +685,14 @@ void fetched(u32 id, char *buf, u32 len, int status) {
     case F_OSM:
         osm_loaded(idx, buf, len, status);
         break;
+    case F_HIST: case F_HIST_LIST:
+        hist_fetched(kind, idx, buf, len, ok);
+        overlay_dirty = 1;
+        break;
+    case F_ROUTES:
+        routes_fetched(buf, len, ok, now_ms);
+        overlay_dirty = 1;
+        break;
     case F_DB: case F_TYPES:
         db_loaded(idx, buf, len, ok);
         overlay_dirty = 1;
@@ -665,6 +721,10 @@ void init(u32 len) {
         else if (seq(k, "db")) scpy(db_folder, v, sizeof(db_folder));
         else if (seq(k, "classic")) scpy(classic_url, v, sizeof(classic_url));
         else if (seq(k, "osm")) scpy(osm_url, v, sizeof(osm_url));
+        else if (seq(k, "chunks")) scpy(chunks_url, v, sizeof(chunks_url));
+        else if (seq(k, "routes")) scpy(routes_url, v, sizeof(routes_url));
+        else if (seq(k, "routes_on")) routes_on = v[0] == '1';
+        else if (seq(k, "settings")) settings_load(v);
         else if (seq(k, "lat") || seq(k, "lon") || seq(k, "zoom")) {
             js_t j; js_init(&j, v, slen(v));
             double d = js_num(&j);
@@ -697,6 +757,7 @@ void resize(int w, int h, double dpr) {
     acc_noclip(&ACC);
     view_update();
     layout_buttons();
+    if (show_list < 0) show_list = V.W >= 900 * V.dpr;
     base_dirty = 1;
 }
 
@@ -720,6 +781,8 @@ int frame(double t) {
     if (ac_inflight && t - last_ac_request > 15000) ac_inflight = 0;   /* lost request */
     db_pump();
     osm_pump();
+    hist_pump();
+    routes_pump(t);
     /* new tiles redraw the base at most ~7 times a second */
     if (osm_dirty && !dragging && t - osm_dirty_ms > 150) { osm_dirty = 0; osm_dirty_ms = t; base_dirty = 1; }
     if (base_partial && !dragging) base_dirty = 1;   /* drag over: full redraw with labels */

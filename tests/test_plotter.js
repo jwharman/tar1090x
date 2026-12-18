@@ -36,7 +36,7 @@ async function main() {
     const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
     const env = {
         fetch(id, p, n) { requests.push(str(p, n)); queue.push([id, str(p, n)]); },
-        log() {}, cursor() {}, open(p, n) { requests.push('open:' + str(p, n)); },
+        log() {}, cursor() {}, open(p, n) { requests.push('open:' + str(p, n)); }, post() {}, store() {},
     };
     const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env });
     X = instance.exports;
@@ -211,7 +211,7 @@ async function osmTest() {
     const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
     const env = {
         fetch(id, p, n) { requests.push(str(p, n)); queue.push([id, str(p, n)]); },
-        log(p, n) { const m = str(p, n); if (/OSM/.test(m)) throw new Error(m); }, cursor() {}, open() {},
+        log(p, n) { const m = str(p, n); if (/OSM/.test(m)) throw new Error(m); }, cursor() {}, open() {}, post() {}, store() {},
     };
     const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env });
     X = instance.exports;
@@ -283,4 +283,134 @@ async function osmTest() {
     console.log(`OSM tile tests passed (${all} tiles, memory ${(mem1 / 1048576).toFixed(1)} MB)`);
 }
 
-main().then(osmTest).catch((e) => { console.error(e); process.exit(1); });
+// ---- trail history, the aircraft list, label options and routes ----
+async function featuresTest() {
+    const W = 1280, H = 800;
+    let X;
+    const queue = [], posts = [], stored = [], logs = [];
+    let tick = 0;
+    const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
+    const env = {
+        fetch(id, p, n) { queue.push([id, str(p, n)]); },
+        post(id, p, n, b, bn) { posts.push({ id, url: str(p, n), body: JSON.parse(str(b, bn)) }); },
+        store(p, n) { stored.push(str(p, n)); },
+        log(p, n) { logs.push(str(p, n)); }, cursor() {}, open() {},
+    };
+    const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env });
+    X = instance.exports;
+    const deliver = (id, body, status = 200) => {
+        if (body == null) { X.fetched(id, 0, 0, status); return; }
+        const b = Buffer.from(body);
+        const q = X.alloc(b.length);
+        new Uint8Array(X.memory.buffer, q, b.length).set(b);
+        X.fetched(id, q, b.length, status);
+    };
+    const NOW = 1700000000;
+    /* history: TEST0 (a00000) flew a straight line 0.3 degrees north-west of the receiver, 10 to 2 minutes ago */
+    const snap = (k) => ({ now: NOW - 600 + k * 5, messages: k, aircraft: [
+        ['a00000', 20000, 300, 90, RX.lat + 0.3, RX.lon - 0.5 + k * 0.004, 0.5, 'adsb_icao', 'TEST0', 10],
+        ['a00001', 'ground', 0, null, RX.lat - 0.3, RX.lon - 0.4, 0.5, 'adsb_icao', null, 10],
+        ['ffffff', 5000, 100, 0, 1, 1, 0.5, 'adsb_icao', null, 10],   /* not received now: ignored */
+    ] });
+    const chunk = (k0) => JSON.stringify({ files: Array.from({ length: 50 }, (_, i) => snap(k0 + i)) });
+    const chunkName = (k) => 'chunk_' + ((NOW - 600 + k * 5) * 1000) + '.gz';
+    const served = [];
+    const pump = () => {
+        while (queue.length) {
+            const [id, url] = queue.shift();
+            served.push(url);
+            if (url === 'basemap.bin') deliver(id, fs.readFileSync(path.join(html, 'basemap.bin')));
+            else if (url === 'data/receiver.json') deliver(id, JSON.stringify({ refresh: 1000, lat: RX.lat, lon: RX.lon }));
+            else if (url === 'data/aircraft.json') deliver(id, aircraftJson(12, tick).replace(/"now":\d+/, '"now":' + (NOW + tick)));
+            else if (url === 'chunks/chunks.json') deliver(id, JSON.stringify({ chunks: ['chunk_1000.gz', chunkName(50), chunkName(100), 'current_large.gz', 'current_small.gz'] }));
+            else if (url === 'chunks/' + chunkName(50)) deliver(id, chunk(0));
+            else if (url === 'chunks/' + chunkName(100)) deliver(id, chunk(50));
+            else if (url === 'chunks/current_large.gz') deliver(id, JSON.stringify({ files: [] }));
+            else deliver(id, null, 404);
+        }
+    };
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\nroutes=http://routes.test/routeset\nroutes_on=1\nsettings=lf=17&tr=1\n');
+    new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
+    X.init(cfg.length);
+    X.resize(W, H, 1);
+    let t = 1000;
+    const step = (n = 1) => { for (let i = 0; i < n; i++) { t += 1100; tick++; X.frame(t); pump(); X.frame(t + 1); } };
+    step(4);
+
+    // history: chunks.json, then the chunks of the last hour (not the old one), oldest first
+    assert.ok(served.includes('chunks/chunks.json'), 'asks for chunks.json');
+    assert.ok(!served.includes('chunks/chunk_1000.gz'), 'skips chunks older than an hour');
+    const ci = [chunkName(50), chunkName(100), 'current_large.gz', 'current_small.gz'].map((n) => served.indexOf('chunks/' + n));
+    assert.ok(ci.every((v, i) => v >= 0 && (!i || v > ci[i - 1])), 'chunks fetched in order: ' + ci);
+    const hl = logs.find((m) => /trail history/.test(m));
+    const pts = hl ? +hl.match(/(\d+) points/)[1] : 0;
+    assert.ok(pts >= 2 && pts < 100, 'history thinned to a few points: ' + hl);
+
+    const fb = () => new Uint32Array(X.memory.buffer, X.fb(), W * H);
+    const rgb = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
+    const count = (x0, y0, x1, y1, test) => {
+        const f = fb(); let n = 0;
+        for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) if (test(rgb(f[y * W + x]))) n++;
+        return n;
+    };
+    const sat = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) > 90;
+    // the history line is north-west of the centre (the list covers the right side); trails are on (tr=1)
+    X.key(72); X.frame(t += 16);
+    for (let i = 0; i < 3; i++) X.wheel(W / 2, H / 2, -300);
+    X.frame(t += 16);
+    const HR = [W / 2 - 200, H / 2 - 120, W / 2 - 15, H / 2 - 15];   /* where the history line is */
+    const histPx = count(...HR, sat);
+    X.key(84); X.frame(t += 16);   /* trails off */
+    const noTrail = count(...HR, sat);
+    X.key(84); X.frame(t += 16);
+    assert.ok(histPx > noTrail + 40, `history trail drawn (${noTrail} -> ${histPx} px)`);
+
+    // the list is open on a wide window: a white panel on the right with dark rows
+    const panelPx = count(W - 500, 70, W - 20, 300, ([r, g, b]) => r > 235 && g > 235 && b > 235);
+    assert.ok(panelPx > 50000, 'aircraft list panel drawn: ' + panelPx);
+    // header click sorts and is saved
+    stored.length = 0;
+    X.pointer(0, 1, W - 590, 87); X.pointer(2, 1, W - 590, 87); X.frame(t += 16);
+    assert.ok(stored.length && /so=0/.test(stored.at(-1)), 'callsign header sorts: ' + stored.at(-1));
+    // clicking a row selects it (dark blue row)
+    const blueRow = () => count(W - 620, 100, W - 20, H - 40, ([r, g, b]) => r === 40 && g === 80 && b === 170);
+    assert.strictEqual(blueRow(), 0);
+    X.pointer(0, 1, W - 450, 130); X.pointer(2, 1, W - 450, 130); X.frame(t += 16);
+    assert.ok(blueRow() > 1000, 'clicked row is selected: ' + blueRow());
+    // the wheel over the list scrolls it, not the map
+    X.wheel(W - 300, 300, 300); X.frame(t += 16);
+    X.key(65); X.frame(t += 16);   /* A closes the list */
+    assert.ok(count(W - 500, 70, W - 20, 300, ([r, g, b]) => r > 235 && g > 235 && b > 235) < panelPx / 2, 'A hides the list');
+    assert.ok(/ls=0/.test(stored.at(-1)), 'list state saved');
+    X.key(65); X.frame(t += 16);
+    X.key(27); X.frame(t += 16);
+
+    // routes: one batched POST of callsigns at most every 30 s
+    assert.strictEqual(posts.length, 1, 'one route request so far');
+    assert.strictEqual(posts[0].url, 'http://routes.test/routeset');
+    assert.ok(posts[0].body.planes.length >= 10 && posts[0].body.planes.every((p) => /^TEST\d+$/.test(p.callsign) && p.lat && p.lng), 'batched callsigns with positions');
+    const answer = JSON.stringify(posts[0].body.planes.map((p) => ({ callsign: p.callsign, _airports: [{ icao: 'KOKC', iata: 'OKC' }, { icao: 'KDFW', iata: 'DFW' }] })));
+    deliver(posts[0].id, answer);
+    // route shown in labels once the Route field is on: Options, then the Route row
+    const routeTxt = () => count(0, 0, W - 640, H, ([r, g, b]) => r === 40 && g === 70 && b === 140);
+    assert.strictEqual(routeTxt(), 0, 'no route text before it is chosen');
+    X.key(79); X.frame(t += 16);   /* O: options */
+    stored.length = 0;
+    const rowY = (i) => 48 + 8 + i * 21 + 10;
+    X.pointer(0, 1, 600, rowY(8)); X.pointer(2, 1, 600, rowY(8)); X.frame(t += 16);   /* "Route" */
+    assert.ok(/lf=25/.test(stored.at(-1)), 'route label field saved: ' + stored.at(-1));
+    X.pointer(0, 1, 600, rowY(2)); X.pointer(2, 1, 600, rowY(2)); X.frame(t += 16);   /* labels "Always" */
+    assert.ok(/lb=1/.test(stored.at(-1)), 'labels always saved: ' + stored.at(-1));
+    X.key(27); X.frame(t += 16);
+    assert.ok(routeTxt() > 30, 'routes drawn in labels: ' + routeTxt());
+    step(5);
+    assert.strictEqual(posts.length, 1, 'no second route request within 30 s');
+
+    // memory stays flat with the list open
+    const mem0 = X.memory.buffer.byteLength;
+    step(200);
+    assert.ok(X.memory.buffer.byteLength <= mem0 + 2 * 1048576, 'memory flat');
+    console.log(`feature tests passed (${pts} history points, ${posts.length} route requests)`);
+}
+
+main().then(osmTest).then(featuresTest).catch((e) => { console.error(e); process.exit(1); });
