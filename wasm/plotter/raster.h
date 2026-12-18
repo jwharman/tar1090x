@@ -15,7 +15,11 @@ typedef struct {
     u32 *bits;       /* one bit per touched cell, bw words per row */
     int w, h, bw;
     int x0, y0, x1, y1;  /* dirty bounds, exclusive maximum */
+    int cx0, cy0, cx1, cy1;  /* acc_fill only paints inside this rectangle */
 } acc_t;
+
+static void acc_clip(acc_t *t, int x0, int y0, int x1, int y1) { t->cx0 = x0; t->cy0 = y0; t->cx1 = x1; t->cy1 = y1; }
+static void acc_noclip(acc_t *t) { acc_clip(t, 0, 0, 1 << 30, 1 << 30); }
 
 /* mark cells a..c (inclusive) of a row as touched */
 static inline void acc_mark(u32 *b, int a, int c) {
@@ -96,23 +100,43 @@ static void acc_seg(acc_t *t, float ax, float ay, float bx, float by) {
 
 /* any edge: split where it leaves [0, w] horizontally and clamp, so coverage to
  * the left of the canvas still flows into column 0 */
+/* Add one polygon edge. Only the clip rectangle (and the buffer) is ever
+ * painted, so the edge is cut to its rows, parts right of it are dropped (they
+ * only affect pixels further right) and parts left of it are moved onto its
+ * left side (same winding for every pixel inside). */
 static void acc_line(acc_t *t, float x0, float y0, float x1, float y1) {
     if (y0 == y1) return;
-    if ((y0 <= 0 && y1 <= 0) || (y0 >= t->h && y1 >= t->h)) return;
     if (x0 != x0 || x1 != x1 || y0 != y0 || y1 != y1) return;
-    float W = (float)t->w;
+    float L = (float)MAX(t->cx0, 0), R = (float)MIN(t->cx1, t->w);
+    float T = (float)MAX(t->cy0, 0), B = (float)MIN(t->cy1, t->h);
+    if (R <= L || B <= T) return;
+    if ((y0 <= T && y1 <= T) || (y0 >= B && y1 >= B) || (x0 >= R && x1 >= R)) return;
+    if (y0 < T || y1 < T) {
+        float xi = x0 + (x1 - x0) * (T - y0) / (y1 - y0);
+        if (y0 < T) { x0 = xi; y0 = T; } else { x1 = xi; y1 = T; }
+    }
+    if (y0 > B || y1 > B) {
+        float xi = x0 + (x1 - x0) * (B - y0) / (y1 - y0);
+        if (y0 > B) { x0 = xi; y0 = B; } else { x1 = xi; y1 = B; }
+    }
+    if (x0 >= R && x1 >= R) return;
     float ts[2]; int nt = 0;
-    if ((x0 < 0) != (x1 < 0)) ts[nt++] = (0 - x0) / (x1 - x0);
-    if ((x0 > W) != (x1 > W)) ts[nt++] = (W - x0) / (x1 - x0);
+    if ((x0 < L) != (x1 < L)) ts[nt++] = (L - x0) / (x1 - x0);
+    if ((x0 > R) != (x1 > R)) ts[nt++] = (R - x0) / (x1 - x0);
     if (nt == 2 && ts[0] > ts[1]) { float k = ts[0]; ts[0] = ts[1]; ts[1] = k; }
     float px = x0, py = y0;
     for (int i = 0; i <= nt; i++) {
         float qx, qy;
         if (i < nt) { qx = x0 + (x1 - x0) * ts[i]; qy = y0 + (y1 - y0) * ts[i]; }
         else { qx = x1; qy = y1; }
-        acc_seg(t, CLAMP(px, 0, W), py, CLAMP(qx, 0, W), qy);
+        if ((px + qx) * 0.5f < R) acc_seg(t, CLAMP(px, L, R), py, CLAMP(qx, L, R), qy);
         px = qx; py = qy;
     }
+}
+
+/* closed shapes wholly outside the painted area add nothing: skip them early */
+static inline int acc_outside(const acc_t *t, float x0, float y0, float x1, float y1) {
+    return x1 <= MAX(t->cx0, 0) || x0 >= MIN(t->cx1, t->w) || y1 <= MAX(t->cy0, 0) || y0 >= MIN(t->cy1, t->h);
 }
 
 /* composite everything accumulated so far in one colour, then clear it.
@@ -121,8 +145,11 @@ static void acc_line(acc_t *t, float x0, float y0, float x1, float y1) {
  * one go (inside them). Cost follows the drawn edges, not the dirty area. */
 static void acc_fill(acc_t *t, u32 *dst, u32 color, float alpha) {
     if (t->x1 <= t->x0 || t->y1 <= t->y0) { acc_reset(t); return; }
-    int stride = t->w + 2, k0 = t->x0 >> 5, k1 = MIN((t->x1 + 31) >> 5, t->bw);
+    int qx0 = MAX(t->cx0, 0), qx1 = MIN(t->cx1, t->w);
+    /* coverage runs on to the clip's right side (edges beyond it are dropped) */
+    int stride = t->w + 2, k0 = t->x0 >> 5, k1 = MIN((MAX(t->x1, qx1) + 31) >> 5, t->bw);
     for (int y = t->y0; y < t->y1; y++) {
+        int rin = y >= t->cy0 && y < t->cy1;
         float *row = t->a + y * stride;
         u32 *bits = t->bits + y * t->bw;
         u32 *out = dst + y * t->w;
@@ -131,18 +158,18 @@ static void acc_fill(acc_t *t, u32 *dst, u32 color, float alpha) {
             u32 m = bits[k];
             int xb = k << 5, xe = MIN(xb + 32, t->w);
             if (!m) {
-                if (s < 0.002f && s > -0.002f) continue;
+                if (!rin || (s < 0.002f && s > -0.002f)) continue;
                 float c = s < 0 ? -s : s;
                 if (c > 1) c = 1;
                 c *= alpha;
-                if (c > 0.004f) for (int x = xb; x < xe; x++) blend(out + x, color, c);
+                if (c > 0.004f) for (int x = MAX(xb, qx0), xe2 = MIN(xe, qx1); x < xe2; x++) blend(out + x, color, c);
                 continue;
             }
             bits[k] = 0;
             for (int i = 0; i < 32; i++) {
                 int x = xb + i;
                 if ((m >> i) & 1) { s += row[x]; row[x] = 0; }
-                if (x >= xe) continue;
+                if (x >= xe || !rin || x < qx0 || x >= qx1) continue;
                 float c = s < 0 ? -s : s;
                 if (c > 1) c = 1;
                 c *= alpha;
@@ -166,6 +193,7 @@ static void acc_quad(acc_t *t, float ax, float ay, float bx, float by, float cx,
 
 /* regular polygon approximating a disc; orientation matches acc_segment quads */
 static void acc_disc(acc_t *t, float cx, float cy, float r, int n) {
+    if (acc_outside(t, cx - r, cy - r, cx + r, cy + r)) return;
     float px = cx + r, py = cy;
     for (int k = 1; k <= n; k++) {
         double s, c;
@@ -181,6 +209,7 @@ static void acc_segment(acc_t *t, float x0, float y0, float x1, float y1, float 
     float dx = x1 - x0, dy = y1 - y0;
     float len = (float)sqrt_(dx * dx + dy * dy);
     if (len < 1e-4f) return;
+    if (acc_outside(t, MIN(x0, x1) - hw, MIN(y0, y1) - hw, MAX(x0, x1) + hw, MAX(y0, y1) + hw)) return;
     float nx = -dy / len * hw, ny = dx / len * hw;
     acc_quad(t, x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny);
 }
@@ -191,7 +220,14 @@ static void acc_stroke(acc_t *t, const float *xy, int n, int closed, float width
     for (int i = 0; i < segs; i++) {
         int j = (i + 1) % n;
         acc_segment(t, xy[2 * i], xy[2 * i + 1], xy[2 * j], xy[2 * j + 1], hw);
-        if (joins && (closed || i > 0)) acc_disc(t, xy[2 * i], xy[2 * i + 1], hw, 8);
+        if (joins && (closed || i > 0)) {
+            /* round join only where the line bends enough to leave a visible notch */
+            int h = i > 0 ? i - 1 : n - 1;
+            float ax = xy[2 * i] - xy[2 * h], ay = xy[2 * i + 1] - xy[2 * h + 1];
+            float bx = xy[2 * j] - xy[2 * i], by = xy[2 * j + 1] - xy[2 * i + 1];
+            float d = ax * bx + ay * by, l2 = (ax * ax + ay * ay) * (bx * bx + by * by);
+            if (d <= 0 || d * d < l2 * (hw > 6 ? 0.9995f : 0.997f)) acc_disc(t, xy[2 * i], xy[2 * i + 1], hw, hw > 6 ? 12 : 8);
+        }
     }
 }
 

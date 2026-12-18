@@ -5,7 +5,7 @@
 //
 // base-url serves data/ and the aircraft database (default: html/ on disk, which
 // has no live data). basemap.bin always comes from html/. Actions run in order
-// after the first data load: zoom:<dz>, pan:<dx>,<dy>, click:<x>,<y>, select-nearest,
+// after the first data load: zoom:<dz>, pan:<dx>,<dy>, click:<x>,<y>, bench[:<frames>], select-nearest,
 // key:<code>, wait:<ms>.
 'use strict';
 const fs = require('fs');
@@ -69,7 +69,10 @@ async function main() {
         const m = /databaseFolder = "([^"]+)"/.exec(page);
         if (m) db = m[1];
     }
-    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\n`);
+    // PLOTTER_VIEW="lat,lon,zoom" starts the map there (like ?lat=&lon=&zoom= on the page)
+    const [vlat, vlon, vz] = (process.env.PLOTTER_VIEW || '').split(',');
+    const view = vlat ? `lat=${vlat}\nlon=${vlon}\nzoom=${vz || 10}\n` : '';
+    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\nosm=osm\n${view}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(w, h, dpr);
@@ -92,6 +95,17 @@ async function main() {
         else if (k === 'click') { X.pointer(0, 1, p, q); X.pointer(2, 1, p, q); }
         else if (k === 'key') X.key(p);
         else if (k === 'wait') await settle(p);
+        else if (k === 'bench') {   /* bench: time full redraws while dragging the map */
+            const n = p || 20, t0 = process.hrtime.bigint();
+            X.pointer(0, 1, w / 2, h / 2);
+            for (let i = 1; i <= n; i++) { X.pointer(1, 1, w / 2 + (i % 2 ? 40 : -40), h / 2); X.frame(now()); }
+            X.pointer(2, 1, w / 2, h / 2);
+            const pan = Number(process.hrtime.bigint() - t0) / 1e6 / n;
+            X.frame(now());   /* the full redraw after the drag */
+            const t1 = process.hrtime.bigint();
+            for (let i = 0; i < 5; i++) { X.wheel(w / 2, h / 2, 0); X.frame(now()); }
+            console.log(`bench: ${pan.toFixed(1)} ms per panning frame, ${(Number(process.hrtime.bigint() - t1) / 1e6 / 5).toFixed(1)} ms per full redraw`);
+        }
         await settle(100);
     }
     const tr = Date.now();

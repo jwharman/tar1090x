@@ -1,0 +1,22 @@
+[Unit]
+Description=OpenStreetMap vector tile cache for the tar1090 WebAssembly plotter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/share/tar1090/osm-cache/tile-cache.py
+User=www-data
+Group=www-data
+CacheDirectory=tar1090-osm
+Environment=OSM_CACHE_DIR=/var/cache/tar1090-osm
+Environment=OSM_CACHE_MAX_GB=20
+Environment=OSM_LISTEN=127.0.0.1:30980
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

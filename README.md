@@ -15,6 +15,12 @@ Provides an improved webinterface for use with ADS-B decoders readsb / dump1090-
 The `readsbeex` branch adds optional UAT/FIS-B layers and browser-side live
 aircraft marker interpolation. See [FISB.md](FISB.md).
 
+The `wasm-plotter` branch makes the default page a map drawn entirely in
+WebAssembly, with the OpenLayers interface kept at `classic.html`. See
+[wasm/README.md](wasm/README.md). Its OpenStreetMap street detail needs the
+tile cache service installed once on the web server:
+[osm-cache/README.md](osm-cache/README.md).
+
 ## NO WARRANTY
 
 See the bottom of this page or the LICENSE for details.

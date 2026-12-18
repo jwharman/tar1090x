@@ -1,7 +1,7 @@
 /*
  * tar1090 WebAssembly plotter: a complete map and aircraft display rendered in
  * WebAssembly. It draws its own base map (Natural Earth, packed into
- * html/basemap.bin), range rings, place labels, aircraft icons, trails, labels
+ * html/basemap.bin, with OpenStreetMap vector tiles for detail from zoom 6), range rings, place labels, aircraft icons, trails, labels
  * and the user interface into an RGBA framebuffer; it parses data/aircraft.json
  * and the aircraft database itself and decides what to fetch and when.
  *
@@ -35,7 +35,7 @@ static acc_t ACC;
 #include "aircraft.h"
 
 static void view_update(void) {
-    V.z = CLAMP(V.z, 2.0, 14.0);
+    V.z = CLAMP(V.z, 2.0, 18.0);
     V.scale = 256.0 * V.dpr * exp_(V.z * 0.69314718055994531);
     double hy = V.H / 2.0 / V.scale;
     V.cy = CLAMP(V.cy, MIN(hy, 0.5), MAX(1 - hy, 0.5));
@@ -49,11 +49,18 @@ static void view_update(void) {
 static char cfg[1024];
 static char basemap_url[128] = "basemap.bin", classic_url[128] = "classic.html";
 static int base_dirty = 1, overlay_dirty = 1;
+/* area of BASE being redrawn: everything, or a strip uncovered while dragging */
+static int reg_x0, reg_y0, reg_x1 = 1 << 30, reg_y1 = 1 << 30, reg_labels = 1;
+static void acc_region(void) { acc_clip(&ACC, reg_x0, reg_y0, reg_x1, reg_y1); }
+static double base_vx0, base_vy0, base_scale;
+static int base_valid, base_partial;
 static double now_ms, last_overlay_ms;
 static double rx_lat, rx_lon;
 static int have_rx, rx_requested, ac_inflight, basemap_requested;
 static double refresh_ms = 1000, last_ac_request, last_rx_request;
 static int fetch_errors;
+static int start_view;      /* lat/lon/zoom given in the config (page URL) */
+static double start_lat = 1000, start_lon = 1000, start_zoom = 0;
 static double cursor_x = -1, cursor_y = -1;
 
 /* ---- range rings and receiver -------------------------------------------- */
@@ -84,6 +91,7 @@ static void draw_rings(void) {
         }
         acc_stroke(&ACC, pts, RING_PTS, 0, 1.1f * u, 0);
         acc_fill(&ACC, BASE, RGB(70, 90, 140), 0.75f);
+        if (!reg_labels) continue;
         char t[16]; sb_t b; sb_init(&b, t, sizeof(t)); sb_i(&b, ring_nm[r]); sb_s(&b, " nm");
         float tw = text_width(f, t);
         draw_text_halo(BASE, V.W, V.H, f, pts[0] - tw / 2, pts[1] - 3 * u, t, RGB(60, 75, 120), RGB(255, 255, 255), 1.3f * u);
@@ -98,26 +106,76 @@ static void draw_rings(void) {
 /* ---- base layer: everything that only changes with the view --------------- */
 #define C_OCEAN RGB(170, 200, 222)
 #define C_LAND RGB(241, 238, 230)
-static void render_base(void) {
-    u32 n = (u32)V.W * (u32)V.H;
-    for (u32 i = 0; i < n; i++) BASE[i] = C_OCEAN | 0xff000000u;
+#include "osm.h"
+
+/* draw the map into BASE inside [x0, x1) x [y0, y1); labels only for a full redraw */
+static void render_area(int x0, int y0, int x1, int y1, int labels) {
+    reg_x0 = x0; reg_y0 = y0; reg_x1 = x1; reg_y1 = y1; reg_labels = labels;
+    fill_rect(BASE, V.W, V.H, x0, y0, x1, y1, C_OCEAN, 1);
+    acc_region();
+    float u = V.dpr;
     if (map_ready) {
-        float u = V.dpr;
         draw_area_layer(V.z < 3.5 ? L_LAND110 : L_LAND50, C_LAND);
         if (V.z >= 3) draw_area_layer(L_LAKES, C_OCEAN);
-        draw_line_layer(V.z < 3.5 ? L_LAND110 : L_LAND50, RGB(120, 150, 175), 0.9f * u, 0.9f, 0);
-        if (V.z >= 3) draw_line_layer(L_LAKES, RGB(130, 160, 185), 0.7f * u, 0.8f, 0);
-        draw_line_layer(L_STATES, RGB(160, 150, 170), 0.9f * u, 0.9f, 0);
-        draw_line_layer(L_BORDERS, RGB(120, 105, 135), 1.5f * u, 1, 0);
+    }
+    osm_draw();   /* OpenStreetMap tiles over the Natural Earth fallback */
+    if (map_ready) {
+        if (!osm_used) {
+            draw_line_layer(V.z < 3.5 ? L_LAND110 : L_LAND50, RGB(120, 150, 175), 0.9f * u, 0.9f, 0);
+            if (V.z >= 3) draw_line_layer(L_LAKES, RGB(130, 160, 185), 0.7f * u, 0.8f, 0);
+        }
+        float fade = V.z >= 10 ? 0.55f : 0.9f;
+        draw_line_layer(L_STATES, RGB(160, 150, 170), 0.9f * u, fade, 0);
+        draw_line_layer(L_BORDERS, RGB(120, 105, 135), 1.5f * u, fade + 0.1f, 0);
         if (V.z >= 4) draw_line_layer(L_ARTCC, RGB(190, 120, 205), 1.0f * u, 0.85f, 6 * u);
     }
     draw_rings();
-    nboxes = 0;
-    if (map_ready) {
-        int big = font_pick(0, 12.5f * V.dpr), small = font_pick(0, 11 * V.dpr);
-        draw_places(L_CITIES, V.z >= 7 ? big : small, RGB(70, 70, 80), RGB(40, 40, 50), 0, 0.0f, 400);
-        draw_places(L_AIRPORTS, small, RGB(60, 90, 170), RGB(40, 60, 130), 1, 0.0f, 200);
+    if (labels) {
+        nboxes = 0;
+        /* keep map labels out from under the info panel, toolbar and bottom legend */
+        box_add(0, 0, 270 * u, 130 * u);
+        box_add(V.W - 470 * u, 0, V.W, 42 * u);
+        box_add(0, V.H - 34 * u, V.W, V.H);
+        int small = font_pick(0, 11 * u);
+        if (osm_used) osm_labels(0);
+        else if (map_ready) draw_places(L_CITIES, V.z >= 7 ? font_pick(0, 12.5f * u) : small, RGB(70, 70, 80), RGB(40, 40, 50), 0, 0.0f, 400);
+        if (map_ready) draw_places(L_AIRPORTS, small, RGB(60, 90, 170), RGB(40, 60, 130), 1, 0.0f, 200);
+        if (osm_used) osm_labels(1);
     }
+    reg_x0 = 0; reg_y0 = 0; reg_x1 = 1 << 30; reg_y1 = 1 << 30; reg_labels = 1;
+    acc_noclip(&ACC);
+}
+
+static void render_base(void) {
+    render_area(0, 0, V.W, V.H, 1);
+    base_vx0 = V.vx0; base_vy0 = V.vy0; base_scale = V.scale;
+    base_valid = 1; base_partial = 0;
+}
+
+/* While dragging: move the finished image by whole pixels and draw only the
+ * strips that come into view (without labels). A full redraw follows the drag. */
+static int shift_base(void) {
+    if (!base_valid || V.scale != base_scale) return 0;
+    int ix = (int)round_((base_vx0 - V.vx0) * V.scale), iy = (int)round_((base_vy0 - V.vy0) * V.scale);
+    if (ix * 2 >= V.W || -ix * 2 >= V.W || iy * 2 >= V.H || -iy * 2 >= V.H) return 0;
+    V.cx += base_vx0 - ix / V.scale - V.vx0;   /* snap so the old image lines up exactly */
+    V.cy += base_vy0 - iy / V.scale - V.vy0;
+    view_update();
+    if (fabs_((base_vx0 - V.vx0) * V.scale - ix) > 0.01 || fabs_((base_vy0 - V.vy0) * V.scale - iy) > 0.01) return 0;
+    if (!ix && !iy) return 1;
+    int W = V.W, H = V.H, dx0 = MAX(0, ix), n = W - (ix < 0 ? -ix : ix);
+    for (int k = 0; k < H; k++) {
+        int y = iy > 0 ? H - 1 - k : k, sy = y - iy;   /* order rows so sources are read before they are overwritten */
+        if (sy < 0 || sy >= H) continue;
+        __builtin_memmove(BASE + y * W + dx0, BASE + sy * W + dx0 - ix, (u32)n * 4);
+    }
+    if (ix > 0) render_area(0, 0, ix, H, 0);
+    if (ix < 0) render_area(W + ix, 0, W, H, 0);
+    if (iy > 0) render_area(0, 0, W, iy, 0);
+    if (iy < 0) render_area(0, H + iy, W, H, 0);
+    base_vx0 = V.vx0; base_vy0 = V.vy0;
+    base_partial = 1;
+    return 1;
 }
 
 /* ---- UI ----------------------------------------------------------------- */
@@ -271,18 +329,22 @@ static void draw_scale_bar(void) {
     /* nm per device pixel at the view centre latitude */
     double lat = merc_lat(V.cy);
     double nm_px = (40075.016686 / 1.852) * cos_(lat * PI / 180) / V.scale;
-    double target = 120 * u * nm_px, step = 1;
+    double target = 120 * u * nm_px;
+    int feet = target < 0.1;   /* street level: label in feet */
+    double unit_px = feet ? nm_px * 6076.12 : nm_px;
+    if (feet) target *= 6076.12;
+    double step = 0.1;
     while (step * 10 <= target) step *= 10;
     double nice = target >= step * 5 ? step * 5 : target >= step * 2 ? step * 2 : step;
-    float len = (float)(nice / nm_px), x0 = 12 * u, y0 = V.H - 14 * u;
+    float len = (float)(nice / unit_px), x0 = 12 * u, y0 = V.H - 14 * u;
     int f = font_pick(0, 11 * u);
     acc_rect(&ACC, x0, y0 - 1.5f * u, x0 + len, y0 + 1.5f * u);
     acc_rect(&ACC, x0, y0 - 6 * u, x0 + 1.5f * u, y0 + 1.5f * u);
     acc_rect(&ACC, x0 + len - 1.5f * u, y0 - 6 * u, x0 + len, y0 + 1.5f * u);
     acc_fill(&ACC, FB, RGB(30, 35, 55), 1);
     char t[24]; sb_t b; sb_init(&b, t, sizeof(t));
-    if (nice < 1) sb_f(&b, nice, 1); else sb_i(&b, (s64)nice);
-    sb_s(&b, " nm");
+    if (nice < 1) sb_f(&b, nice, 1); else sb_thou(&b, (s64)(nice + 0.5));
+    sb_s(&b, feet ? " ft" : " nm");
     draw_text_halo(FB, V.W, V.H, f, x0 + len + 6 * u, y0 + 3 * u, t, RGB(30, 35, 55), RGB(255, 255, 255), 1.3f * u);
 }
 
@@ -327,7 +389,7 @@ static void draw_footer(void) {
         double mx = V.vx0 + cursor_x / V.scale, my = V.vy0 + cursor_y / V.scale;
         sb_f(&b, merc_lat(my), 4); sb_s(&b, ", "); sb_f(&b, merc_lon(mx), 4); sb_s(&b, "   ");
     }
-    sb_s(&b, "Map data: Natural Earth");
+    sb_s(&b, osm_used ? "Map data: OpenStreetMap contributors, OpenMapTiles, Natural Earth" : "Map data: Natural Earth");
     float tw = text_width(f, t);
     draw_text_halo(FB, V.W, V.H, f, V.W - tw - 10 * u, V.H - 8 * u, t, RGB(50, 55, 75), RGB(255, 255, 255), 1.3f * u);
 }
@@ -559,7 +621,7 @@ void fetched(u32 id, char *buf, u32 len, int status) {
                 else sb_s(&b, "position not set");
                 logs(m);
             }
-            go_home();
+            if (!start_view) go_home();
         } else {
             rx_requested = 0;   /* retry later */
             if (!have_rx && V.z == 3) go_home();
@@ -571,6 +633,9 @@ void fetched(u32 id, char *buf, u32 len, int status) {
         else logs("plotter: basemap.bin did not load");
         xfree(buf);   /* decoded into its own arrays */
         base_dirty = 1;
+        break;
+    case F_OSM:
+        osm_loaded(idx, buf, len, status);
         break;
     case F_DB: case F_TYPES:
         db_loaded(idx, buf, len, ok);
@@ -599,9 +664,21 @@ void init(u32 len) {
         if (seq(k, "basemap")) scpy(basemap_url, v, sizeof(basemap_url));
         else if (seq(k, "db")) scpy(db_folder, v, sizeof(db_folder));
         else if (seq(k, "classic")) scpy(classic_url, v, sizeof(classic_url));
+        else if (seq(k, "osm")) scpy(osm_url, v, sizeof(osm_url));
+        else if (seq(k, "lat") || seq(k, "lon") || seq(k, "zoom")) {
+            js_t j; js_init(&j, v, slen(v));
+            double d = js_num(&j);
+            if (seq(k, "lat")) start_lat = d; else if (seq(k, "lon")) start_lon = d; else start_zoom = d;
+        }
     }
+    if (start_lat >= -85 && start_lat <= 85 && start_lon >= -180 && start_lon <= 180) start_view = 1;
     acs = xcalloc(MAX_AC * sizeof(ac_t));
     go_home();
+    if (start_view) {
+        V.cx = merc_x(start_lon); V.cy = merc_y(start_lat);
+        if (start_zoom > 0) V.z = start_zoom;
+        view_update();
+    }
 }
 
 EXPORT(resize)
@@ -617,6 +694,7 @@ void resize(int w, int h, double dpr) {
     ACC.w = w; ACC.h = h; ACC.bw = (w + 2 + 31) >> 5;
     ACC.bits = xcalloc((u32)ACC.bw * (u32)h * 4);
     acc_reset(&ACC);
+    acc_noclip(&ACC);
     view_update();
     layout_buttons();
     base_dirty = 1;
@@ -641,7 +719,14 @@ int frame(double t) {
     }
     if (ac_inflight && t - last_ac_request > 15000) ac_inflight = 0;   /* lost request */
     db_pump();
-    if (base_dirty) { render_base(); base_dirty = 0; overlay_dirty = 1; }
+    osm_pump();
+    /* new tiles redraw the base at most ~7 times a second */
+    if (osm_dirty && !dragging && t - osm_dirty_ms > 150) { osm_dirty = 0; osm_dirty_ms = t; base_dirty = 1; }
+    if (base_partial && !dragging) base_dirty = 1;   /* drag over: full redraw with labels */
+    if (base_dirty) {
+        if (!(dragging && moved && !pinching && shift_base())) render_base();
+        base_dirty = 0; overlay_dirty = 1;
+    }
     /* aircraft move by dead reckoning, so redraw at ~20 fps when idle */
     if (overlay_dirty || t - last_overlay_ms > 50) {
         render_overlay();

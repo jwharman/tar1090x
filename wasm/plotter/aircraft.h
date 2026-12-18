@@ -211,7 +211,7 @@ static dbfile_t types_db;
 static char db_folder[64] = "db2";
 static int types_requested;
 
-enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES };
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM };
 #define NOSTORE 0x80000000u
 static void request(u32 kind, u32 idx, const char *url, int nostore) {
     js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));

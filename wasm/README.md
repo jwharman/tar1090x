@@ -54,7 +54,7 @@ the routines above.
 # WebAssembly plotter (the default page)
 
 `html/index.html` is now a map written entirely in WebAssembly:
-`plotter/plotter.c` builds `html/plotter.wasm` (about 360 KB, 140 KB gzipped),
+`plotter/plotter.c` builds `html/plotter.wasm` (about 410 KB),
 which draws everything into an RGBA framebuffer itself. The previous OpenLayers
 interface is unchanged at `html/classic.html`, linked from the plotter's
 toolbar.
@@ -64,6 +64,7 @@ What runs in WebAssembly:
 | Part | Source |
 | --- | --- |
 | Base map: land, lakes, coastlines, country and state borders, US ARTCC boundaries, city and airport labels with collision avoidance | `plotter/map.h`, data in `html/basemap.bin` |
+| OpenStreetMap detail from zoom 6, worldwide: water, rivers, land cover and land use, protected-area outlines, buildings, runways and taxiways, roads by class with casings, rail; place, water and street names (street and river names follow the road) | `plotter/osm.h`, tiles from the server's `osm/` cache (see below) |
 | Web Mercator view, pan, wheel and pinch zoom, double-click zoom | `plotter/plotter.c` |
 | `data/aircraft.json` and `data/receiver.json` parsing, refresh scheduling, dead reckoning between updates | `plotter/aircraft.h`, `plotter/json.h` |
 | Aircraft database walk (`db-*/<prefix>.js`, `icao_aircraft_types2.js`) | `plotter/aircraft.h` |
@@ -76,8 +77,30 @@ instantiates the module, forwards pointer, wheel and key events, copies the
 framebuffer to the canvas, and performs the fetches the module asks for. The
 module imports four functions: `fetch`, `log`, `cursor` and `open`.
 
+The page takes the classic map's position parameters, for example
+`index.html?lat=35.4676&lon=-97.5164&zoom=15`. Zoom runs from 2 to 18.
+
 Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `B` show/hide TIS-B, `H` home,
 `N` select the aircraft nearest the centre, `Esc` deselect, `F2` icon test sheet.
+
+## OpenStreetMap detail
+
+From zoom 6 the plotter draws OpenStreetMap vector tiles (Mapbox Vector Tile
+format, OpenMapTiles schema, zoom 0-14, overzoomed beyond) over the Natural
+Earth map. It requests `osm/{z}/{x}/{y}.pbf` relative to the page; the
+config line `osm=osm` in `index.html` sets that path (an empty value turns
+the detail off). On the server those requests go to a small caching proxy that
+downloads each tile once from OpenFreeMap and keeps it on disk: install it
+with the steps in [osm-cache/README.md](../osm-cache/README.md). Without it the
+tile requests fail and the plotter keeps showing the Natural Earth map.
+
+In the module, `osm.h` decodes each tile once into compact arrays (16-bit
+coordinates, class codes, names folded to the font's ASCII; names in other
+scripts use OpenMapTiles' `name:latin` transliteration), keeps up to 192
+tiles or 80 MB in an LRU cache, requests at most 6 tiles at a time nearest the
+centre first, and covers a tile that has not arrived with a loaded ancestor.
+Every tile is drawn clipped to its own square so roads line up across tile
+edges.
 
 ## Building the plotter
 
@@ -104,11 +127,19 @@ node tests/test_plotter.js                                   # synthetic data, n
 node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG
 ```
 
-Rendering cost at 1920x1080: about 1 ms for an aircraft-only frame and about
-22 ms when the base map is redrawn (pan and zoom). Edges add signed coverage to
-an accumulation buffer and a per-row bitset of touched cells lets the resolve
-skip untouched runs, so line layers cost their length rather than the screen.
+`render_plotter.js` also takes `PLOTTER_VIEW="lat,lon,zoom"` to start
+somewhere, and a `bench` action that times panning and full redraws.
 
-Known limits: the base map is drawn once, so a view that crosses the
-antimeridian shows ocean on one side; there is no aircraft table or settings
+Rendering cost at 1920x1080 (Node, one core): about 1 ms for an aircraft-only
+frame. While the map is dragged, the finished image is moved by whole pixels
+and only the uncovered strips are drawn, 7-10 ms a frame. A full redraw
+(after a drag, on zoom, or when tiles arrive) takes about 30 ms with the
+Natural Earth map and 75-115 ms at street level in dense cities. Edges add
+signed coverage to an accumulation buffer, edges outside the area being drawn
+are cut away, and a per-row bitset of touched cells lets the resolve skip
+untouched runs, so line layers cost their length rather than the screen.
+
+Known limits: the Natural Earth map is drawn once, so a view that crosses the
+antimeridian shows ocean on one side; labels are not drawn on the strips
+uncovered during a drag (they return when it ends); there is no aircraft table or settings
 page yet (use the classic map for those).

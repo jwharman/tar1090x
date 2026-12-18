@@ -204,7 +204,7 @@ static void draw_line_layer(int id, u32 color, float width, float alpha, float d
 
 /* ---- labels with greedy collision avoidance ------------------------------ */
 typedef struct { float x0, y0, x1, y1; } box_t;
-#define MAX_BOXES 768
+#define MAX_BOXES 2048
 static box_t boxes[MAX_BOXES];
 static int nboxes;
 
