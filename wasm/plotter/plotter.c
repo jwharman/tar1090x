@@ -68,18 +68,21 @@ static double cursor_x = -1, cursor_y = -1;
 
 /* ---- range rings and receiver -------------------------------------------- */
 #define RING_PTS 181
-static const int ring_nm[] = { 50, 100, 150, 200, 250 };
 #define NRINGS 5
+static int ring_step = 50;   /* nm between range rings, 0: none (Options) */
+static int ring_nm[NRINGS];
 static double ring_xy[NRINGS][RING_PTS][2];
 
 static void rings_build(void) {
-    for (int r = 0; r < NRINGS; r++)
+    for (int r = 0; r < NRINGS; r++) {
+        ring_nm[r] = ring_step * (r + 1);
         for (int k = 0; k < RING_PTS; k++) {
             double lat, lon;
             gc_dest(rx_lat, rx_lon, ring_nm[r], 360.0 * k / (RING_PTS - 1), &lat, &lon);
             ring_xy[r][k][0] = merc_x(lon);
             ring_xy[r][k][1] = merc_y(lat);
         }
+    }
 }
 
 static void draw_rings(void) {
@@ -87,7 +90,7 @@ static void draw_rings(void) {
     static float pts[RING_PTS * 2];
     float u = V.dpr;
     int f = font_pick(0, 11 * u);
-    for (int r = 0; r < NRINGS; r++) {
+    for (int r = 0; r < NRINGS && ring_step; r++) {
         for (int k = 0; k < RING_PTS; k++) {
             pts[2 * k] = (float)((ring_xy[r][k][0] - V.vx0) * V.scale);
             pts[2 * k + 1] = (float)((ring_xy[r][k][1] - V.vy0) * V.scale);

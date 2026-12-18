@@ -175,12 +175,21 @@ aircraft to where it will be in 30 seconds, 1, 2 or 3 minutes at its current
 ground speed and track, in the aircraft's altitude colour with a larger dot at
 the end. Off by default; the choice is kept in the browser.
 
+## Range rings
+
+**Range rings** in Options sets the distance between the five rings around the
+receiver: every 10, 25, 50 (the default) or 100 nm, or off. The choice is kept
+in the browser.
+
 ## Dark map
 
-**Dark map** in Options turns the map and the panels dark. Every map colour
+The map is dark by default; **Dark map** in Options turns it light again.
+**Dark map** turns the map and the panels dark. Every map colour
 keeps its hue and saturation and has its lightness inverted, so water stays blue
 and roads and borders keep their colours; aircraft, altitude colours and FIS-B
-weather keep their own colours. The choice is kept in the browser.
+weather keep their own colours. The choice is kept in the browser. Settings
+saved before dark became the default (without `v=2` in the saved line) do not
+keep the old light default.
 
 ## Trail history
 

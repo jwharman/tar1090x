@@ -39,7 +39,7 @@ static u32 selected_addr;
 static int show_labels = -1;      /* -1 automatic by zoom */
 static int show_all_trails;
 static int hide_tisb;             /* B key / TIS-B button */
-static int dark_map;
+static int dark_map = 1;   /* dark by default; Options turns it off */
 static int lead_s;   /* lead lines: seconds ahead along the track, 0 off */              /* dark mode: map and panels */
 #define INK (dark_map ? RGB(230, 233, 240) : RGB(30, 35, 55))
 #define HALO (dark_map ? RGB(20, 22, 30) : RGB(255, 255, 255))

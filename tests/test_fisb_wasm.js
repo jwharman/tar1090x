@@ -99,7 +99,7 @@ async function main() {
     const requests = [];
     const env = { fetch(id, p, n) { requests.push([id, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, post() {}, store(p, n) { stored.push(Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()); }, log() {}, cursor() {}, open() {} };
     ({ instance: { exports: X } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env }));
-    const cfg = Buffer.from(`fisb=1\nfisb_stations=fisb_stations.js\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0\n`);
+    const cfg = Buffer.from(`fisb=1\nfisb_stations=fisb_stations.js\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0&v=2&dk=0\n`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length); X.resize(W, H, 1);
     let t = 1000;
@@ -139,12 +139,12 @@ async function main() {
     // Options: METAR / TAF stations off hides the dots, and is saved
     X.key(79); X.frame(t += 16);
     const opX = W - 10 - 2 * 240 + 240 + 60, rowY = (r) => 48 + 8 + r * 21 + 10;
-    X.pointer(0, 1, opX, rowY(9)); X.pointer(2, 1, opX, rowY(9));
+    X.pointer(0, 1, opX, rowY(15)); X.pointer(2, 1, opX, rowY(15));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
     assert.ok(/fw=\d+/.test(stored.at(-1)) && !(+stored.at(-1).match(/fw=(\d+)/)[1] & 32), 'METAR layer off saved: ' + stored.at(-1));
     assert.ok(count(34, 170, 34, 12) < vfr / 4, 'METAR dots hidden');
     X.key(79); X.frame(t += 16);
-    X.pointer(0, 1, opX, rowY(9)); X.pointer(2, 1, opX, rowY(9));
+    X.pointer(0, 1, opX, rowY(15)); X.pointer(2, 1, opX, rowY(15));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
 
     // dark map: water and land go dark, the weather colours stay

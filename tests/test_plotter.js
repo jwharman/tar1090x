@@ -138,6 +138,25 @@ async function main() {
     const mem1 = X.memory.buffer.byteLength;
     assert.ok(mem1 <= mem0 + 2 * 1048576, `memory grew from ${mem0} to ${mem1}`);
 
+    // the map is dark by default (no saved settings)
+    {
+        const f = new Uint32Array(X.memory.buffer, X.fb(), W * H);
+        let dark = 0; for (const v of f) if ((v & 255) + ((v >> 8) & 255) + ((v >> 16) & 255) < 330) dark++;
+        assert.ok(dark > W * H * 0.5, 'dark map by default: ' + dark);
+    }
+    // range rings: Options, "Every 10 nm" (second column, row 4) draws closer rings, "Off" none
+    {
+        const shot = () => new Uint32Array(X.memory.buffer, X.fb(), W * H).slice();
+        const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+        const rowY = (i) => 48 + 8 + i * 21 + 10, colX = W - 10 - 240 + 60;
+        const ring = (row) => { X.key(79); X.frame(t); X.pointer(0, 1, colX, rowY(row)); X.pointer(2, 1, colX, rowY(row)); X.key(27); X.frame(t); return shot(); };   /* same time: aircraft stay put */
+        X.frame(t += 16);
+        const r50 = ring(6), r10 = ring(4), off = ring(3), again50 = ring(6);
+        assert.ok(diff(r50, r10) > 400, 'ring spacing changes the rings: ' + diff(r50, r10));
+        assert.ok(diff(r50, off) > 400, 'rings off removes them: ' + diff(r50, off));
+        assert.ok(diff(r50, again50) < 50, 'back to 50 nm');
+    }
+
     // resizing reallocates the framebuffer
     X.resize(640, 480, 2); X.frame(t += 16);
     X.resize(W, H, 1); X.frame(t += 16);
@@ -234,7 +253,7 @@ async function osmTest() {
             } else deliver(id, null, 404);
         }
     };
-    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nclassic=classic.html\nosm=osm\nlat=35.47\nlon=-97.52\nzoom=13.5\n');
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nclassic=classic.html\nosm=osm\nlat=35.47\nlon=-97.52\nzoom=13.5\nsettings=v=2&dk=0\n');
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(W, H, 1);
@@ -329,7 +348,7 @@ async function featuresTest() {
             else deliver(id, null, 404);
         }
     };
-    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\nroutes=http://routes.test/routeset\nroutes_on=1\nsettings=lf=17&tr=1\n');
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\nroutes=http://routes.test/routeset\nroutes_on=1\nsettings=lf=17&tr=1&v=2&dk=0\n');
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(W, H, 1);
@@ -409,12 +428,12 @@ async function featuresTest() {
     // lead lines: 3 minutes on draws dots ahead of the aircraft, Off removes them
     const shot = () => new Uint32Array(X.memory.buffer, X.fb(), W * H).slice();
     X.key(79); X.frame(t += 16);
-    X.pointer(0, 1, 440, rowY(7)); X.pointer(2, 1, 440, rowY(7));   /* column 2: "3 minutes" */
+    X.pointer(0, 1, 440, rowY(13)); X.pointer(2, 1, 440, rowY(13));   /* column 2: "3 minutes" */
     assert.ok(/ld=180/.test(stored.at(-1)), 'lead lines saved: ' + stored.at(-1));
     X.key(27); X.frame(t += 16);
     const withLead = shot();
     X.key(79);
-    X.pointer(0, 1, 440, rowY(3)); X.pointer(2, 1, 440, rowY(3));   /* "Off" */
+    X.pointer(0, 1, 440, rowY(9)); X.pointer(2, 1, 440, rowY(9));   /* "Off" */
     assert.ok(/ld=0/.test(stored.at(-1)), 'lead lines off saved');
     X.key(27); X.frame(t);
     const noLead = shot();
