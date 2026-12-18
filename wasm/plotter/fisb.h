@@ -801,57 +801,154 @@ static const u16 grid_pids[8] = { 63, 64, 70, 71, 84, 90, 91, 103 };
 static const u8 grid_keep_min[8] = { 75, 75, 105, 105, 105, 105, 105, 75 };
 static int grid_index(int pid) { for (int i = 0; i < 8; i++) if (grid_pids[i] == pid) return i; return -1; }
 typedef struct { u32 block; u8 gi, scale, south, has_bins; u16 alt; double time_ms, exp_ms; u8 bins[128]; } fblock_t;
+/* Every version of every block is kept (up to GRID_FRAMES product times per
+ * grid), so the map can show any recent frame. fblocks holds the versions,
+ * fver_hash finds one by (grid, block, altitude, time); the view picks the
+ * version drawn for each block at the frame shown (fisb_frame_ms, 0 = live). */
+#define GRID_FRAMES 12
 static fblock_t *fblocks;
 static u32 fblock_n, fblock_cap;
-static s32 *fblock_hash;
-static u32 fblock_hcap;
+static s32 *fver_hash;
+static u32 fver_hcap;
 static u32 block_key(int gi, u32 block, int alt) { return addr_hash(block * 8 + (u32)gi) ^ (u32)alt * 2654435761u; }
-static void fblock_rehash(void) {
+static u32 ver_key(int gi, u32 block, int alt, double t) { return block_key(gi, block, alt) ^ addr_hash((u32)(t / 1000)); }
+static void fver_rehash(void) {
     u32 need = 256;
     while (need < fblock_n * 2 + 16) need <<= 1;
-    if (need != fblock_hcap) { xfree(fblock_hash); fblock_hash = xmalloc(need * 4); fblock_hcap = fblock_hash ? need : 0; }
-    for (u32 i = 0; i < fblock_hcap; i++) fblock_hash[i] = 0;
+    if (need != fver_hcap) { xfree(fver_hash); fver_hash = xmalloc(need * 4); fver_hcap = fver_hash ? need : 0; }
+    for (u32 i = 0; i < fver_hcap; i++) fver_hash[i] = 0;
     for (u32 i = 0; i < fblock_n; i++) {
-        u32 h = block_key(fblocks[i].gi, fblocks[i].block, fblocks[i].alt) & (fblock_hcap - 1);
-        while (fblock_hash[h]) h = (h + 1) & (fblock_hcap - 1);
-        fblock_hash[h] = (s32)i + 1;
+        u32 h = ver_key(fblocks[i].gi, fblocks[i].block, fblocks[i].alt, fblocks[i].time_ms) & (fver_hcap - 1);
+        while (fver_hash[h]) h = (h + 1) & (fver_hcap - 1);
+        fver_hash[h] = (s32)i + 1;
     }
 }
+static fblock_t *fver_find(int gi, u32 block, int alt, double t) {
+    if (!fver_hcap) return 0;
+    for (u32 h = ver_key(gi, block, alt, t) & (fver_hcap - 1); fver_hash[h]; h = (h + 1) & (fver_hcap - 1)) {
+        fblock_t *b = &fblocks[fver_hash[h] - 1];
+        if (b->gi == gi && b->block == block && b->alt == alt && b->time_ms == t) return b;
+    }
+    return 0;
+}
+
+/* the view: for each block, the newest version at or before a time */
+static double fisb_frame_ms;         /* frame shown; 0 = live */
+static s32 *fview_hash;
+static u32 fview_hcap, *fview, fview_n, fview_cap;
+static int fview_valid;
+/* lim[gi]: 0 = any version; below: versions older than lim, else versions current at lim */
+static void fview_build(const double *lim, int below) {
+    u32 need = 256;
+    while (need < fblock_n * 2 + 16) need <<= 1;
+    if (need != fview_hcap) { xfree(fview_hash); fview_hash = xmalloc(need * 4); fview_hcap = fview_hash ? need : 0; }
+    if (fblock_n > fview_cap) { xfree(fview); fview_cap = fblock_n + 1024; fview = xmalloc(fview_cap * 4); }
+    fview_n = 0;
+    if (!fview_hcap || !fview) return;
+    for (u32 i = 0; i < fview_hcap; i++) fview_hash[i] = 0;
+    for (u32 i = 0; i < fblock_n; i++) {
+        fblock_t *b = &fblocks[i];
+        double L = lim[b->gi];
+        if (L > 0 && (below ? b->time_ms >= L : b->time_ms > L || b->exp_ms <= L)) continue;
+        u32 h = block_key(b->gi, b->block, b->alt) & (fview_hcap - 1);
+        for (;; h = (h + 1) & (fview_hcap - 1)) {
+            if (!fview_hash[h]) { fview_hash[h] = (s32)i + 1; break; }
+            fblock_t *o = &fblocks[fview_hash[h] - 1];
+            if (o->gi == b->gi && o->block == b->block && o->alt == b->alt) {
+                if (b->time_ms > o->time_ms) fview_hash[h] = (s32)i + 1;
+                break;
+            }
+        }
+    }
+    for (u32 h = 0; h < fview_hcap; h++) if (fview_hash[h]) fview[fview_n++] = (u32)fview_hash[h] - 1;
+}
+static void fview_update(void) {
+    if (fview_valid) return;
+    double lim[8];
+    for (int g = 0; g < 8; g++) lim[g] = fisb_frame_ms;
+    fview_build(lim, 0);
+    fview_valid = 1;
+}
+/* the block drawn at (grid, block, altitude) in the current view */
 static fblock_t *fblock_find(int gi, u32 block, int alt) {
-    if (!fblock_hcap) return 0;
-    for (u32 h = block_key(gi, block, alt) & (fblock_hcap - 1); fblock_hash[h]; h = (h + 1) & (fblock_hcap - 1)) {
-        fblock_t *b = &fblocks[fblock_hash[h] - 1];
+    fview_update();
+    if (!fview_hcap) return 0;
+    for (u32 h = block_key(gi, block, alt) & (fview_hcap - 1); fview_hash[h]; h = (h + 1) & (fview_hcap - 1)) {
+        fblock_t *b = &fblocks[fview_hash[h] - 1];
         if (b->gi == gi && b->block == block && b->alt == alt) return b;
     }
     return 0;
 }
+
+/* distinct product times of one grid, ascending; returns the count */
+static int grid_times(int gi, double *out, int max) {
+    int n = 0;
+    for (u32 i = 0; i < fblock_n; i++) {
+        if (fblocks[i].gi != gi) continue;
+        double t = fblocks[i].time_ms;
+        int k = 0;
+        while (k < n && out[k] < t) k++;
+        if (k < n && out[k] == t) continue;
+        if (n == max) { if (k == 0) continue; for (int j = 0; j < k - 1; j++) out[j] = out[j + 1]; out[k - 1] = t; continue; }
+        for (int j = n; j > k; j--) out[j] = out[j - 1];
+        out[k] = t; n++;
+    }
+    return n;
+}
+
+/* Drops versions that no kept frame shows: past the newest GRID_FRAMES
+ * product times of its grid, a block keeps only its newest older version. */
+static void grid_prune(void) {
+    double lim[8], t[GRID_FRAMES + 1];
+    int any = 0;
+    for (int g = 0; g < 8; g++) {
+        int n = grid_times(g, t, GRID_FRAMES + 1);
+        lim[g] = n > GRID_FRAMES ? t[n - GRID_FRAMES] : 0;
+        any |= lim[g] > 0;
+    }
+    if (!any) return;
+    fview_build(lim, 1);   /* the newest older version of each block */
+    u8 *keep = xcalloc(fblock_n ? fblock_n : 1);
+    if (!keep) return;
+    for (u32 i = 0; i < fview_n; i++) keep[fview[i]] = 1;
+    u32 w = 0;
+    for (u32 i = 0; i < fblock_n; i++) {
+        double L = lim[fblocks[i].gi];
+        if (L > 0 && fblocks[i].time_ms < L && !keep[i]) continue;
+        if (w != i) fblocks[w] = fblocks[i];
+        w++;
+    }
+    xfree(keep);
+    if (w != fblock_n) { fblock_n = w; fver_rehash(); }
+    fview_valid = 0;
+}
+
 static double grid_newest[8];
 static void store_block(int gi, u32 block, int scale, int south, int alt, const u8 *bins, double time_ms, double now) {
-    fblock_t *b = fblock_find(gi, block, alt);
-    if (b && b->time_ms > time_ms) return;
-    if (!b) {
-        if (fblock_n == fblock_cap) {
-            u32 nc = fblock_cap ? fblock_cap * 2 : 1024;
-            fblock_t *nb = xmalloc(nc * sizeof(fblock_t));
-            if (!nb) return;
-            if (fblocks) { copy_bytes(nb, fblocks, fblock_n * sizeof(fblock_t)); xfree(fblocks); }
-            fblocks = nb; fblock_cap = nc;
-        }
-        b = &fblocks[fblock_n++];
-        b->gi = (u8)gi; b->block = block; b->alt = (u16)alt;
-        if (fblock_n * 2 + 16 > fblock_hcap) fblock_rehash();
-        else {
-            u32 h = block_key(gi, block, alt) & (fblock_hcap - 1);
-            while (fblock_hash[h]) h = (h + 1) & (fblock_hcap - 1);
-            fblock_hash[h] = (s32)fblock_n;
-        }
-    } else if (b->time_ms == time_ms) { b->exp_ms = time_ms + grid_keep_min[gi] * FB_MIN; return; }
+    fblock_t *b = fver_find(gi, block, alt, time_ms);
+    if (b) { b->exp_ms = time_ms + grid_keep_min[gi] * FB_MIN; return; }
+    if (fblock_n == fblock_cap) {
+        u32 nc = fblock_cap ? fblock_cap * 2 : 1024;
+        fblock_t *nb = xmalloc(nc * sizeof(fblock_t));
+        if (!nb) return;
+        if (fblocks) { copy_bytes(nb, fblocks, fblock_n * sizeof(fblock_t)); xfree(fblocks); }
+        fblocks = nb; fblock_cap = nc;
+    }
+    b = &fblocks[fblock_n++];
+    b->gi = (u8)gi; b->block = block; b->alt = (u16)alt;
     b->scale = (u8)scale; b->south = (u8)south;
     b->has_bins = bins != 0;
     if (bins) copy_bytes(b->bins, bins, 128);
     b->time_ms = time_ms; b->exp_ms = time_ms + grid_keep_min[gi] * FB_MIN;
+    if (fblock_n * 2 + 16 > fver_hcap) fver_rehash();
+    else {
+        u32 h = ver_key(gi, block, alt, time_ms) & (fver_hcap - 1);
+        while (fver_hash[h]) h = (h + 1) & (fver_hcap - 1);
+        fver_hash[h] = (s32)fblock_n;
+    }
     if (time_ms > grid_newest[gi]) grid_newest[gi] = time_ms;
     (void)now;
+    fview_valid = 0;
     fisb_dirty = 1;
 }
 static void decode_grid(const u8 *d, u32 len, int pid, double time_ms, double now) {
@@ -993,7 +1090,8 @@ static void fisb_expire(double now) {
     }
     w = 0;
     for (u32 i = 0; i < fblock_n; i++) { if (fblocks[i].exp_ms <= now) { changed = 1; continue; } fblocks[w++] = fblocks[i]; }
-    if (w != fblock_n) { fblock_n = w; fblock_rehash(); }
+    if (w != fblock_n) { fblock_n = w; fver_rehash(); fview_valid = 0; }
+    grid_prune();
     if (changed) fisb_dirty = 1;
 }
 

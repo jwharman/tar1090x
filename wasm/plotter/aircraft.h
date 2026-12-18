@@ -39,7 +39,8 @@ static u32 selected_addr;
 static int show_labels = -1;      /* -1 automatic by zoom */
 static int show_all_trails;
 static int hide_tisb;             /* B key / TIS-B button */
-static int dark_map;              /* dark mode: map and panels */
+static int dark_map;
+static int lead_s;   /* lead lines: seconds ahead along the track, 0 off */              /* dark mode: map and panels */
 #define INK (dark_map ? RGB(230, 233, 240) : RGB(30, 35, 55))
 #define HALO (dark_map ? RGB(20, 22, 30) : RGB(255, 255, 255))
 /* aircraft label fields (Options panel) */
@@ -622,6 +623,33 @@ static void fmt_alt(sb_t *b, const ac_t *a) {
 
 static int labels_on(void) { return show_labels < 0 ? V.z >= 8.5 : show_labels; }
 
+/* dotted line to where the aircraft will be in lead_s seconds at its ground speed and track */
+static void draw_lead(const ac_t *a, double now) {
+    if (!a->has_gs || !a->has_track || a->ground || a->gs < 30 || now - a->pos_ms > 15000) return;
+    double mx, my;
+    ac_now_pos(a, now, &mx, &my);
+    double nm = a->gs * lead_s / 3600, s, c, lat = merc_lat(my), lon = merc_lon(mx);
+    sincos_(a->track * PI / 180, &s, &c);
+    double lat2 = lat + nm * c / 60, lon2 = lon + nm * s / (60 * MAX(0.01, cos_(lat * PI / 180)));
+    float x0 = (float)((mx - V.vx0) * V.scale), y0 = (float)((my - V.vy0) * V.scale);
+    float x1 = (float)((merc_x(lon2) - V.vx0) * V.scale), y1 = (float)((merc_y(lat2) - V.vy0) * V.scale);
+    float dx = x1 - x0, dy = y1 - y0, len = (float)sqrt_(dx * dx + dy * dy), u = V.dpr;
+    if (len < 8 * u) return;
+    if ((x0 < 0 && x1 < 0) || (y0 < 0 && y1 < 0) || (x0 > V.W && x1 > V.W) || (y0 > V.H && y1 > V.H)) return;
+    u32 col = ac_color(a, a->addr == selected_addr);
+    float gap = 6 * u;
+    int dots = (int)(len / gap);
+    if (dots > 4000) dots = 4000;
+    for (int k = 2; k <= dots; k++) {   /* start clear of the icon */
+        float t = k * gap / len, x = x0 + dx * t, y = y0 + dy * t;
+        if (x < -4 || y < -4 || x > V.W + 4 || y > V.H + 4) continue;
+        acc_disc(&ACC, x, y, 1.9f * u, 8); acc_fill(&ACC, FB, dark_map ? RGB(10, 10, 16) : RGB(40, 40, 50), 0.8f);
+        acc_disc(&ACC, x, y, 1.25f * u, 8); acc_fill(&ACC, FB, col, 1);
+    }
+    acc_disc(&ACC, x1, y1, 3.2f * u, 12); acc_fill(&ACC, FB, dark_map ? RGB(10, 10, 16) : RGB(40, 40, 50), 0.85f);
+    acc_disc(&ACC, x1, y1, 2.3f * u, 12); acc_fill(&ACC, FB, col, 1);
+}
+
 static void draw_aircraft(double now) {
     static u16 order[MAX_AC];
     int n = 0;
@@ -642,6 +670,7 @@ static void draw_aircraft(double now) {
         if ((show_all_trails || acs[i].addr == selected_addr) && acs[i].has_pos
             && now - acs[i].pos_ms < 60000 && !(hide_tisb && ac_is_tisb(&acs[i]) && acs[i].addr != selected_addr))
             draw_trail(&acs[i], now);
+    if (lead_s) for (int oi = 0; oi < n; oi++) draw_lead(&acs[order[oi]], now);
     int lab = labels_on();
     int lf = font_pick(0, 11 * V.dpr), lfb = font_pick(1, 11.5f * V.dpr);
     for (int oi = 0; oi < n; oi++) {

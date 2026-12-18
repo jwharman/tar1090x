@@ -91,8 +91,8 @@ The page takes the classic map's position parameters, for example
 
 Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `B` show/hide TIS-B, `H` home,
 `A` aircraft list, `O` options, `Page Up`/`Page Down` scroll the list,
-`N` select the aircraft nearest the centre, `Esc` close options or deselect (aircraft or
-FIS-B item), `F2` icon test sheet.
+`N` select the aircraft nearest the centre, `P` play or pause the weather loop, `Esc` close
+options or deselect (aircraft or FIS-B item), `F2` icon test sheet.
 
 ## Aircraft list, labels and options
 
@@ -150,6 +150,30 @@ uplinks, or inside an advisory area for every notice covering that point; `Esc`
 or a click elsewhere closes it. The info panel counts METARs, PIREPs and notices
 and shows the newest radar time. Nothing here comes from an internet weather
 service, and it is for situational awareness, not flight planning.
+
+### Weather loop
+
+The map keeps the last 12 product times of each gridded layer (radar,
+lightning, cloud tops, icing, turbulence), so they can be played as a loop.
+When a gridded layer is on and there are at least two frames, a bar above the
+altitude legend shows a dot per frame (up to 16, the product times of the
+layers switched on), the frame's UTC time and a play button (or `P`). Playing
+steps through the frames oldest first, 0.6 s each, and holds the newest, which
+is live, for 1.5 s. Click a dot to stop on that frame; click the newest dot to
+go back to live. A frame shows each block as it was at that time, so it is what
+the live map showed then. Only the weather is redrawn for each frame: the map
+under it is kept, so playing costs little.
+
+The weather is live: every uplink is decoded as it arrives, and the map redraws
+the weather at most every 2 seconds when something new came in. Regional NEXRAD
+arrives about every 2.5 minutes over the air, CONUS NEXRAD about every 15.
+
+## Lead lines
+
+**Lead lines (dotted)** in Options draws a dotted line from each airborne
+aircraft to where it will be in 30 seconds, 1, 2 or 3 minutes at its current
+ground speed and track, in the aircraft's altitude colour with a larger dot at
+the end. Off by default; the choice is kept in the browser.
 
 ## Dark map
 

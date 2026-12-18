@@ -397,14 +397,30 @@ async function featuresTest() {
     X.key(79); X.frame(t += 16);   /* O: options */
     stored.length = 0;
     const rowY = (i) => 48 + 8 + i * 21 + 10;
-    X.pointer(0, 1, 600, rowY(8)); X.pointer(2, 1, 600, rowY(8)); X.frame(t += 16);   /* "Route" */
+    X.pointer(0, 1, 200, rowY(8)); X.pointer(2, 1, 200, rowY(8)); X.frame(t += 16);   /* "Route" */
     assert.ok(/lf=25/.test(stored.at(-1)), 'route label field saved: ' + stored.at(-1));
-    X.pointer(0, 1, 600, rowY(2)); X.pointer(2, 1, 600, rowY(2)); X.frame(t += 16);   /* labels "Always" */
+    X.pointer(0, 1, 200, rowY(2)); X.pointer(2, 1, 200, rowY(2)); X.frame(t += 16);   /* labels "Always" */
     assert.ok(/lb=1/.test(stored.at(-1)), 'labels always saved: ' + stored.at(-1));
     X.key(27); X.frame(t += 16);
     assert.ok(routeTxt() > 30, 'routes drawn in labels: ' + routeTxt());
     step(5);
     assert.strictEqual(posts.length, 1, 'no second route request within 30 s');
+
+    // lead lines: 3 minutes on draws dots ahead of the aircraft, Off removes them
+    const shot = () => new Uint32Array(X.memory.buffer, X.fb(), W * H).slice();
+    X.key(79); X.frame(t += 16);
+    X.pointer(0, 1, 440, rowY(7)); X.pointer(2, 1, 440, rowY(7));   /* column 2: "3 minutes" */
+    assert.ok(/ld=180/.test(stored.at(-1)), 'lead lines saved: ' + stored.at(-1));
+    X.key(27); X.frame(t += 16);
+    const withLead = shot();
+    X.key(79);
+    X.pointer(0, 1, 440, rowY(3)); X.pointer(2, 1, 440, rowY(3));   /* "Off" */
+    assert.ok(/ld=0/.test(stored.at(-1)), 'lead lines off saved');
+    X.key(27); X.frame(t);
+    const noLead = shot();
+    let leadPx = 0;
+    for (let i = 0; i < withLead.length; i++) if (withLead[i] !== noLead[i]) leadPx++;
+    assert.ok(leadPx > 300, 'lead line dots drawn: ' + leadPx);
 
     // memory stays flat with the list open
     const mem0 = X.memory.buffer.byteLength;

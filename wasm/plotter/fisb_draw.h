@@ -67,9 +67,10 @@ static void draw_grid_product(int gi, const u32 *colors, int cmask, float alpha,
     double vn = merc_lat(V.vy0 + reg_y0 / V.scale), vs = merc_lat(V.vy0 + MIN(reg_y1, V.H) / V.scale);
     double vw = merc_lon(V.vx0 + reg_x0 / V.scale), ve = merc_lon(V.vx0 + MIN(reg_x1, V.W) / V.scale);
     int levels = gi == 2 || gi == 3 || gi == 5 || gi == 6, has63 = 0;
-    if (gi == 1) for (u32 i = 0; i < fblock_n && !has63; i++) has63 = fblocks[i].gi == 0;
-    for (u32 i = 0; i < fblock_n; i++) {
-        fblock_t *b = &fblocks[i];
+    fview_update();
+    if (gi == 1) for (u32 i = 0; i < fview_n && !has63; i++) has63 = fblocks[fview[i]].gi == 0;
+    for (u32 i = 0; i < fview_n; i++) {
+        fblock_t *b = &fblocks[fview[i]];
         if (b->gi != gi || !b->has_bins) continue;
         if (levels && b->alt != fisb_alt) continue;
         double north, west, blat, blon;
@@ -432,9 +433,70 @@ static const char *fisb_dump(void) {
         sb_c(&b, '\n'); ds_s(s, line);
     }
     int counts[8] = { 0 };
-    for (u32 i = 0; i < fblock_n; i++) counts[fblocks[i].gi]++;
+    double live[8] = { 0 }, keep = fisb_frame_ms;
+    fview_build(live, 0); fview_valid = 0;
+    for (u32 i = 0; i < fview_n; i++) counts[fblocks[fview[i]].gi]++;
+    fisb_frame_ms = keep;
+    { int nt = 0; double t[GRID_FRAMES + 1]; for (int g = 0; g < 8; g++) nt = MAX(nt, grid_times(g, t, GRID_FRAMES + 1)); sb_init(&b, line, sizeof(line)); sb_s(&b, "F "); sb_i(&b, nt); sb_s(&b, " "); sb_i(&b, (s64)fblock_n); sb_c(&b, '\n'); ds_s(s, line); }
     for (int g = 0; g < 8; g++) { sb_init(&b, line, sizeof(line)); sb_s(&b, "G "); sb_i(&b, grid_pids[g]); sb_c(&b, ' '); sb_i(&b, counts[g]); sb_c(&b, '\n'); ds_s(s, line); }
     for (int i = 0; i < MAX_FSTATIONS; i++) if (fstations[i].used) { sb_init(&b, line, sizeof(line)); sb_s(&b, "S "); sb_f(&b, fstations[i].lat, 4); sb_c(&b, ','); sb_f(&b, fstations[i].lon, 4); sb_c(&b, '\n'); ds_s(s, line); }
     if (!s->p) ds_c(s, 0);
     return s->p;
 }
+
+/* ---- time loop for the gridded layers --------------------------------------- */
+/* The frames are the product times of the gridded layers switched on (times
+ * within 90 s of each other are one frame), newest last; the newest is live. */
+#define MAX_FRAMES 16
+static const u32 grid_layer[8] = { FL_RADAR, FL_RADAR, FL_ICING, FL_ICING, FL_CLOUDS, FL_TURB, FL_TURB, FL_LIGHTNING };
+static double ftimes[MAX_FRAMES];
+static int ftimes_n, fplaying, fframe = -1;   /* fframe -1: live */
+static double fplay_ms;
+static int fisb_redraw;                        /* weather changed but not the map */
+
+static void frames_update(void) {
+    double all[8 * (GRID_FRAMES + 1)], t[GRID_FRAMES + 1];
+    int n = 0;
+    for (int g = 0; g < 8; g++) {
+        if (!(fisb_layers & grid_layer[g])) continue;
+        int k = grid_times(g, t, GRID_FRAMES + 1);
+        for (int i = 0; i < k; i++) all[n++] = t[i];
+    }
+    for (int i = 1; i < n; i++) { double v = all[i]; int j = i; while (j > 0 && all[j - 1] > v) { all[j] = all[j - 1]; j--; } all[j] = v; }
+    double merged[8 * (GRID_FRAMES + 1)];
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        if (m && all[i] - merged[m - 1] < 90000) merged[m - 1] = all[i];
+        else merged[m++] = all[i];
+    }
+    int from = m > MAX_FRAMES ? m - MAX_FRAMES : 0;
+    double shown = fframe >= 0 && fframe < ftimes_n ? ftimes[fframe] : 0;
+    ftimes_n = m - from;
+    for (int i = 0; i < ftimes_n; i++) ftimes[i] = merged[from + i];
+    if (fframe >= 0) {   /* stay on the frame shown, or the nearest */
+        int best = -1;
+        for (int i = 0; i < ftimes_n; i++) if (ftimes[i] <= shown + 1) best = i;
+        fframe = best < 0 ? 0 : best;
+        if (fframe >= ftimes_n - 1 && !fplaying) fframe = -1;
+    }
+    if (ftimes_n < 2) { fframe = -1; fplaying = 0; }
+}
+
+static void frame_select(int i) {
+    if (i >= ftimes_n - 1 || i < 0) i = -1;
+    if (i == fframe) return;
+    fframe = i;
+    double t = i < 0 ? 0 : ftimes[i];
+    if (t != fisb_frame_ms) { fisb_frame_ms = t; fview_valid = 0; fisb_redraw = 1; }
+}
+
+/* called every frame: advance the loop; newest frame held longer */
+static void frames_tick(double t) {
+    if (!fplaying || ftimes_n < 2) return;
+    int at = fframe < 0 ? ftimes_n - 1 : fframe;
+    if (t - fplay_ms < (at == ftimes_n - 1 ? 1500 : 600)) return;
+    fplay_ms = t;
+    frame_select(at == ftimes_n - 1 ? 0 : at + 1);
+}
+
+static int grids_shown(void) { return fisb_on && (fisb_layers & (FL_RADAR | FL_LIGHTNING | FL_CLOUDS | FL_ICING | FL_TURB)) && ftimes_n >= 2; }

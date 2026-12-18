@@ -27,7 +27,7 @@ typedef struct {
 } view_t;
 
 static view_t V = { 0, 0, 1, 0.5, 0.5, 3, 0, 0, 0 };
-static u32 *FB, *BASE;
+static u32 *FB, *BASE, *MAPBUF;   /* MAPBUF: BASE before the weather, for redrawing only the weather */
 static acc_t ACC;
 
 #include "icons_data.h"
@@ -166,9 +166,21 @@ static void render_area(int x0, int y0, int x1, int y1, int labels) {
         if (osm_used) osm_labels(1);
     }
     if (dark_map) dark_rect(BASE, x0, y0, x1, y1);
+    if (MAPBUF) for (int y = MAX(y0, 0); y < MIN(y1, V.H); y++) copy_bytes(MAPBUF + y * V.W + MAX(x0, 0), BASE + y * V.W + MAX(x0, 0), (u32)(MIN(x1, V.W) - MAX(x0, 0)) * 4);
     acc_region();
     fisb_draw();   /* weather keeps its own colours */
     reg_x0 = 0; reg_y0 = 0; reg_x1 = 1 << 30; reg_y1 = 1 << 30; reg_labels = 1;
+    acc_noclip(&ACC);
+}
+
+/* the weather alone changed (a loop frame, new radar): redraw it over the saved map */
+static void render_weather(void) {
+    if (!MAPBUF || !base_valid || base_partial || base_scale != V.scale || base_vx0 != V.vx0 || base_vy0 != V.vy0) { base_dirty = 1; return; }
+    copy_bytes(BASE, MAPBUF, (u32)V.W * (u32)V.H * 4);
+    reg_x0 = 0; reg_y0 = 0; reg_x1 = V.W; reg_y1 = V.H; reg_labels = 1;
+    acc_region();
+    fisb_draw();
+    reg_x0 = 0; reg_y0 = 0; reg_x1 = 1 << 30; reg_y1 = 1 << 30;
     acc_noclip(&ACC);
 }
 
@@ -194,6 +206,7 @@ static int shift_base(void) {
         int y = iy > 0 ? H - 1 - k : k, sy = y - iy;   /* order rows so sources are read before they are overwritten */
         if (sy < 0 || sy >= H) continue;
         __builtin_memmove(BASE + y * W + dx0, BASE + sy * W + dx0 - ix, (u32)n * 4);
+        if (MAPBUF) __builtin_memmove(MAPBUF + y * W + dx0, MAPBUF + sy * W + dx0 - ix, (u32)n * 4);
     }
     if (ix > 0) render_area(0, 0, ix, H, 0);
     if (ix < 0) render_area(W + ix, 0, W, H, 0);
@@ -505,6 +518,50 @@ static void draw_icon_sheet(void) {
     }
 }
 
+/* the weather loop: play/pause, a dot for each frame, the frame's time */
+static float pl_x0, pl_y0, pl_x1, pl_y1, pl_tx0, pl_tx1;
+static void draw_player(void) {
+    pl_x1 = 0;
+    if (!grids_shown()) return;
+    float u = V.dpr, w = MIN(430 * u, V.W - 20 * u), h = 30 * u;
+    pl_x0 = (V.W - w) / 2; pl_x1 = pl_x0 + w; pl_y1 = V.H - 42 * u; pl_y0 = pl_y1 - h;
+    panel(pl_x0, pl_y0, pl_x1, pl_y1);
+    float cy = (pl_y0 + pl_y1) / 2, bx = pl_x0 + 12 * u;
+    u32 blue = RGB(40, 80, 170);
+    if (fplaying) {
+        fill_rect(FB, V.W, V.H, (int)bx, (int)(cy - 6 * u), (int)(bx + 4 * u), (int)(cy + 6 * u), blue, 1);
+        fill_rect(FB, V.W, V.H, (int)(bx + 8 * u), (int)(cy - 6 * u), (int)(bx + 12 * u), (int)(cy + 6 * u), blue, 1);
+    } else {
+        float tri[6] = { bx, cy - 7 * u, bx + 12 * u, cy, bx, cy + 7 * u };
+        acc_poly(&ACC, tri, 3); acc_fill(&ACC, FB, blue, 1);
+    }
+    int f = font_pick(0, 12 * u);
+    pl_tx0 = pl_x0 + 40 * u; pl_tx1 = pl_x1 - 150 * u;
+    fill_rect(FB, V.W, V.H, (int)pl_tx0, (int)(cy - 1 * u), (int)pl_tx1, (int)(cy + 1 * u), RGB(170, 175, 190), 1);
+    int cur = fframe < 0 ? ftimes_n - 1 : fframe;
+    for (int i = 0; i < ftimes_n; i++) {
+        float x = pl_tx0 + (pl_tx1 - pl_tx0) * i / (ftimes_n - 1), r = i == cur ? 5.5f * u : 3 * u;
+        acc_disc(&ACC, x, cy, r, 16); acc_fill(&ACC, FB, i == cur ? blue : RGB(120, 130, 160), 1);
+    }
+    char t[40]; sb_t b; sb_init(&b, t, sizeof(t));
+    if (fframe < 0) sb_s(&b, "Live ");
+    fmt_utc(&b, ftimes[cur], 0);
+    sb_s(&b, "  "); sb_i(&b, cur + 1); sb_c(&b, '/'); sb_i(&b, ftimes_n);
+    draw_text(FB, V.W, V.H, f, pl_tx1 + 14 * u, cy + fonts[f].ascent / 2.0f - u, t, RGB(30, 35, 55), 1);
+}
+static int player_inside(float x, float y) { return pl_x1 > 0 && x >= pl_x0 && x < pl_x1 && y >= pl_y0 && y < pl_y1; }
+static void player_toggle(void) {
+    if (ftimes_n < 2) return;
+    fplaying = !fplaying;
+    if (fplaying) { fplay_ms = now_ms; frame_select(0); }
+}
+static void player_click(float x) {
+    if (x < pl_tx0 - 6 * V.dpr) { player_toggle(); return; }
+    float k = (x - pl_tx0) / (pl_tx1 - pl_tx0) * (ftimes_n - 1);
+    fplaying = 0;
+    frame_select(CLAMP((int)(k + 0.5f), 0, ftimes_n - 1));
+}
+
 static void render_overlay(void) {
     copy_bytes(FB, BASE, (u32)V.W * (u32)V.H * 4);
     if (icon_sheet) { draw_icon_sheet(); last_overlay_ms = now_ms; return; }
@@ -515,6 +572,7 @@ static void render_overlay(void) {
     draw_sidebar(now_ms);
     draw_options();
     draw_buttons();
+    draw_player();
     if (dark_map) {
         for (int i = 0; i < nui; i++) dark_rect(FB, (int)ui_rects[i][0], (int)ui_rects[i][1], (int)ui_rects[i][2] + 1, (int)ui_rects[i][3] + 1);
         sidebar_chips(now_ms);   /* altitude colours stay true */
@@ -588,6 +646,7 @@ static void click(double x, double y) {
     int b = button_at((float)x, (float)y);
     if (b) { press_button(b); return; }
     if (options_inside((float)x, (float)y)) { options_click((float)x, (float)y); return; }
+    if (player_inside((float)x, (float)y)) { player_click((float)x); return; }
     if (show_options) { show_options = 0; overlay_dirty = 1; }   /* click outside closes it */
     if (sb_inside((float)x, (float)y)) { sidebar_click((float)x, (float)y); return; }
     if (now_ms - last_click_ms < 350 && fabs_(x - last_click_x) < 12 * V.dpr && fabs_(y - last_click_y) < 12 * V.dpr) {
@@ -611,6 +670,7 @@ static void hover(double x, double y) {
     int hr = in_list ? sidebar_row_at((float)y) : -1;
     if (ho != hover_opt || hr != hover_row) { hover_opt = ho; hover_row = hr; overlay_dirty = 1; }
     if (options_inside((float)x, (float)y)) { set_cursor(ho >= 0 ? 1 : 0); return; }
+    if (player_inside((float)x, (float)y)) { set_cursor(1); return; }
     if (in_list) { set_cursor(hr >= 0 || (float)y < sb_head_y1 ? 1 : 0); return; }
     set_cursor(dragging && moved ? 2 : (b || ac_hit((float)x, (float)y) || fisb_hit((float)x, (float)y, 0) == 1) ? 1 : 0);
 }
@@ -710,6 +770,7 @@ void key(int code) {
     case 72: press_button(B_HOME); break;     /* H */
     case 65: press_button(B_LIST); break;     /* A: aircraft list */
     case 79: press_button(B_OPTIONS); break;  /* O: options */
+    case 80: if (grids_shown()) player_toggle(); break;   /* P: play the weather loop */
     case 33: sidebar_scroll(-sb_visible_rows); break;   /* Page Up / Down: the list */
     case 34: sidebar_scroll(sb_visible_rows); break;
     case 27: if (show_options) show_options = 0; else { selected_addr = 0; fsel = 0; } break;   /* Esc */
@@ -849,10 +910,11 @@ void resize(int w, int h, double dpr) {
     if (w < 1) w = 1;
     if (h < 1) h = 1;
     if (w == V.W && h == V.H && (float)dpr == V.dpr && FB) return;
-    xfree(FB); xfree(BASE); xfree(ACC.a); xfree(ACC.bits);
+    xfree(FB); xfree(BASE); xfree(MAPBUF); xfree(ACC.a); xfree(ACC.bits);
     V.W = w; V.H = h; V.dpr = (float)CLAMP(dpr, 0.5, 4);
     FB = xmalloc((u32)w * (u32)h * 4);
     BASE = xmalloc((u32)w * (u32)h * 4);
+    MAPBUF = fisb_on ? xmalloc((u32)w * (u32)h * 4) : 0;
     ACC.a = xcalloc((u32)(w + 2) * (u32)h * sizeof(float));
     ACC.w = w; ACC.h = h; ACC.bw = (w + 2 + 31) >> 5;
     ACC.bits = xcalloc((u32)ACC.bw * (u32)h * 4);
@@ -900,15 +962,18 @@ int frame(double t) {
         if (t - fisb_last_expire_frame > 10000) { fisb_last_expire_frame = t; fisb_expire(fb_wall()); }
         /* new products and advisories starting or ending redraw the map at most every 2 s */
         if ((fisb_dirty || t - fisb_redraw_ms > 60000) && !dragging && t - fisb_redraw_ms > 2000) {
-            fisb_dirty = 0; fisb_redraw_ms = t; base_dirty = 1; overlay_dirty = 1;
+            fisb_dirty = 0; fisb_redraw_ms = t; fisb_redraw = 1; overlay_dirty = 1;
+            frames_update();
         }
+        frames_tick(t);
     }
     /* new tiles redraw the base at most ~7 times a second */
     if (osm_dirty && !dragging && t - osm_dirty_ms > 150) { osm_dirty = 0; osm_dirty_ms = t; base_dirty = 1; }
     if (base_partial && !dragging) base_dirty = 1;   /* drag over: full redraw with labels */
+    if (fisb_redraw && !base_dirty && !dragging) { fisb_redraw = 0; render_weather(); overlay_dirty = 1; }
     if (base_dirty) {
         if (!(dragging && moved && !pinching && shift_base())) render_base();
-        base_dirty = 0; overlay_dirty = 1;
+        base_dirty = 0; overlay_dirty = 1; fisb_redraw = 0;
     }
     /* aircraft move by dead reckoning, so redraw at ~20 fps when idle */
     if (overlay_dirty || t - last_overlay_ms > 50) {

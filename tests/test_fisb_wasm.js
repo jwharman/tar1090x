@@ -72,11 +72,11 @@ function airmet() {
     return apdu(11, 18, 40, [8 << 4, 1 << 4, ...loc, 0].concat(all));
 }
 // NEXRAD CONUS (64), scale 1, block over Oklahoma City: heavy rain (6) in the first row
-function radar() {
-    const row = Math.floor(35.6 * 15), col = Math.floor((360 - 98) / 0.8), block = row * 450 + col;
+function radar(minute = 50, lon = -98) {
+    const row = Math.floor(35.6 * 15), col = Math.floor((360 + lon) / 0.8), block = row * 450 + col;
     const d = [0x80 | (1 << 4) | (block >> 16), (block >> 8) & 255, block & 255];
     d.push(((32 - 1) << 3) | 6, ((32 - 1) << 3) | 0, ((32 - 1) << 3) | 0, ((32 - 1) << 3) | 0);
-    return apdu(64, 18, 50, d);
+    return apdu(64, 18, minute, d);
 }
 const uplinks = [uplink([textApdu]), uplink([airmet()]), uplink([radar()])];
 // stations: KOKC and KTUL, navaid OKC (variation 3 east is digit (3+21)/1.5 = 16 -> 'g')
@@ -139,17 +139,17 @@ async function main() {
     // Options: METAR / TAF stations off hides the dots, and is saved
     X.key(79); X.frame(t += 16);
     const opX = W - 10 - 2 * 240 + 240 + 60, rowY = (r) => 48 + 8 + r * 21 + 10;
-    X.pointer(0, 1, opX, rowY(1)); X.pointer(2, 1, opX, rowY(1));
+    X.pointer(0, 1, opX, rowY(9)); X.pointer(2, 1, opX, rowY(9));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
     assert.ok(/fw=\d+/.test(stored.at(-1)) && !(+stored.at(-1).match(/fw=(\d+)/)[1] & 32), 'METAR layer off saved: ' + stored.at(-1));
     assert.ok(count(34, 170, 34, 12) < vfr / 4, 'METAR dots hidden');
     X.key(79); X.frame(t += 16);
-    X.pointer(0, 1, opX, rowY(1)); X.pointer(2, 1, opX, rowY(1));
+    X.pointer(0, 1, opX, rowY(9)); X.pointer(2, 1, opX, rowY(9));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
 
     // dark map: water and land go dark, the weather colours stay
     X.key(79); X.frame(t += 16);
-    X.pointer(0, 1, W - 10 - 480 + 60, rowY(22)); X.pointer(2, 1, W - 10 - 480 + 60, rowY(22));
+    X.pointer(0, 1, opX, rowY(1)); X.pointer(2, 1, opX, rowY(1));
     X.key(27); X.frame(t += 16);
     assert.ok(/dk=1/.test(stored.at(-1)), 'dark map saved');
     let dark = 0; for (const v of fb()) if (((v & 255) + ((v >> 8) & 255) + ((v >> 16) & 255)) < 330) dark++;
@@ -165,6 +165,21 @@ async function main() {
     let changed = 0; const now = fb(); for (let y = 140; y < 400; y++) for (let x = 10; x < 400; x++) if (now[y * W + x] !== before[y * W + x]) changed++;
     assert.ok(changed > 3000, 'details panel opened: ' + changed);
     X.key(27); X.frame(t += 16);
+
+    // the loop: an older radar frame further west; P plays from the oldest frame
+    const reddish = (x0, x1) => { const f = fb(); let n = 0; for (let y = 0; y < H; y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) { const v = f[y * W + x]; const r = v & 255; if (r > 120 && r > 2.5 * ((v >> 8) & 255) && r > 2.5 * ((v >> 16) & 255)) n++; } return n; };
+    /* scale-1 blocks are 4 degrees wide: the older one reaches west of the newer, the newer east of the older */
+    const westX = Math.round(lx(-99.6) - 60), eastX = Math.round(lx(-98) + 380);
+    feed(uplink([radar(35, -99.6)]));
+    for (let i = 0; i < 3; i++) X.frame(t += 2100);
+    assert.match(str(X.fisb_debug()), /^F 2 /m, 'two radar frames kept');
+    const liveEast = reddish(eastX, eastX + 20);
+    assert.ok(liveEast > 50, 'newest frame drawn live: ' + liveEast);
+    X.key(80); X.frame(t += 16); X.frame(t += 16);
+    assert.ok(reddish(westX, westX + 20) > 50 && reddish(eastX, eastX + 20) < liveEast / 2, 'older frame shown while playing');
+    X.frame(t += 700); X.frame(t += 16);
+    assert.ok(reddish(eastX, eastX + 20) > 50, 'loop moved on to the newest frame');
+    X.key(80); X.frame(t += 16);
 
     // memory stays flat with uplinks repeating
     const mem0 = X.memory.buffer.byteLength;
