@@ -62,6 +62,13 @@ The companion `fisb-console.html` page displays the decoded stream as it arrives
 labels cached replay separately from live messages, and maintains current-state
 lists for observations, advisories, gridded products, and ground stations.
 
+## WebAssembly map
+
+The default page (the WebAssembly map, `index.html`) uses the same setting and
+stream: with `FisbEnabled = true` it decodes the uplinks in WebAssembly and
+draws them itself, with layer options and a dark map. See
+[wasm/README.md](wasm/README.md#fis-b-weather-uat).
+
 ## Smooth live movement
 
 The readsbeex branch optionally interpolates only the displayed aircraft marker
@@ -107,6 +114,7 @@ node --check html/fisb.js
 node --check html/fisbLayers.js
 node tests/test_fisb_decoder.js
 node tests/test_fisb_layers.js
+node tests/test_fisb_wasm.js
 ```
 
 ## Safe deployment

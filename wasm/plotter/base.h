@@ -38,6 +38,11 @@ void *memmove(void *d, const void *s, size_t n) {
     else { dp += n; sp += n; while (n--) *--dp = *--sp; }
     return d;
 }
+int memcmp(const void *a, const void *b, size_t n) {
+    const u8 *p = a, *q = b;
+    for (; n; n--, p++, q++) if (*p != *q) return *p - *q;
+    return 0;
+}
 void *memset(void *d, int c, size_t n) {
     u8 *dp = d;
     while (n--) *dp++ = (u8)c;

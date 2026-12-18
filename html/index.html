@@ -46,8 +46,13 @@ let databaseFolder = "db2";
     if (location.protocol === 'http:' && routes === 'https://adsb.im/api/0/routeset') routes = 'http://adsb.im/api/0/routeset';
     let saved = '';
     try { saved = (localStorage.getItem('wasm1090') || '').replace(/[^\w=&-]/g, ''); } catch (e) { /* private mode */ }
+    // FIS-B weather from the readsbee bridge's stream, as the classic map uses it (FISB.md)
+    const fisbUrl = typeof FisbEnabled !== 'undefined' && FisbEnabled && typeof FisbEventsUrl === 'string' ? FisbEventsUrl : '';
+    const fisbStations =
+        'fisb_stations.js';
     const cfg = new TextEncoder().encode(`basemap=basemap.bin\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
-        + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n${view}`);
+        + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n`
+        + `fisb=${fisbUrl ? 1 : 0}\nfisb_stations=${fisbStations}\nepoch=${Date.now() - performance.now()}\n${view}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     let w = 0, h = 0;
@@ -58,6 +63,16 @@ let databaseFolder = "db2";
     };
     addEventListener('resize', size);
     size();
+    if (fisbUrl) {   // each event: {"hex": one 552-byte uplink, "received_ms": ...}
+        const enc = new TextEncoder();
+        new EventSource(fisbUrl).onmessage = (e) => {
+            let m;
+            try { m = JSON.parse(e.data); } catch (err) { return; }
+            if (typeof m.hex !== 'string' || m.hex.length !== 1104) return;
+            enc.encodeInto(m.hex, new Uint8Array(X.memory.buffer, X.fisb_buf(), 1104));
+            X.fisb(1104, typeof m.received_ms === 'number' ? m.received_ms : Date.now());
+        };
+    }
     const at = (e, f) => { const d = devicePixelRatio || 1; f(e.offsetX * d, e.offsetY * d); };
     canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); canvas.focus(); at(e, (x, y) => X.pointer(0, e.pointerId, x, y)); };
     canvas.onpointermove = (e) => at(e, (x, y) => X.pointer(1, e.pointerId, x, y));

@@ -48,7 +48,7 @@ async function main() {
             const url = str(p, n);
             stats.requests.push(url);
             const job = (async () => {
-                if (url.endsWith('.bin') || !base) {
+                if (url.endsWith('.bin') || url === 'fisb_stations.js' || !base) {
                     const f = path.join(html, url.split('?')[0]);
                     return fs.existsSync(f) ? [fs.readFileSync(f), 200] : [null, 404];
                 }
@@ -75,10 +75,22 @@ async function main() {
     const [vlat, vlon, vz] = (process.env.PLOTTER_VIEW || '').split(',');
     const view = vlat ? `lat=${vlat}\nlon=${vlon}\nzoom=${vz || 10}\n` : '';
     const settings = process.env.PLOTTER_SETTINGS ? `settings=${process.env.PLOTTER_SETTINGS}\n` : '';
-    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\nosm=osm\nchunks=chunks\n${settings}${view}`);
+    // PLOTTER_FISB=events.jsonl replays captured /fisb/events lines (one JSON object each)
+    const fisbFile = process.env.PLOTTER_FISB;
+    const fisbCfg = fisbFile ? `fisb=1\nfisb_stations=fisb_stations.js\nepoch=${Date.now() - 1000}\n` : '';
+    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\nosm=osm\nchunks=chunks\n${fisbCfg}${settings}${view}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(w, h, dpr);
+    if (fisbFile) {
+        const events = fs.readFileSync(fisbFile, 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch (e) { return {}; } });
+        const last = Math.max(...events.map((e) => e.received_ms || 0));
+        for (const e of events) {
+            if (typeof e.hex !== 'string' || e.hex.length !== 1104) continue;
+            new Uint8Array(X.memory.buffer, X.fisb_buf(), 1104).set(Buffer.from(e.hex, 'latin1'));
+            X.fisb(1104, e.received_ms - last + Date.now());   /* as if received just now */
+        }
+    }
     const t0 = Date.now();
     const now = () => 1000 + Date.now() - t0;
     const settle = async (ms) => {

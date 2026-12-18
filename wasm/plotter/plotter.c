@@ -57,6 +57,7 @@ static void acc_region(void) { acc_clip(&ACC, reg_x0, reg_y0, reg_x1, reg_y1); }
 static double base_vx0, base_vy0, base_scale;
 static int base_valid, base_partial;
 static double now_ms, last_overlay_ms;
+static double fisb_last_expire_frame, fisb_redraw_ms;
 static double rx_lat, rx_lon;
 static int have_rx, rx_requested, ac_inflight, basemap_requested;
 static double refresh_ms = 1000, last_ac_request, last_rx_request;
@@ -109,6 +110,26 @@ static void draw_rings(void) {
 #define C_OCEAN RGB(170, 200, 222)
 #define C_LAND RGB(241, 238, 230)
 #include "osm.h"
+#include "fisb.h"
+#include "fisb_draw.h"
+
+/* Dark mode: invert lightness and keep hue and saturation (c + L' - L per
+ * channel), with the new lightness squeezed into 22..221 so land, water and
+ * text keep their contrast without going black or white. */
+static void dark_rect(u32 *buf, int x0, int y0, int x1, int y1) {
+    x0 = MAX(x0, 0); y0 = MAX(y0, 0); x1 = MIN(x1, V.W); y1 = MIN(y1, V.H);
+    for (int y = y0; y < y1; y++) {
+        u32 *p = buf + y * V.W;
+        for (int x = x0; x < x1; x++) {
+            u32 v = p[x];
+            int r = v & 255, g = (v >> 8) & 255, b = (v >> 16) & 255;
+            int mx = MAX(r, MAX(g, b)), mn = MIN(r, MIN(g, b)), l = (mx + mn) >> 1;
+            int d = 22 + (((255 - l) * 200) >> 8) - l;
+            r = CLAMP(r + d, 0, 255); g = CLAMP(g + d, 0, 255); b = CLAMP(b + d, 0, 255);
+            p[x] = (v & 0xff000000u) | (u32)r | ((u32)g << 8) | ((u32)b << 16);
+        }
+    }
+}
 
 /* draw the map into BASE inside [x0, x1) x [y0, y1); labels only for a full redraw */
 static void render_area(int x0, int y0, int x1, int y1, int labels) {
@@ -144,6 +165,9 @@ static void render_area(int x0, int y0, int x1, int y1, int labels) {
         if (map_ready) draw_places(L_AIRPORTS, small, RGB(60, 90, 170), RGB(40, 60, 130), 1, 0.0f, 200);
         if (osm_used) osm_labels(1);
     }
+    if (dark_map) dark_rect(BASE, x0, y0, x1, y1);
+    acc_region();
+    fisb_draw();   /* weather keeps its own colours */
     reg_x0 = 0; reg_y0 = 0; reg_x1 = 1 << 30; reg_y1 = 1 << 30; reg_labels = 1;
     acc_noclip(&ACC);
 }
@@ -189,7 +213,14 @@ static int nbuttons, hover_button;
 static int show_list = -1;        /* aircraft list; -1: decide by window width at the first resize */
 static int show_options, list_scroll, list_sort = 8 /* C_DIST */, list_desc;
 
+/* panels and buttons drawn this frame, recoloured together for dark mode */
+static float ui_rects[48][4];
+static int nui;
+static void ui_rect(float x0, float y0, float x1, float y1) {
+    if (nui < 48) { ui_rects[nui][0] = x0; ui_rects[nui][1] = y0; ui_rects[nui][2] = x1; ui_rects[nui][3] = y1; nui++; }
+}
 static void panel(float x0, float y0, float x1, float y1) {
+    ui_rect(x0, y0, x1, y1);
     fill_rect(FB, V.W, V.H, (int)x0, (int)y0, (int)x1, (int)y1, RGB(255, 255, 255), 0.92f);
     acc_rect(&ACC, x0, y0, x1, y1);
     acc_rect(&ACC, x1 - V.dpr, y0 + V.dpr, x0 + V.dpr, y1 - V.dpr); /* mirrored inner rect = hole */
@@ -222,6 +253,7 @@ static void draw_buttons(void) {
             || (b->id == B_LIST && show_list > 0) || (b->id == B_OPTIONS && show_options);
         u32 bg = on ? RGB(40, 80, 170) : b->id == hover_button ? RGB(232, 238, 250) : RGB(255, 255, 255);
         fill_rect(FB, V.W, V.H, (int)b->x0, (int)b->y0, (int)b->x1, (int)b->y1, bg, 0.95f);
+        ui_rect(b->x0, b->y0, b->x1, b->y1);
         acc_rect(&ACC, b->x0, b->y0, b->x1, b->y1);
         acc_rect(&ACC, b->x1 - u, b->y0 + u, b->x0 + u, b->y1 - u);
         acc_fill(&ACC, FB, RGB(140, 150, 175), 1);
@@ -253,6 +285,7 @@ static sb_t *line_new(int font, u32 color) {
     return &b;
 }
 
+static float info_y1;
 static void draw_info(double now) {
     float u = V.dpr, pad = 10 * u;
     int fn = font_pick(0, 12.5f * u), fbd = font_pick(1, 12.5f * u), ft = font_pick(1, 16 * u);
@@ -267,6 +300,7 @@ static void draw_info(double now) {
     sb_f(b, msg_rate, msg_rate < 100 ? 1 : 0); sb_s(b, " msg/s");
     if (fetch_errors > 2) sb_s(b, "   (data feed unreachable)");
     else if (!last_update_ms) sb_s(b, "   (waiting for data)");
+    if (fisb_on) { b = line_new(0, RGB(60, 65, 80)); fisb_summary(b); }
 
     ac_t *a = selected_addr ? ac_find(selected_addr) : 0;
     if (a) {
@@ -316,6 +350,7 @@ static void draw_info(double now) {
     }
     w = MAX(w, 230 * u);
     panel(pad, pad, pad + w + 2 * pad, pad + h + pad * 0.5f);
+    info_y1 = pad + h + pad * 0.5f;
     float y = pad + pad;
     for (int i = 0; i < nlines; i++) {
         if (line_font[i] == (u8)-1) {
@@ -330,6 +365,59 @@ static void draw_info(double now) {
 }
 
 #include "sidebar.h"
+
+/* details of the FIS-B item clicked, word-wrapped under the info panel */
+static void draw_fisb_panel(void) {
+    if (!fsel) return;
+    static dstr_t s;
+    s.n = 0;
+    if (s.p) s.p[0] = 0;
+    if (!fisb_details(&s) || !s.p) { fsel = 0; return; }
+    float u = V.dpr, pad = 10 * u, w = MIN(460 * u, V.W * 0.6f), x0 = pad, y0 = info_y1 + 8 * u;
+    float maxh = V.H - 44 * u - y0;
+    if (maxh < 80 * u) return;
+    int fn = font_pick(0, 12 * u), fb = font_pick(1, 12.5f * u);
+    float lh = fonts[fn].ascent + fonts[fn].descent + 2 * u, tw = w - 2 * pad;
+    enum { NL = 160 };
+    static char out[NL][120];
+    static u8 bold[NL];
+    int n = 0;
+    const char *p = s.p;
+    while (*p && n < NL) {
+        int head = *p == 1;
+        if (head) p++;
+        const char *e = p;
+        while (*e && *e != '\n') e++;
+        /* wrap this source line */
+        const char *q = p;
+        if (q == e && n < NL) { out[n][0] = 0; bold[n++] = 0; }
+        while (q < e && n < NL) {
+            char line[120]; u32 len = 0;
+            const char *last_break = 0; u32 last_len = 0;
+            const char *c = q;
+            while (c < e && len + 1 < sizeof(line)) {
+                line[len] = *c == '\t' ? ' ' : *c; line[len + 1] = 0;
+                if (text_width(head ? fb : fn, line) > tw && len) break;
+                if (*c == ' ') { last_break = c; last_len = len; }
+                len++; c++;
+            }
+            if (c < e && last_break && last_break > q) { len = last_len; c = last_break + 1; }
+            line[len] = 0;
+            scpy(out[n], line, sizeof(out[0]));
+            bold[n++] = (u8)head;
+            q = c;
+        }
+        p = *e ? e + 1 : e;
+    }
+    int rows = MIN(n, (int)((maxh - pad) / lh));
+    if (rows <= 0) return;
+    panel(x0, y0, x0 + w, y0 + rows * lh + pad + 4 * u);
+    float y = y0 + pad * 0.6f;
+    for (int i = 0; i < rows; i++) {
+        draw_text(FB, V.W, V.H, bold[i] ? fb : fn, x0 + pad, y + fonts[fn].ascent, out[i], bold[i] ? RGB(20, 30, 70) : RGB(35, 40, 55), 1);
+        y += lh;
+    }
+}
 
 static void draw_scale_bar(void) {
     float u = V.dpr;
@@ -348,11 +436,11 @@ static void draw_scale_bar(void) {
     acc_rect(&ACC, x0, y0 - 1.5f * u, x0 + len, y0 + 1.5f * u);
     acc_rect(&ACC, x0, y0 - 6 * u, x0 + 1.5f * u, y0 + 1.5f * u);
     acc_rect(&ACC, x0 + len - 1.5f * u, y0 - 6 * u, x0 + len, y0 + 1.5f * u);
-    acc_fill(&ACC, FB, RGB(30, 35, 55), 1);
+    acc_fill(&ACC, FB, INK, 1);
     char t[24]; sb_t b; sb_init(&b, t, sizeof(t));
     if (nice < 1) sb_f(&b, nice, 1); else sb_thou(&b, (s64)(nice + 0.5));
     sb_s(&b, feet ? " ft" : " nm");
-    draw_text_halo(FB, V.W, V.H, f, x0 + len + 6 * u, y0 + 3 * u, t, RGB(30, 35, 55), RGB(255, 255, 255), 1.3f * u);
+    draw_text_halo(FB, V.W, V.H, f, x0 + len + 6 * u, y0 + 3 * u, t, INK, HALO, 1.3f * u);
 }
 
 static void draw_legend(void) {
@@ -369,7 +457,7 @@ static void draw_legend(void) {
         char t[16]; sb_t b; sb_init(&b, t, sizeof(t));
         if (ticks[k]) { sb_i(&b, ticks[k] / 1000); sb_s(&b, "k"); } else sb_s(&b, "0 ft");
         float x = x0 + w * ticks[k] / 45000.0f, tw = text_width(f, t);
-        draw_text_halo(FB, V.W, V.H, f, x - (k ? tw / 2 : 0), y0 + h + fonts[f].ascent + 2 * u, t, RGB(30, 35, 55), RGB(255, 255, 255), 1.2f * u);
+        draw_text_halo(FB, V.W, V.H, f, x - (k ? tw / 2 : 0), y0 + h + fonts[f].ascent + 2 * u, t, INK, HALO, 1.2f * u);
     }
     /* outline key: which colour marks which source */
     static const char *src_names[] = { "ADS-B / other", "TIS-B" };
@@ -383,7 +471,7 @@ static void draw_legend(void) {
         acc_fill(&ACC, FB, src_cols[k], 1);
         acc_rect(&ACC, lx + sw, ly - r + sw, lx + 2 * r - sw, ly + r - sw);
         acc_fill(&ACC, FB, alt_color(10000), 1);
-        draw_text_halo(FB, V.W, V.H, f, lx + 2 * r + 4 * u, ly + fonts[f].ascent / 2.0f - u, src_names[k], RGB(30, 35, 55), RGB(255, 255, 255), 1.2f * u);
+        draw_text_halo(FB, V.W, V.H, f, lx + 2 * r + 4 * u, ly + fonts[f].ascent / 2.0f - u, src_names[k], INK, HALO, 1.2f * u);
         lx += 2 * r + 4 * u + tw + 14 * u;
     }
 }
@@ -398,7 +486,7 @@ static void draw_footer(void) {
     }
     sb_s(&b, osm_used ? "Map data: OpenStreetMap contributors, OpenMapTiles, Natural Earth" : "Map data: Natural Earth");
     float tw = text_width(f, t);
-    draw_text_halo(FB, V.W, V.H, f, V.W - tw - 10 * u, V.H - 8 * u, t, RGB(50, 55, 75), RGB(255, 255, 255), 1.3f * u);
+    draw_text_halo(FB, V.W, V.H, f, V.W - tw - 10 * u, V.H - 8 * u, t, INK, HALO, 1.3f * u);
 }
 
 /* F2: every icon shape on a grid, for checking the converter */
@@ -421,10 +509,16 @@ static void render_overlay(void) {
     copy_bytes(FB, BASE, (u32)V.W * (u32)V.H * 4);
     if (icon_sheet) { draw_icon_sheet(); last_overlay_ms = now_ms; return; }
     draw_aircraft(now_ms);
+    nui = 0;
     draw_info(now_ms);
+    draw_fisb_panel();
     draw_sidebar(now_ms);
     draw_options();
     draw_buttons();
+    if (dark_map) {
+        for (int i = 0; i < nui; i++) dark_rect(FB, (int)ui_rects[i][0], (int)ui_rects[i][1], (int)ui_rects[i][2] + 1, (int)ui_rects[i][3] + 1);
+        sidebar_chips(now_ms);   /* altitude colours stay true */
+    }
     draw_scale_bar();
     draw_legend();
     draw_footer();
@@ -493,7 +587,7 @@ static double ptr_dist(void) {
 static void click(double x, double y) {
     int b = button_at((float)x, (float)y);
     if (b) { press_button(b); return; }
-    if (options_inside((float)x, (float)y)) { options_click((float)y); return; }
+    if (options_inside((float)x, (float)y)) { options_click((float)x, (float)y); return; }
     if (show_options) { show_options = 0; overlay_dirty = 1; }   /* click outside closes it */
     if (sb_inside((float)x, (float)y)) { sidebar_click((float)x, (float)y); return; }
     if (now_ms - last_click_ms < 350 && fabs_(x - last_click_x) < 12 * V.dpr && fabs_(y - last_click_y) < 12 * V.dpr) {
@@ -504,19 +598,21 @@ static void click(double x, double y) {
     last_click_ms = now_ms; last_click_x = x; last_click_y = y;
     ac_t *a = ac_hit((float)x, (float)y);
     selected_addr = a ? a->addr : 0;
+    fsel = 0;
+    if (!a) fisb_hit((float)x, (float)y, 1);
     overlay_dirty = 1;
 }
 
 static void hover(double x, double y) {
     int b = button_at((float)x, (float)y);
     if (b != hover_button) { hover_button = b; overlay_dirty = 1; }
-    int ho = options_inside((float)x, (float)y) ? options_row_at((float)y) : -1;
+    int ho = options_inside((float)x, (float)y) ? options_row_at((float)x, (float)y) : -1;
     int in_list = !b && ho < 0 && !options_inside((float)x, (float)y) && sb_inside((float)x, (float)y);
     int hr = in_list ? sidebar_row_at((float)y) : -1;
     if (ho != hover_opt || hr != hover_row) { hover_opt = ho; hover_row = hr; overlay_dirty = 1; }
     if (options_inside((float)x, (float)y)) { set_cursor(ho >= 0 ? 1 : 0); return; }
     if (in_list) { set_cursor(hr >= 0 || (float)y < sb_head_y1 ? 1 : 0); return; }
-    set_cursor(dragging && moved ? 2 : (b || ac_hit((float)x, (float)y)) ? 1 : 0);
+    set_cursor(dragging && moved ? 2 : (b || ac_hit((float)x, (float)y) || fisb_hit((float)x, (float)y, 0) == 1) ? 1 : 0);
 }
 
 /* kind: 0 down, 1 move, 2 up, 3 cancel, 4 leave */
@@ -616,7 +712,7 @@ void key(int code) {
     case 79: press_button(B_OPTIONS); break;  /* O: options */
     case 33: sidebar_scroll(-sb_visible_rows); break;   /* Page Up / Down: the list */
     case 34: sidebar_scroll(sb_visible_rows); break;
-    case 27: if (show_options) show_options = 0; else selected_addr = 0; break;   /* Esc */
+    case 27: if (show_options) show_options = 0; else { selected_addr = 0; fsel = 0; } break;   /* Esc */
     case 113: icon_sheet = !icon_sheet; break;  /* F2 */
     case 78: {                                  /* N: nearest to the centre */
         ac_t *best = 0; float bd = 1e30f;
@@ -689,6 +785,10 @@ void fetched(u32 id, char *buf, u32 len, int status) {
         hist_fetched(kind, idx, buf, len, ok);
         overlay_dirty = 1;
         break;
+    case F_FSTATIONS:
+        if (ok) stations_loaded(buf, len); else stations_state = 0;
+        xfree(buf);
+        break;
     case F_ROUTES:
         routes_fetched(buf, len, ok, now_ms);
         overlay_dirty = 1;
@@ -725,6 +825,9 @@ void init(u32 len) {
         else if (seq(k, "routes")) scpy(routes_url, v, sizeof(routes_url));
         else if (seq(k, "routes_on")) routes_on = v[0] == '1';
         else if (seq(k, "settings")) settings_load(v);
+        else if (seq(k, "fisb")) fisb_on = v[0] == '1';
+        else if (seq(k, "fisb_stations")) scpy(fisb_stations_url, v, sizeof(fisb_stations_url));
+        else if (seq(k, "epoch")) { js_t j; js_init(&j, v, slen(v)); wall_epoch = js_num(&j); }
         else if (seq(k, "lat") || seq(k, "lon") || seq(k, "zoom")) {
             js_t j; js_init(&j, v, slen(v));
             double d = js_num(&j);
@@ -761,6 +864,14 @@ void resize(int w, int h, double dpr) {
     base_dirty = 1;
 }
 
+/* FIS-B: the loader writes an event's hex into fisb_buf and calls fisb */
+EXPORT(fisb_buf)
+char *fisb_buf(void) { return fisb_hex; }
+EXPORT(fisb)
+void fisb(u32 len, double received_ms) { fisb_uplink(len, received_ms); }
+EXPORT(fisb_debug)
+const char *fisb_debug(void) { return fisb_dump(); }
+
 EXPORT(fb)
 u32 *fb(void) { return FB; }
 
@@ -783,6 +894,15 @@ int frame(double t) {
     osm_pump();
     hist_pump();
     routes_pump(t);
+    if (fisb_on) {
+        if (!stations_state && fisb_stations_url[0] && fisb_uplinks) { stations_state = 1; request(F_FSTATIONS, 0, fisb_stations_url, 0); }
+        if (pireps_stale) { pireps_stale = 0; for (u32 i = 0; i < ftext_n; i++) if (ftexts[i].kind == TK_PIREP) pirep_locate(&ftexts[i]); }
+        if (t - fisb_last_expire_frame > 10000) { fisb_last_expire_frame = t; fisb_expire(fb_wall()); }
+        /* new products and advisories starting or ending redraw the map at most every 2 s */
+        if ((fisb_dirty || t - fisb_redraw_ms > 60000) && !dragging && t - fisb_redraw_ms > 2000) {
+            fisb_dirty = 0; fisb_redraw_ms = t; base_dirty = 1; overlay_dirty = 1;
+        }
+    }
     /* new tiles redraw the base at most ~7 times a second */
     if (osm_dirty && !dragging && t - osm_dirty_ms > 150) { osm_dirty = 0; osm_dirty_ms = t; base_dirty = 1; }
     if (base_partial && !dragging) base_dirty = 1;   /* drag over: full redraw with labels */

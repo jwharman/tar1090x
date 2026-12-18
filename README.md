@@ -20,7 +20,8 @@ WebAssembly, with the OpenLayers interface kept at `classic.html`. See
 [wasm/README.md](wasm/README.md). Its OpenStreetMap street detail needs the
 tile cache service installed once on the web server:
 [osm-cache/README.md](osm-cache/README.md). It has an aircraft list, label
-options, flight routes and trail history at page load, and can be served at
+options, flight routes, trail history at page load, FIS-B weather (METAR,
+TAF, PIREP, NOTAM/TFR/AIRMET/SIGMET, radar) and a dark map, and can be served at
 `/wasm1090/` with `wasm/wasm1090-lighttpd.sh`.
 
 ## NO WARRANTY

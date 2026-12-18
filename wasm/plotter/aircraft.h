@@ -39,6 +39,9 @@ static u32 selected_addr;
 static int show_labels = -1;      /* -1 automatic by zoom */
 static int show_all_trails;
 static int hide_tisb;             /* B key / TIS-B button */
+static int dark_map;              /* dark mode: map and panels */
+#define INK (dark_map ? RGB(230, 233, 240) : RGB(30, 35, 55))
+#define HALO (dark_map ? RGB(20, 22, 30) : RGB(255, 255, 255))
 /* aircraft label fields (Options panel) */
 enum { LF_CALLSIGN = 1, LF_REG = 2, LF_TYPE = 4, LF_ROUTE = 8, LF_ALT = 16, LF_SPEED = 32, LF_VS = 64, LF_HDG = 128, LF_SQUAWK = 256 };
 #define LF_DEFAULT (LF_CALLSIGN | LF_ALT | LF_SPEED)
@@ -222,7 +225,7 @@ static dbfile_t types_db;
 static char db_folder[64] = "db2";
 static int types_requested;
 
-enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES };
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS };
 #define NOSTORE 0x80000000u
 static void request(u32 kind, u32 idx, const char *url, int nostore) {
     js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));
@@ -686,9 +689,9 @@ static void draw_aircraft(double now) {
             sb_init(&b, l3, sizeof(l3));
             if (lfm & LF_ROUTE) sb_s(&b, route_of(a));
             float lx = x + a->sr + 3 * V.dpr, ly = y - 1 * V.dpr, step = fonts[lf].ascent + 1 * V.dpr;
-            if (l1[0]) { draw_text_halo(FB, V.W, V.H, lfb, lx, ly, l1, RGB(15, 15, 25), RGB(255, 255, 255), 1.3f * V.dpr); ly += step; }
-            if (l2[0]) { draw_text_halo(FB, V.W, V.H, lf, lx, ly, l2, RGB(45, 45, 60), RGB(255, 255, 255), 1.3f * V.dpr); ly += step; }
-            if (l3[0]) draw_text_halo(FB, V.W, V.H, lf, lx, ly, l3, RGB(40, 70, 140), RGB(255, 255, 255), 1.3f * V.dpr);
+            if (l1[0]) { draw_text_halo(FB, V.W, V.H, lfb, lx, ly, l1, dark_map ? RGB(240, 242, 248) : RGB(15, 15, 25), HALO, 1.3f * V.dpr); ly += step; }
+            if (l2[0]) { draw_text_halo(FB, V.W, V.H, lf, lx, ly, l2, dark_map ? RGB(205, 208, 220) : RGB(45, 45, 60), HALO, 1.3f * V.dpr); ly += step; }
+            if (l3[0]) draw_text_halo(FB, V.W, V.H, lf, lx, ly, l3, dark_map ? RGB(140, 180, 255) : RGB(40, 70, 140), HALO, 1.3f * V.dpr);
         }
     }
 }

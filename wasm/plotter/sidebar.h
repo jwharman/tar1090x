@@ -14,6 +14,9 @@ static void settings_save(void) {
     sb_s(&b, "&ls="); sb_i(&b, show_list);
     sb_s(&b, "&so="); sb_i(&b, list_sort);
     sb_s(&b, "&sd="); sb_i(&b, list_desc);
+    sb_s(&b, "&fw="); sb_i(&b, fisb_layers);
+    sb_s(&b, "&fa="); sb_i(&b, fisb_alt);
+    sb_s(&b, "&dk="); sb_i(&b, dark_map);
     js_store(t, b.n);
 }
 
@@ -41,6 +44,9 @@ static void settings_load(const char *s) {
         else if (seq(k, "ls")) show_list = !!i;
         else if (seq(k, "so")) list_sort = i;
         else if (seq(k, "sd")) list_desc = !!i;
+        else if (seq(k, "fw")) fisb_layers = (u32)i & 511;
+        else if (seq(k, "fa")) { if (i >= 2000 && i <= 24000 && i % 2000 == 0) fisb_alt = i; }
+        else if (seq(k, "dk")) dark_map = !!i;
     }
 }
 
@@ -228,6 +234,17 @@ static void draw_sidebar(double now) {
     }
 }
 
+/* the altitude chips again, after the dark-mode recolouring */
+static void sidebar_chips(double now) {
+    if (show_list <= 0) return;
+    (void)now;
+    float u = V.dpr, y = sb_head_y1 + 2 * u;
+    for (int r = list_scroll; r < list_n && r < list_scroll + sb_visible_rows; r++, y += sb_row_h) {
+        ac_t *a = &acs[list_rows[r]];
+        if (a->has_pos) fill_rect(FB, V.W, V.H, (int)(sb_x0 + 4 * u), (int)(y + 4 * u), (int)(sb_x0 + 8 * u), (int)(y + sb_row_h - 4 * u), alt_color(ac_alt_key(a)), 1);
+    }
+}
+
 static int sidebar_row_at(float y) {
     if (y < sb_head_y1 + 2 * V.dpr) return -1;
     int r = list_scroll + (int)((y - sb_head_y1 - 2 * V.dpr) / sb_row_h);
@@ -273,22 +290,36 @@ static void sidebar_click(float x, float y) {
 }
 
 /* ---- Options panel ---------------------------------------------------------- */
-typedef struct { const char *name; int kind; u32 val; } opt_t;   /* kind 0 heading, 1 label field, 2 routes, 3 history minutes, 4 labels mode */
+/* kind 0 heading, 1 label field, 2 routes, 3 history minutes, 4 labels mode,
+ * 5 FIS-B layer, 6 icing/turbulence altitude, 7 dark map */
+typedef struct { const char *name; u8 kind, col; u32 val; } opt_t;
 static const opt_t opts[] = {
-    { "Aircraft labels", 0, 0 },
-    { "Automatic (by zoom)", 4, (u32)-1 }, { "Always", 4, 1 }, { "Off", 4, 0 },
-    { "Label fields", 0, 0 },
-    { "Callsign", 1, LF_CALLSIGN }, { "Registration", 1, LF_REG }, { "Aircraft type", 1, LF_TYPE },
-    { "Route", 1, LF_ROUTE }, { "Altitude", 1, LF_ALT }, { "Speed", 1, LF_SPEED },
-    { "Vertical rate", 1, LF_VS }, { "Heading / track", 1, LF_HDG }, { "Squawk", 1, LF_SQUAWK },
-    { "Routes", 0, 0 },
-    { "Look up flight routes", 2, 0 },
-    { "Trail history at page load", 0, 0 },
-    { "Off", 3, 0 }, { "30 minutes", 3, 30 }, { "1 hour", 3, 60 }, { "2 hours", 3, 120 },
+    { "Aircraft labels", 0, 0, 0 },
+    { "Automatic (by zoom)", 4, 0, (u32)-1 }, { "Always", 4, 0, 1 }, { "Off", 4, 0, 0 },
+    { "Label fields", 0, 0, 0 },
+    { "Callsign", 1, 0, LF_CALLSIGN }, { "Registration", 1, 0, LF_REG }, { "Aircraft type", 1, 0, LF_TYPE },
+    { "Route", 1, 0, LF_ROUTE }, { "Altitude", 1, 0, LF_ALT }, { "Speed", 1, 0, LF_SPEED },
+    { "Vertical rate", 1, 0, LF_VS }, { "Heading / track", 1, 0, LF_HDG }, { "Squawk", 1, 0, LF_SQUAWK },
+    { "Routes", 0, 0, 0 },
+    { "Look up flight routes", 2, 0, 0 },
+    { "Trail history at page load", 0, 0, 0 },
+    { "Off", 3, 0, 0 }, { "30 minutes", 3, 0, 30 }, { "1 hour", 3, 0, 60 }, { "2 hours", 3, 0, 120 },
+    { "Map", 0, 0, 0 },
+    { "Dark map", 7, 0, 0 },
+    { "FIS-B weather (UAT)", 0, 1, 0 },
+    { "METAR / TAF stations", 5, 1, FL_METAR }, { "Pilot reports (PIREP)", 5, 1, FL_PIREP },
+    { "NOTAM, TFR, AIRMET, SIGMET", 5, 1, FL_AREAS }, { "NEXRAD radar", 5, 1, FL_RADAR },
+    { "Lightning", 5, 1, FL_LIGHTNING }, { "Cloud tops", 5, 1, FL_CLOUDS },
+    { "Icing", 5, 1, FL_ICING }, { "Turbulence", 5, 1, FL_TURB },
+    { "Ground stations", 5, 1, FL_STATIONS },
+    { "Icing / turbulence level", 0, 1, 0 },
+    { "", 6, 1, 0 },
 };
 #define NOPTS (int)(sizeof(opts) / sizeof(opts[0]))
-static float op_x0, op_y0, op_x1, op_y1, op_row_h;
+static float op_x0, op_y0, op_x1, op_y1, op_row_h, op_col_w;
 static int hover_opt = -1;
+static int op_cols(void) { return fisb_on ? 2 : 1; }
+static int opt_row(int i) { int r = 0; for (int k = 0; k < i; k++) r += opts[k].col == opts[i].col; return r; }
 
 static int opt_on(const opt_t *o) {
     switch (o->kind) {
@@ -296,6 +327,8 @@ static int opt_on(const opt_t *o) {
     case 2: return routes_on;
     case 3: return hist_minutes == (int)o->val;
     case 4: return show_labels == (int)o->val;
+    case 5: return (fisb_layers & o->val) != 0;
+    case 7: return dark_map;
     }
     return 0;
 }
@@ -303,9 +336,12 @@ static int opt_on(const opt_t *o) {
 static void options_layout(void) {
     float u = V.dpr;
     op_row_h = 21 * u;
-    float w = 210 * u, h = NOPTS * op_row_h + 16 * u;
+    op_col_w = 240 * u;
+    int rows = 0;
+    for (int i = 0; i < NOPTS; i++) if (opts[i].col < op_cols()) rows = MAX(rows, opt_row(i) + 1);
+    float w = op_col_w * op_cols(), h = rows * op_row_h + 16 * u;
     op_x1 = V.W - 10 * u; op_x0 = op_x1 - w;
-    if (show_list && sb_x0 - 8 * u > w + 10 * u) { op_x1 = sb_x0 - 8 * u; op_x0 = op_x1 - w; }
+    if (show_list > 0 && sb_x0 - 8 * u > w + 10 * u) { op_x1 = sb_x0 - 8 * u; op_x0 = op_x1 - w; }
     op_y0 = 48 * u; op_y1 = op_y0 + h;
 }
 
@@ -315,43 +351,53 @@ static void draw_options(void) {
     float u = V.dpr;
     int fn = font_pick(0, 12.5f * u), fb = font_pick(1, 12.5f * u);
     panel(op_x0, op_y0, op_x1, op_y1);
-    float y = op_y0 + 8 * u;
     for (int i = 0; i < NOPTS; i++) {
         const opt_t *o = &opts[i];
+        if (o->col >= op_cols()) continue;
+        float x0 = op_x0 + o->col * op_col_w, y = op_y0 + 8 * u + opt_row(i) * op_row_h;
         float ty = y + op_row_h / 2 + fonts[fn].ascent / 2.0f - u;
         if (o->kind == 0) {
-            draw_text(FB, V.W, V.H, fb, op_x0 + 12 * u, ty + 2 * u, o->name, RGB(25, 35, 70), 1);
-        } else {
-            if (i == hover_opt) fill_rect(FB, V.W, V.H, (int)(op_x0 + u), (int)y, (int)(op_x1 - u), (int)(y + op_row_h), RGB(232, 238, 250), 1);
-            int on = opt_on(o), radio = o->kind == 3 || o->kind == 4;
-            float bx = op_x0 + 16 * u, by = y + op_row_h / 2, r = 6 * u;
-            if (radio) {
-                acc_disc(&ACC, bx + r, by, r, 24); acc_fill(&ACC, FB, RGB(120, 130, 160), 1);
-                acc_disc(&ACC, bx + r, by, r - 1.3f * u, 24); acc_fill(&ACC, FB, RGB(255, 255, 255), 1);
-                if (on) { acc_disc(&ACC, bx + r, by, r - 3.2f * u, 20); acc_fill(&ACC, FB, RGB(40, 80, 170), 1); }
-            } else {
-                fill_rect(FB, V.W, V.H, (int)bx, (int)(by - r), (int)(bx + 2 * r), (int)(by + r), on ? RGB(40, 80, 170) : RGB(120, 130, 160), 1);
-                if (!on) fill_rect(FB, V.W, V.H, (int)(bx + 1.3f * u), (int)(by - r + 1.3f * u), (int)(bx + 2 * r - 1.3f * u), (int)(by + r - 1.3f * u), RGB(255, 255, 255), 1);
-                else {
-                    float pts[6] = { bx + 2.8f * u, by, bx + 5.2f * u, by + 2.6f * u, bx + 9.5f * u, by - 3 * u };
-                    acc_stroke(&ACC, pts, 3, 0, 1.7f * u, 0);
-                    acc_fill(&ACC, FB, RGB(255, 255, 255), 1);
-                }
-            }
-            draw_text(FB, V.W, V.H, fn, bx + 2 * r + 8 * u, ty, o->name, o->kind == 2 && !routes_url[0] ? RGB(150, 150, 160) : RGB(30, 35, 55), 1);
+            draw_text(FB, V.W, V.H, fb, x0 + 12 * u, ty + 2 * u, o->name, RGB(25, 35, 70), 1);
+            continue;
         }
-        y += op_row_h;
+        if (i == hover_opt) fill_rect(FB, V.W, V.H, (int)(x0 + u), (int)y, (int)(x0 + op_col_w - u), (int)(y + op_row_h), RGB(232, 238, 250), 1);
+        if (o->kind == 6) {   /* level: "-  8,000 ft  +" */
+            char t[32]; sb_t b; sb_init(&b, t, sizeof(t));
+            sb_thou(&b, fisb_alt); sb_s(&b, " ft");
+            float bx = x0 + 16 * u, tw = text_width(fb, t);
+            draw_text(FB, V.W, V.H, fb, bx, ty, "<", RGB(40, 80, 170), 1);
+            draw_text(FB, V.W, V.H, fn, bx + 70 * u - tw / 2, ty, t, RGB(30, 35, 55), 1);
+            draw_text(FB, V.W, V.H, fb, bx + 140 * u, ty, ">", RGB(40, 80, 170), 1);
+            continue;
+        }
+        int on = opt_on(o), radio = o->kind == 3 || o->kind == 4;
+        float bx = x0 + 16 * u, by = y + op_row_h / 2, r = 6 * u;
+        if (radio) {
+            acc_disc(&ACC, bx + r, by, r, 24); acc_fill(&ACC, FB, RGB(120, 130, 160), 1);
+            acc_disc(&ACC, bx + r, by, r - 1.3f * u, 24); acc_fill(&ACC, FB, RGB(255, 255, 255), 1);
+            if (on) { acc_disc(&ACC, bx + r, by, r - 3.2f * u, 20); acc_fill(&ACC, FB, RGB(40, 80, 170), 1); }
+        } else {
+            fill_rect(FB, V.W, V.H, (int)bx, (int)(by - r), (int)(bx + 2 * r), (int)(by + r), on ? RGB(40, 80, 170) : RGB(120, 130, 160), 1);
+            if (!on) fill_rect(FB, V.W, V.H, (int)(bx + 1.3f * u), (int)(by - r + 1.3f * u), (int)(bx + 2 * r - 1.3f * u), (int)(by + r - 1.3f * u), RGB(255, 255, 255), 1);
+            else {
+                float pts[6] = { bx + 2.8f * u, by, bx + 5.2f * u, by + 2.6f * u, bx + 9.5f * u, by - 3 * u };
+                acc_stroke(&ACC, pts, 3, 0, 1.7f * u, 0);
+                acc_fill(&ACC, FB, RGB(255, 255, 255), 1);
+            }
+        }
+        draw_text(FB, V.W, V.H, fn, bx + 2 * r + 8 * u, ty, o->name, o->kind == 2 && !routes_url[0] ? RGB(150, 150, 160) : RGB(30, 35, 55), 1);
     }
 }
 
 static int options_inside(float x, float y) { return show_options && x >= op_x0 && x < op_x1 && y >= op_y0 && y < op_y1; }
-static int options_row_at(float y) {
-    int i = (int)((y - op_y0 - 8 * V.dpr) / op_row_h);
-    return i >= 0 && i < NOPTS && opts[i].kind ? i : -1;
+static int options_row_at(float x, float y) {
+    int col = (int)((x - op_x0) / op_col_w), row = (int)((y - op_y0 - 8 * V.dpr) / op_row_h);
+    for (int i = 0; i < NOPTS; i++) if (opts[i].col == col && col < op_cols() && opt_row(i) == row) return opts[i].kind ? i : -1;
+    return -1;
 }
 
-static void options_click(float y) {
-    int i = options_row_at(y);
+static void options_click(float x, float y) {
+    int i = options_row_at(x, y);
     if (i < 0) return;
     const opt_t *o = &opts[i];
     switch (o->kind) {
@@ -362,6 +408,14 @@ static void options_click(float y) {
         hist_minutes = (int)o->val;
         break;
     case 4: show_labels = (int)o->val; break;
+    case 5: fisb_layers ^= o->val; base_dirty = 1; break;
+    case 6: {
+        float mid = op_x0 + op_col_w * o->col + 16 * V.dpr + 75 * V.dpr;
+        fisb_alt = CLAMP(fisb_alt + (x < mid ? -2000 : 2000), 2000, 24000);
+        if (fisb_layers & (FL_ICING | FL_TURB)) base_dirty = 1;
+        break;
+    }
+    case 7: dark_map = !dark_map; base_dirty = 1; break;
     }
     settings_save();
     overlay_dirty = 1;

@@ -74,6 +74,8 @@ What runs in WebAssembly:
 | Aircraft list, Options panel, label fields, saved settings | `plotter/sidebar.h`, `plotter/aircraft.h` |
 | Trail history at page load, from tar1090's `chunks/` | `plotter/history.h` |
 | Flight routes from the route API the classic map uses | `plotter/routes.h` |
+| FIS-B weather and notices from 978 MHz UAT: decoder (a C port of `html/fisb.js`) and map layer | `plotter/fisb.h`, `plotter/fisb_draw.h` |
+| Dark map and panels | `plotter/plotter.c` (`dark_rect`) |
 
 The JavaScript in `index.html` is only the loader that browsers require: it
 instantiates the module, forwards pointer, wheel and key events, copies the
@@ -81,14 +83,16 @@ framebuffer to the canvas, and performs the fetches the module asks for. The
 module imports six functions: `fetch`, `post` (route lookups), `log`, `cursor`,
 `open` and `store` (keeps the settings line in `localStorage` under `wasm1090`).
 The loader also reads `defaults.js` and `config.js`, as the classic map does,
-for the route settings.
+for the route and FIS-B settings, and hands each FIS-B uplink to the module's
+`fisb_buf` and `fisb` exports.
 
 The page takes the classic map's position parameters, for example
 `index.html?lat=35.4676&lon=-97.5164&zoom=15`. Zoom runs from 2 to 18.
 
 Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `B` show/hide TIS-B, `H` home,
 `A` aircraft list, `O` options, `Page Up`/`Page Down` scroll the list,
-`N` select the aircraft nearest the centre, `Esc` close options or deselect, `F2` icon test sheet.
+`N` select the aircraft nearest the centre, `Esc` close options or deselect (aircraft or
+FIS-B item), `F2` icon test sheet.
 
 ## Aircraft list, labels and options
 
@@ -113,6 +117,46 @@ closed and drops columns to fit.
 
 These and the Labels, Trails, TIS-B and List buttons and the sort order are
 kept in the browser for the next visit.
+
+## FIS-B weather (UAT)
+
+With `FisbEnabled = true` in `config.js` (and `FisbEventsUrl`, by default
+`/fisb/events`), the loader opens the readsbee bridge's event stream described
+in [FISB.md](../FISB.md) and passes each uplink to the module, which decodes it
+in C: a port of `html/fisb.js` that keeps the same products (the tests compare
+the two). The bridge first replays the uplinks it has cached (an hour by
+default), so the weather shows as soon as the page opens. Station and navaid
+positions come from `fisb_stations.js`.
+
+The second column of Options chooses what is drawn:
+
+- **METAR / TAF stations**: a dot coloured by flight category (VFR green, MVFR
+  blue, IFR red, LIFR magenta, grey when unknown); a small grey dot for a TAF
+  without a METAR.
+- **Pilot reports (PIREP)**: a diamond coloured by the worst turbulence or icing
+  reported (none blue-grey, light yellow, moderate orange, severe red), larger
+  for urgent reports, placed from the report's `/OV` location.
+- **NOTAM, TFR, AIRMET, SIGMET**: outlines of NOTAMs, TFRs, AIRMETs, SIGMETs,
+  CWAs, SUAs and graphical AIRMETs, faint when not active yet.
+- **NEXRAD radar** (regional over CONUS), **Lightning**, **Cloud tops**, **Icing**
+  and **Turbulence**, the last two at the level chosen below them (2,000 to
+  24,000 ft).
+- **Ground stations**: the FIS-B transmitters heard.
+
+Stations, PIREPs, advisories, radar and ground stations are on for a new
+visitor; the choice is kept in the browser. Click a station for its METAR, TAF
+and winds aloft, a PIREP for the decoded report, a ground station for its
+uplinks, or inside an advisory area for every notice covering that point; `Esc`
+or a click elsewhere closes it. The info panel counts METARs, PIREPs and notices
+and shows the newest radar time. Nothing here comes from an internet weather
+service, and it is for situational awareness, not flight planning.
+
+## Dark map
+
+**Dark map** in Options turns the map and the panels dark. Every map colour
+keeps its hue and saturation and has its lightness inverted, so water stays blue
+and roads and borders keep their colours; aircraft, altitude colours and FIS-B
+weather keep their own colours. The choice is kept in the browser.
 
 ## Trail history
 
@@ -212,11 +256,13 @@ domain): `ne_110m_land`, `ne_50m_land`, `ne_50m_lakes`,
 
 ```sh
 node tests/test_plotter.js                                   # synthetic data, no network
+node tests/test_fisb_wasm.js                                 # FIS-B decoder against fisb.js, layers, dark map
 node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG
 ```
 
 `render_plotter.js` also takes `PLOTTER_VIEW="lat,lon,zoom"` to start
-somewhere, and a `bench` action that times panning and full redraws.
+somewhere, `PLOTTER_FISB=events.jsonl` to replay captured `/fisb/events` lines
+(one JSON object per line), and a `bench` action that times panning and full redraws.
 
 Rendering cost at 1920x1080 (Node, one core): about 1 ms for an aircraft-only
 frame. While the map is dragged, the finished image is moved by whole pixels
