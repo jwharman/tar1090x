@@ -1003,10 +1003,17 @@
     byId('detail-dialog').addEventListener('click', (event) => { if (event.target === byId('detail-dialog')) byId('detail-dialog').close(); });
     window.addEventListener('resize', () => { if (!chartFrame) chartFrame = requestAnimationFrame(drawRssiChart); scheduleState(); });
     setInterval(() => { decoder.expire(Date.now()); scheduleState(); }, 30000);
-    setInterval(renderEventRates, 1000);
-    setInterval(renderSessionMetrics, 1000);
-    setInterval(evaluateStationAlerts, 1000);
-    setInterval(renderConnectionBanner, 1000);
+    // One 1 s tick instead of four timers. Display-only work pauses while the tab is hidden;
+    // station alerts keep running so notifications still fire in the background.
+    const everySecond = () => {
+        evaluateStationAlerts();
+        if (document.hidden) return;
+        renderEventRates();
+        renderSessionMetrics();
+        renderConnectionBanner();
+    };
+    setInterval(everySecond, 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { everySecond(); scheduleState(); } });
     setInterval(enforceMemoryLimits, 15000);
     fetch('data/receiver.json').then((response) => response.ok ? response.json() : null).then((receiver) => {
         if (receiver && Number.isFinite(receiver.lat) && Number.isFinite(receiver.lon)) {

@@ -56,14 +56,31 @@
         return types;
     }
 
+    // tar1090.wasm (wasm.js) when it is loaded; every use falls back to JavaScript.
+    const wasm = () => (root.TarWasm && root.TarWasm.ready ? root.TarWasm : null);
+
+    // Nibble values by character code (255: not hex, left to parseInt for identical results).
+    const HEX_NIBBLE = new Uint8Array(128).fill(255);
+    for (let i = 0; i < 16; i++) { HEX_NIBBLE['0123456789abcdef'.charCodeAt(i)] = i; HEX_NIBBLE['0123456789ABCDEF'.charCodeAt(i)] = i; }
+
     function hexToBytes(hex) {
         const out = new Uint8Array(hex.length >> 1);
-        for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+        for (let i = 0; i < out.length; i++) {
+            const a = hex.charCodeAt(2 * i), b = hex.charCodeAt(2 * i + 1);
+            const hi = a < 128 ? HEX_NIBBLE[a] : 255, lo = b < 128 ? HEX_NIBBLE[b] : 255;
+            out[i] = hi !== 255 && lo !== 255 ? (hi << 4) | lo : parseInt(hex.substr(i * 2, 2), 16);
+        }
         return out;
     }
 
     /** 552-byte encoded uplink message (bytes or hex) -> 432-byte payload. No error correction. */
     function deinterleave(encoded) {
+        const w = wasm();
+        if (w && encoded) {
+            const fast = typeof encoded === 'string' ? w.hexDeinterleave(encoded)
+                : encoded.length >= UPLINK_ENCODED_BYTES ? w.deinterleave(encoded) : null;
+            if (fast) return fast;
+        }
         const src = typeof encoded === 'string' ? hexToBytes(encoded) : encoded;
         if (!src || src.length < UPLINK_ENCODED_BYTES) return null;
         const out = new Uint8Array(UPLINK_PAYLOAD_BYTES);
@@ -365,6 +382,11 @@
                 const set = bit < 4 ? d[3] & (0x10 << bit) : d[4 + ((bit - 4) >> 3)] & (1 << ((bit - 4) & 7));
                 if (set) out.emptyBlocks.push(out.blockNumber + (bit + 1) * step);
             }
+            return out;
+        }
+        const w = wasm();
+        if (w) {
+            out.bins = w.gridRle(productId, d);
             return out;
         }
         const bins = new Uint8Array(128);

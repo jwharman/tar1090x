@@ -329,7 +329,7 @@
             element.title = connection.error || 'Live UAT/FIS-B stream health and age of the newest received uplink.';
         };
         render();
-        const timer = setInterval(render, 1000);
+        const timer = setInterval(() => { if (!document.hidden) render(); }, 1000);
         mountControl(map, element, toolbar);
         return () => clearInterval(timer);
     }
@@ -439,7 +439,7 @@
             element.style.display = 'block';
         };
         render();
-        const timer = setInterval(render, 2000);
+        const timer = setInterval(() => { if (!document.hidden) render(); }, 2000);
         map.addControl(new ol.control.Control({ element }));
         return () => clearInterval(timer);
     }

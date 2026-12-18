@@ -1458,7 +1458,7 @@ jQuery('#selected_altitude_geom1')
                 jQuery('#selected_altitude_geom2_title').updateText('Geom. EGM96');
                 let egm = loadEGM();
                 if (egm) {
-                    egm.addEventListener('load', function() {
+                    egm.then(function() {
                         remakeTrails();
                         refreshSelected();
                     });
@@ -8953,16 +8953,32 @@ function selectedPlanes() {
 
 let egmScript = null;
 let egmLoaded = false;
+// EGM96 geoid: a 1 MB grid (egm96.bin) interpolated by tar1090.wasm. Without
+// WebAssembly this falls back to the 2.7 MB egm96-universal script.
+// Returns a promise resolved once egm96.ellipsoidToEgm96 works, or null if already requested.
 function loadEGM() {
     if (egmScript) {
         return null;
     }
-    egmScript = document.createElement('script');
-    egmScript.src = "libs/egm96-universal-1.1.0.min.js";
-    egmScript.addEventListener('load', function() {
-        egmLoaded = true;
+    const wasmGeoid = (typeof TarWasm !== 'undefined')
+        ? TarWasm.loadGeoid(typeof egmSrc === 'string' ? egmSrc : 'egm96.bin')
+        : Promise.resolve(false);
+    egmScript = wasmGeoid.then(function(ok) {
+        if (ok) {
+            window.egm96 = TarWasm.egm96;
+            egmLoaded = true;
+            return;
+        }
+        return new Promise(function(resolve) {
+            const script = document.createElement('script');
+            script.src = "libs/egm96-universal-1.1.0.min.js";
+            script.addEventListener('load', function() {
+                egmLoaded = true;
+                resolve();
+            });
+            document.body.appendChild(script);
+        });
     });
-    document.body.appendChild(egmScript);
     return egmScript;
 }
 function adjust_geom_alt(alt, pos) {
@@ -8983,7 +8999,7 @@ function exportKML(altStyle) {
     if (!egmLoaded) {
         let egm = loadEGM();
         if (egm) {
-            egm.addEventListener('load', function() {
+            egm.then(function() {
                 exportKML();
             });
         }

@@ -7,7 +7,7 @@ target=${2:-/usr/local/share/tar1090/html}
 health_url=${3:-}
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup="$target/.fisb-backups/$stamp"
-files=(fisb.js fisbLayers.js fisb_stations.js fisb-console.js fisb-console.css fisb-console.html)
+files=(fisb.js fisbLayers.js fisb_stations.js fisb-console.js fisb-console.css fisb-console.html wasm.js tar1090.wasm)
 installed=()
 
 fail() { echo "[ERROR] $*" >&2; exit 1; }
@@ -18,6 +18,7 @@ if command -v node >/dev/null; then
     node --check "$src/fisb.js"
     node --check "$src/fisbLayers.js"
     node --check "$src/fisb-console.js"
+    node --check "$src/wasm.js"
 else
     echo "[WARN] node is unavailable; run repository tests before deploying" >&2
 fi

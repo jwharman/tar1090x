@@ -423,8 +423,8 @@ function iOSVersion() {
   }
 }
 
-function wqi(data) {
-    const INT32_MAX = 2147483647;
+// Header of a binCraft message: fills data.now, data.messages, bounds etc.
+function wqiHeader(data) {
     const buffer = data.buffer;
     //console.log(buffer);
     let u32 = new Uint32Array(data.buffer, 0, 13);
@@ -466,6 +466,32 @@ function wqi(data) {
             onLocationChange(position);
         }
     }
+    return { stride: stride, binCraftVersion: binCraftVersion, useMessageRate: useMessageRate };
+}
+
+const WQI_WASM_MIN_AIRCRAFT = 1500;
+
+// binCraft decoder: tar1090.wasm when loaded (see wasm.js), else the JavaScript version.
+function wqi(data) {
+    const h = wqiHeader(data);
+    // Pre-2024 messages list seen_pos before seen; those rare old feeds keep the JS decoder.
+    // Below ~1500 aircraft the copy into WebAssembly memory costs more than it saves.
+    const r = (typeof TarWasm !== 'undefined' && h.binCraftVersion >= 20240218
+            && data.buffer.byteLength > h.stride * WQI_WASM_MIN_AIRCRAFT)
+        ? TarWasm.decodeBinCraft(data.buffer, nogpsOnly) : null;
+    if (r) {
+        wqiFromWasm(data, h, r);
+    } else {
+        wqiJs(data, h);
+    }
+}
+
+function wqiJs(data, h) {
+    const INT32_MAX = 2147483647;
+    const buffer = data.buffer;
+    const stride = h.stride;
+    const binCraftVersion = h.binCraftVersion;
+    const useMessageRate = h.useMessageRate;
 
     data.aircraft = [];
     for (let off = stride; off < buffer.byteLength; off += stride) {
@@ -689,6 +715,152 @@ function wqi(data) {
 
         data.aircraft.push(ac);
     }
+}
+
+const WQI_TYPES = ['adsb_icao', 'adsb_icao_nt', 'adsr_icao', 'tisb_icao', 'adsc', 'mlat', 'other',
+    'mode_s', 'adsb_other', 'adsr_other', 'tisb_trackfile', 'tisb_other', 'mode_ac'];
+const WQI_NAV_MODES = ['autopilot', 'vnav', 'alt_hold', 'approach', 'lnav', 'tcas'];
+
+function wqiText(bytes, from, to) {
+    let str = '';
+    for (let i = from; i < to && bytes[i]; i++) str += String.fromCharCode(bytes[i]);
+    return str;
+}
+
+// ICAO type designators repeat across aircraft and updates: build each string once.
+const wqiTypeCache = new Map();
+function wqiTypeCode(bytes, at) {
+    const key = bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24);
+    let str = wqiTypeCache.get(key);
+    if (str === undefined) {
+        str = wqiText(bytes, at, at + 4);
+        if (wqiTypeCache.size > 4096) wqiTypeCache.clear();
+        wqiTypeCache.set(key, str);
+    }
+    return str;
+}
+
+// Builds the same aircraft objects as wqiJs from tar1090.wasm's decoded numbers.
+// Each object is created as one literal (a fixed shape), which is several times cheaper
+// than adding ~60 properties one by one. Only strings are read from the raw bytes here.
+function wqiFromWasm(data, h, r) {
+    const B = TarWasm.BC, N = TarWasm.BC_FIELDS;
+    const out = r.out;
+    const bytes = new Uint8Array(data.buffer);
+    const stride = h.stride;
+    const newRssi = h.binCraftVersion >= 20250403;
+    const rate = h.useMessageRate;
+    const aircraft = new Array(r.count);
+    for (let n = 0; n < r.count; n++) {
+        const o = r.base + n * N;
+        const off = stride * (n + 1);
+        const hex = wqiHex(out[o + B.HEX]);
+        const sq = out[o + B.SQUAWK];
+        let squawk;
+        if (sq === sq) {
+            const s = sq.toString(16).padStart(4, '0');
+            squawk = s[0] > '9' ? String(parseInt(s[0], 16)) + s[1] + s[2] + s[3] : s;
+        }
+        const category = out[o + B.CATEGORY];
+        const navBits = out[o + B.NAV_MODES];
+        let navModes;
+        if (navBits === navBits) {
+            navModes = [];
+            for (let i = 0; i < WQI_NAV_MODES.length; i++) {
+                if (navBits & (1 << i)) navModes.push(WQI_NAV_MODES[i]);
+            }
+        }
+        const rssiRaw = out[o + B.RSSI_RAW];
+        const rssi = newRssi ? (rssiRaw * (50 / 255)) - 50
+            : 10 * Math.log(rssiRaw * rssiRaw / 65025 + 1.125e-5) / Math.log(10);
+        const extraFlags = out[o + B.EXTRA_FLAGS];
+        const airground = out[o + B.AIRGROUND];
+        const msgs = out[o + B.MESSAGES];
+        const altBaro = airground == 1 ? "ground" : wqiNum(out[o + B.ALT_BARO]);
+        const ac = rate ? {
+            hex: out[o + B.TILDE] ? '~' + hex : hex,
+            seen: out[o + B.SEEN], seen_pos: wqiNum(out[o + B.SEEN_POS]),
+            lon: wqiNum(out[o + B.LON]), lat: wqiNum(out[o + B.LAT]),
+            baro_rate: wqiNum(out[o + B.BARO_RATE]), geom_rate: wqiNum(out[o + B.GEOM_RATE]),
+            alt_baro: altBaro, alt_geom: wqiNum(out[o + B.ALT_GEOM]),
+            nav_altitude_mcp: wqiNum(out[o + B.MCP]), nav_altitude_fms: wqiNum(out[o + B.FMS]),
+            nav_qnh: wqiNum(out[o + B.QNH]), nav_heading: wqiNum(out[o + B.NAV_HEADING]),
+            squawk: squawk, gs: wqiNum(out[o + B.GS]), mach: wqiNum(out[o + B.MACH]), roll: wqiNum(out[o + B.ROLL]),
+            track: wqiNum(out[o + B.TRACK]), track_rate: wqiNum(out[o + B.TRACK_RATE]),
+            mag_heading: wqiNum(out[o + B.MAG_HEADING]), true_heading: wqiNum(out[o + B.TRUE_HEADING]),
+            wd: wqiNum(out[o + B.WD]), ws: wqiNum(out[o + B.WS]), oat: wqiNum(out[o + B.OAT]), tat: wqiNum(out[o + B.TAT]),
+            tas: wqiNum(out[o + B.TAS]), ias: wqiNum(out[o + B.IAS]), rc: out[o + B.RC],
+            messageRate: msgs,
+            category: category ? category.toString(16).toUpperCase() : undefined, nic: out[o + B.NIC],
+            nav_modes: navModes, emergency: wqiNum(out[o + B.EMERGENCY]),
+            type: WQI_TYPES[out[o + B.TYPE]] || 'unknown', airground: airground,
+            nav_altitude_src: wqiNum(out[o + B.NAV_ALT_SRC]), sil_type: out[o + B.SIL_TYPE],
+            adsb_version: out[o + B.ADSB_V], adsr_version: out[o + B.ADSR_V], tisb_version: out[o + B.TISB_V],
+            nac_p: wqiNum(out[o + B.NAC_P]), nac_v: wqiNum(out[o + B.NAC_V]), sil: wqiNum(out[o + B.SIL]),
+            gva: wqiNum(out[o + B.GVA]), sda: wqiNum(out[o + B.SDA]),
+            nic_a: wqiNum(out[o + B.NIC_A]), nic_c: wqiNum(out[o + B.NIC_C]), nic_baro: wqiNum(out[o + B.NIC_BARO]),
+            alert1: wqiNum(out[o + B.ALERT1]), spi: wqiNum(out[o + B.SPI]),
+            flight: out[o + B.FLIGHT_VALID] ? wqiText(bytes, off + 78, off + 86) : undefined,
+            dbFlags: out[o + B.DBFLAGS], t: wqiTypeCode(bytes, off + 88), r: wqiText(bytes, off + 92, off + 104),
+            receiverCount: out[o + B.RECEIVERS], rssi: rssi, extraFlags: extraFlags, nogps: extraFlags & 1,
+            calc_track: undefined,
+        } : {
+            hex: out[o + B.TILDE] ? '~' + hex : hex,
+            seen: out[o + B.SEEN], seen_pos: wqiNum(out[o + B.SEEN_POS]),
+            lon: wqiNum(out[o + B.LON]), lat: wqiNum(out[o + B.LAT]),
+            baro_rate: wqiNum(out[o + B.BARO_RATE]), geom_rate: wqiNum(out[o + B.GEOM_RATE]),
+            alt_baro: altBaro, alt_geom: wqiNum(out[o + B.ALT_GEOM]),
+            nav_altitude_mcp: wqiNum(out[o + B.MCP]), nav_altitude_fms: wqiNum(out[o + B.FMS]),
+            nav_qnh: wqiNum(out[o + B.QNH]), nav_heading: wqiNum(out[o + B.NAV_HEADING]),
+            squawk: squawk, gs: wqiNum(out[o + B.GS]), mach: wqiNum(out[o + B.MACH]), roll: wqiNum(out[o + B.ROLL]),
+            track: wqiNum(out[o + B.TRACK]), track_rate: wqiNum(out[o + B.TRACK_RATE]),
+            mag_heading: wqiNum(out[o + B.MAG_HEADING]), true_heading: wqiNum(out[o + B.TRUE_HEADING]),
+            wd: wqiNum(out[o + B.WD]), ws: wqiNum(out[o + B.WS]), oat: wqiNum(out[o + B.OAT]), tat: wqiNum(out[o + B.TAT]),
+            tas: wqiNum(out[o + B.TAS]), ias: wqiNum(out[o + B.IAS]), rc: out[o + B.RC],
+            messages: msgs,
+            category: category ? category.toString(16).toUpperCase() : undefined, nic: out[o + B.NIC],
+            nav_modes: navModes, emergency: wqiNum(out[o + B.EMERGENCY]),
+            type: WQI_TYPES[out[o + B.TYPE]] || 'unknown', airground: airground,
+            nav_altitude_src: wqiNum(out[o + B.NAV_ALT_SRC]), sil_type: out[o + B.SIL_TYPE],
+            adsb_version: out[o + B.ADSB_V], adsr_version: out[o + B.ADSR_V], tisb_version: out[o + B.TISB_V],
+            nac_p: wqiNum(out[o + B.NAC_P]), nac_v: wqiNum(out[o + B.NAC_V]), sil: wqiNum(out[o + B.SIL]),
+            gva: wqiNum(out[o + B.GVA]), sda: wqiNum(out[o + B.SDA]),
+            nic_a: wqiNum(out[o + B.NIC_A]), nic_c: wqiNum(out[o + B.NIC_C]), nic_baro: wqiNum(out[o + B.NIC_BARO]),
+            alert1: wqiNum(out[o + B.ALERT1]), spi: wqiNum(out[o + B.SPI]),
+            flight: out[o + B.FLIGHT_VALID] ? wqiText(bytes, off + 78, off + 86) : undefined,
+            dbFlags: out[o + B.DBFLAGS], t: wqiTypeCode(bytes, off + 88), r: wqiText(bytes, off + 92, off + 104),
+            receiverCount: out[o + B.RECEIVERS], rssi: rssi, extraFlags: extraFlags, nogps: extraFlags & 1,
+            calc_track: undefined,
+        };
+        const type4 = ac.type.slice(0, 4);
+        if (type4 == 'adsb') {
+            ac.version = ac.adsb_version;
+        } else if (type4 == 'adsr') {
+            ac.version = ac.adsr_version;
+        } else if (type4 == 'tisb') {
+            ac.version = ac.tisb_version;
+        }
+        const rId = out[o + B.RID];
+        if (rId === rId) ac.rId = rId.toString(16).padStart(8, '0');
+        aircraft[n] = ac;
+    }
+    data.aircraft = aircraft;
+}
+
+// Hex ids repeat every refresh: format each one once.
+const wqiHexCache = new Map();
+function wqiHex(id) {
+    let str = wqiHexCache.get(id);
+    if (str === undefined) {
+        str = id.toString(16).padStart(6, '0');
+        if (wqiHexCache.size > 65536) wqiHexCache.clear();
+        wqiHexCache.set(id, str);
+    }
+    return str;
+}
+
+function wqiNum(v) {
+    return v === v ? v : undefined;  // NaN -> undefined
 }
 
 function ItemCache(maxItems) {

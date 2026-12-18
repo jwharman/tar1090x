@@ -17,3 +17,6 @@ fisb-console.css
 fisb-console.js
 smoothMovement.js
 style.css
+wasm.js
+tar1090.wasm
+egm96.bin
