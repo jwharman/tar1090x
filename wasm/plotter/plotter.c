@@ -589,13 +589,35 @@ static void draw_icon_sheet(void) {
     }
 }
 
+/* dark mode for the panels: each pixel once, where panels overlap too */
+static void dark_rects(void) {
+    if (!nui) return;
+    int ymin = V.H, ymax = 0;
+    for (int i = 0; i < nui; i++) { ymin = MIN(ymin, (int)ui_rects[i][1]); ymax = MAX(ymax, (int)ui_rects[i][3] + 1); }
+    ymin = MAX(ymin, 0); ymax = MIN(ymax, V.H);
+    for (int y = ymin; y < ymax; y++) {
+        int xs[48][2], n = 0;
+        for (int i = 0; i < nui; i++) {
+            if (y < (int)ui_rects[i][1] || y >= (int)ui_rects[i][3] + 1) continue;
+            int a = (int)ui_rects[i][0], b = (int)ui_rects[i][2] + 1, k = n++;
+            while (k > 0 && xs[k - 1][0] > a) { xs[k][0] = xs[k - 1][0]; xs[k][1] = xs[k - 1][1]; k--; }
+            xs[k][0] = a; xs[k][1] = b;
+        }
+        for (int i = 0; i < n;) {   /* sorted by start: merge and recolour each run once */
+            int a = xs[i][0], b = xs[i][1];
+            for (i++; i < n && xs[i][0] <= b; i++) b = MAX(b, xs[i][1]);
+            dark_rect(FB, a, y, b, y + 1);
+        }
+    }
+}
+
 /* the weather loop: play/pause, a dot for each frame, the frame's time */
 static float pl_x0, pl_y0, pl_x1, pl_y1, pl_tx0, pl_tx1;
 static void draw_player(void) {
     pl_x1 = 0;
     if (!grids_shown()) return;
-    float u = V.dpr, w = MIN(430 * u, V.W - 20 * u), h = 30 * u;
-    pl_x0 = (V.W - w) / 2; pl_x1 = pl_x0 + w; pl_y1 = V.H - 42 * u; pl_y0 = pl_y1 - h;
+    float u = V.dpr, right = show_list > 0 && sb_x0 > 460 * u ? sb_x0 : V.W, w = MIN(430 * u, right - 20 * u), h = 30 * u;
+    pl_x0 = (right - w) / 2; pl_x1 = pl_x0 + w; pl_y1 = V.H - 42 * u; pl_y0 = pl_y1 - h;
     panel(pl_x0, pl_y0, pl_x1, pl_y1);
     float cy = (pl_y0 + pl_y1) / 2, bx = pl_x0 + 12 * u;
     u32 blue = RGB(40, 80, 170);
@@ -646,7 +668,7 @@ static void render_overlay(void) {
     draw_player();
     draw_tooltip();
     if (dark_map) {
-        for (int i = 0; i < nui; i++) dark_rect(FB, (int)ui_rects[i][0], (int)ui_rects[i][1], (int)ui_rects[i][2] + 1, (int)ui_rects[i][3] + 1);
+        dark_rects();
         sidebar_chips(now_ms);   /* altitude colours stay true */
     }
     draw_scale_bar();
