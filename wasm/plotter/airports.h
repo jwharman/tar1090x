@@ -11,8 +11,9 @@
  * airport, with the runways in use. */
 
 static float sb_x0;   /* sidebar.h */
+static int swim_state;   /* swim.h */
 
-typedef struct { u32 addr; char flight[10], type[8]; u16 ap, rwy; u8 kind, end; double t; } apev_t;   /* kind 1 arrival, 2 departure */
+typedef struct { u32 addr; char flight[10], type[8]; u16 ap, rwy; u8 kind, end, src; double t; } apev_t;   /* kind 1 arrival, 2 departure; src 1: reported by the FAA (swim.h) */
 #define APEV_N 512
 static apev_t apevs[APEV_N];
 static int apev_n, apev_head;
@@ -59,14 +60,15 @@ static void airports_index(void) {
 static void apev_add(const rp_id *r, u16 ap, u16 rwy, u8 end, u8 kind, double t) {
     for (int i = 0; i < apev_n; i++) {   /* the same arrival or departure seen again: keep one */
         apev_t *e = &apevs[(apev_head - 1 - i + APEV_N) % APEV_N];
-        if (e->addr == r->addr && e->ap == ap && e->kind == kind && fabs_(e->t - t) < 900) {
+        if ((e->addr == r->addr || (r->flight[0] && seq(e->flight, r->flight))) && e->ap == ap && e->kind == kind && fabs_(e->t - t) < 900) {
+            if (e->src) { if (e->rwy == 0xffff) { e->rwy = rwy; e->end = end; } if (!e->addr) e->addr = r->addr; return; }   /* the FAA's report wins */
             if (kind == 1 && t > e->t) { e->t = t; e->rwy = rwy; e->end = end; }   /* arrivals: the latest (touchdown) */
             return;
         }
     }
     apev_t *e = &apevs[apev_head];
     e->addr = r->addr; scpy(e->flight, r->flight[0] ? r->flight : r->hex, sizeof(e->flight)); scpy(e->type, r->type, sizeof(e->type));
-    e->ap = ap; e->rwy = rwy; e->end = end; e->kind = kind; e->t = t;
+    e->ap = ap; e->rwy = rwy; e->end = end; e->kind = kind; e->t = t; e->src = 0;
     apev_head = (apev_head + 1) % APEV_N;
     if (apev_n < APEV_N) apev_n++;
 }
@@ -306,6 +308,7 @@ static void draw_board(void) {
     float x = bd_x0 + 12 * u, y = bd_y0 + 20 * u - bd_scroll;
     char t[160]; sb_t b;
     sb_init(&b, t, sizeof(t)); sb_s(&b, "Arrivals and departures, last hour");
+    if (swim_state == 2) sb_s(&b, "  (FAA: reported by the FAA)");
     if (rp_on) { sb_s(&b, " to "); fmt_utc(&b, rp_t * 1000, 0); }
     if (y > bd_y0) draw_text(FB, V.W, V.H, fh, x, y, t, RGB(25, 35, 70), 1);
     {   /* the airport search line */
@@ -380,11 +383,13 @@ static void draw_board(void) {
                 draw_text(FB, V.W, V.H, fb, x + 108 * u, y + 12 * u, t, RGB(25, 30, 45), 1);
                 sb_init(&b, t, sizeof(t)); sb_s(&b, ac && ac->type[0] ? ac->type : e->type);
                 draw_text(FB, V.W, V.H, fn, x + 190 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
-                sb_init(&b, t, sizeof(t)); sb_s(&b, "rwy "); sb_s(&b, ev_runway(e));
+                sb_init(&b, t, sizeof(t));
+                if (ev_runway(e)[0]) { sb_s(&b, "rwy "); sb_s(&b, ev_runway(e)); }
                 draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
+                if (e->src) draw_text(FB, V.W, V.H, font_pick(1, 9 * u), x + 288 * u, y + 11 * u, "FAA", RGB(150, 110, 20), 1);   /* reported by the FAA */
                 if (ac) {
                     const char *rt = route_of(ac);
-                    if (rt[0]) draw_text(FB, V.W, V.H, fs, x + 305 * u, y + 12 * u, rt, RGB(60, 90, 150), 1);
+                    if (rt[0]) draw_text(FB, V.W, V.H, fs, x + 315 * u, y + 12 * u, rt, RGB(60, 90, 150), 1);
                 }
                 if (e->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
                 if (bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = e->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }

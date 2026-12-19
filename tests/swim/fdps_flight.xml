@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?><ns5:MessageCollection xmlns:ns2="http://www.fixm.aero/base/4.1" xmlns:ns5="http://www.faa.aero/nas/4.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <message xsi:type="ns5:FlightMessageType">
+        <flight xsi:type="ns5:NasFlightType" centre="ZKC" source="FH" system="ATL" timestamp="2026-12-19T06:30:01.621Z">
+            <aircraftDescription xsi:type="ns5:NasAircraftType" equipmentQualifier="L" aircraftAddress="AC8777" registration="N906WN" wakeTurbulence="M">
+                <aircraftType><icaoModelIdentifier>B737</icaoModelIdentifier></aircraftType>
+            </aircraftDescription>
+            <arrival xsi:type="ns5:NasArrivalType" arrivalPoint="KOKC">
+                <runwayPositionAndTime><runwayTime><estimated time="2026-12-19T07:10:00Z"/></runwayTime></runwayPositionAndTime>
+            </arrival>
+            <departure xsi:type="ns5:NasDepartureType" departurePoint="KBNA">
+                <runwayPositionAndTime><runwayTime><actual time="2026-12-19T05:21:00Z"/></runwayTime></runwayPositionAndTime>
+            </departure>
+            <enRoute xsi:type="ns5:NasEnRouteType">
+                <position xsi:type="ns5:NasAircraftPositionType" positionTime="2026-12-19T06:25:47Z" reportSource="SURVEILLANCE">
+                    <altitude uom="FEET">34000.0</altitude>
+                    <position xsi:type="ns2:LocationPointType"><location srsName="urn:ogc:def:crs:EPSG::4326"><pos>35.67 -95.50</pos></location></position>
+                </position>
+            </enRoute>
+            <flightIdentification xsi:type="ns5:NasFlightIdentificationType" computerId="380" aircraftIdentification="SWA615"/>
+            <flightStatus xsi:type="ns5:NasFlightStatusType" fdpsFlightStatus="ACTIVE"/>
+        </flight>
+    </message>
+    <message xsi:type="ns5:FlightMessageType">
+        <flight xsi:type="ns5:NasFlightType" centre="ZKC" source="TH" system="ATL" timestamp="2026-12-19T06:25:50.270Z">
+            <arrival xsi:type="ns5:NasArrivalType" arrivalPoint="RCTP">
+                <runwayPositionAndTime><runwayTime><estimated time="2026-12-19T22:33:00Z"/></runwayTime></runwayPositionAndTime>
+            </arrival>
+            <departure xsi:type="ns5:NasDepartureType" departurePoint="KLAX">
+                <runwayPositionAndTime><runwayTime><actual time="2026-12-19T05:34:00Z"/></runwayTime></runwayPositionAndTime>
+            </departure>
+            <enRoute xsi:type="ns5:NasEnRouteType">
+                <position xsi:type="ns5:NasAircraftPositionType" positionTime="2026-12-19T06:25:47Z" reportSource="SURVEILLANCE">
+                    <position xsi:type="ns2:LocationPointType"><location srsName="urn:ogc:def:crs:EPSG::4326"><pos>45.0 -120.0</pos></location></position>
+                </position>
+            </enRoute>
+            <flightIdentification xsi:type="ns5:NasFlightIdentificationType" aircraftIdentification="EVA011"/>
+        </flight>
+    </message>
+</ns5:MessageCollection>

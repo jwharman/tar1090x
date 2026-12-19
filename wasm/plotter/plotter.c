@@ -317,6 +317,7 @@ static int button_at(float x, float y) {
 
 #include "insights.h"
 #include "airports.h"
+#include "swim.h"
 
 /* text lines for the info panel */
 #define MAXL 30
@@ -1173,6 +1174,11 @@ void fetched(u32 id, char *buf, u32 len, int status) {
         xfree(buf);
         overlay_dirty = 1;
         break;
+    case F_FLIGHTS:
+        if (ok) swim_loaded(buf, len); else swim_state = 3;
+        xfree(buf);
+        overlay_dirty = 1;
+        break;
     case F_COMPARE:
         if (ok) compare_loaded(buf, len); else agg_state = 3;
         xfree(buf);
@@ -1309,6 +1315,11 @@ int frame(double t) {
     {   /* arrivals and departures; range by altitude band; the extras service's files */
         static double ap_ms, band_local_ms, seen_bg_ms;
         if (t - ap_ms > 1000) { ap_ms = t; airports_update(); }
+        /* the FAA's flight plans and reported movements: every 30 s, every 10 min if the server has none */
+        if (swim_early && ap_ready && swim_state == 2) { swim_early = 0; swim_state = 0; }
+        if (have_rx && swim_state != 1 && (swim_state == 0 || t - swim_ms > (swim_state == 3 ? 600000 : 30000))) {
+            swim_state = 1; swim_ms = t; request(F_FLIGHTS, 0, "extras/flights.json", 1);
+        }
         if (have_rx && (map_layers & ML_BANDS)) {
             if (band_state == 0 || (band_state != 1 && t - band_ms > 600000)) { band_state = 1; band_ms = t; request(F_RANGE, 0, "extras/range.json", 1); }
             if (!band_server && band_state == 3 && t - band_local_ms > 60000) { band_local_ms = t; bands_local(); base_dirty = 1; }
@@ -1400,8 +1411,11 @@ const char *state_debug(void) {
     { int bins = 0; for (int k = 0; k < 3; k++) for (int m = 0; m < BAND_BINS; m++) bins += band_nm[k][m] > 0; sb_s(&b, " bands="); sb_i(&b, band_server); sb_c(&b, '/'); sb_i(&b, bins); }
     sb_s(&b, " stab="); sb_i(&b, stats_tab); sb_s(&b, " tab="); sb_i(&b, (s64)st_tab_x0); sb_c(&b, ','); sb_i(&b, (s64)st_tab_x1); sb_c(&b, ','); sb_i(&b, (s64)st_tab_y1);
     sb_s(&b, " pf="); sb_i(&b, (s64)pf_cx0); sb_c(&b, ','); sb_i(&b, (s64)pf_y0); sb_c(&b, ','); sb_i(&b, (s64)pf_cx1); sb_c(&b, ','); sb_i(&b, (s64)pf_y1);
+    sb_s(&b, " swim="); sb_i(&b, swim_state); sb_c(&b, '/'); sb_i(&b, swf_count);
+    sb_s(&b, " div=");
+    { int nd = 0; for (int i = 0; i < nac; i++) if (swim_diverted(&acs[i])) { if (nd++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
     sb_s(&b, " evs=");
-    for (int i = 0; i < apev_n && i < 6; i++) { const apev_t *e = &apevs[i]; if (i) sb_c(&b, ','); sb_s(&b, e->flight); sb_c(&b, ':'); sb_c(&b, e->kind == 1 ? 'A' : 'D'); sb_s(&b, ev_runway(e)); sb_c(&b, '@'); sb_s(&b, e->ap < nairport ? airports[e->ap].id : "?"); }
+    for (int i = 0; i < apev_n && i < 6; i++) { const apev_t *e = &apevs[i]; if (i) sb_c(&b, ','); sb_s(&b, e->flight); sb_c(&b, ':'); sb_c(&b, e->kind == 1 ? 'A' : 'D'); sb_s(&b, ev_runway(e)); sb_c(&b, '@'); sb_s(&b, e->ap < nairport ? airports[e->ap].id : "?"); if (e->src) sb_c(&b, '*'); }
     sb_s(&b, " z="); sb_f(&b, V.z, 2); sb_s(&b, " board="); sb_i(&b, show_board); sb_c(&b, '/'); sb_i(&b, bd_nrows);
     sb_s(&b, " bq="); sb_s(&b, bd_q); sb_s(&b, " pin="); sb_s(&b, bd_pin_id); sb_s(&b, " bh=");
     for (int i = 0; i < bd_nhdr && i < 4; i++) { if (i) sb_c(&b, ','); sb_s(&b, airports[bd_hdr[i].ap].id); sb_c(&b, '@'); sb_i(&b, (s64)((bd_hdr[i].y0 + bd_hdr[i].y1) / 2)); }

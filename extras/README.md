@@ -9,6 +9,7 @@ page fetches as `extras/<file>`:
 | `range.json` | **Range by altitude band** covers the last seven days instead of the page's last hour |
 | `seen.json` | **Seen today** counts the whole day, and "rare type" and "first time seen" marks become possible |
 | `compare.json` | **Aircraft only the aggregator sees**, and an aggregator line in the statistics panel (only when the comparison is turned on) |
+| `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, and arrivals and departures the FAA reported on the Airports board (only when SWIM is set up) |
 
 It can also send **alerts** for emergency squawks (7500, 7600, 7700) and for a
 watch list to ntfy, a Discord or Slack webhook, or email.
@@ -16,8 +17,10 @@ watch list to ntfy, a Discord or Slack webhook, or email.
 Without the service the page still works: those features fall back to what the
 page has seen itself, and the requests for these files get a 404.
 
-Only the Python 3 standard library is used. It runs as a systemd service with a
-dynamic user and takes about 100 MB of memory.
+It runs in a Python of its own, `/opt/tar1090x-extras-venv`, which `install.sh`
+makes; the only package added is the Solace client the FAA SWIM feeds need. It
+runs as a systemd service with a dynamic user and takes about 100 MB of memory
+(about 150 MB with SWIM).
 
 ## Install
 
@@ -105,6 +108,65 @@ request a second at most). `compare.json` then lists the aircraft the
 aggregator has within the radius that this receiver has had no position for in
 the last minute, and the counts of both.
 
+### FAA SWIM
+
+With the FAA's SWIM Cloud Distribution Service (SCDS), the FAA becomes the
+authority for routes and for arrivals and departures:
+
+- **Routes.** The origin and destination in the FAA's flight plan (SFDPS) are
+  shown ahead of the route API's guess, for flights departing from, arriving
+  at or flying within about 330 nm of the receiver.
+- **Diversions.** When the FAA gives a flight in the air a new destination
+  airport, the page rings it in orange on the map, adds "diverting" to its
+  interesting marks and shows "(diverted from KOKC)" after its route. Going
+  back to the first destination clears it.
+- **Arrivals and departures.** Landings and take-offs the FAA reports go on the
+  Airports board marked **FAA**, with the FAA's time and runway: surface
+  movement events (SMES, at airports with surface radar), tower departure
+  events (TDES) and actual times in flight plans. The board still shows the
+  ones the page works out from positions, and merges the two when they are
+  the same movement.
+
+Setting it up:
+
+1. Register at [portal.swim.faa.gov](https://portal.swim.faa.gov) (free; the
+   FAA approves accounts by hand).
+2. Create subscriptions. Useful ones:
+   - **SFDPS**, Flight data (FIXM), for the en-route centres (ARTCCs) around
+     the receiver, for example ZFW, ZKC and ZME for Oklahoma.
+   - **STDDS**, with SMES (surface movement events) for airports with
+     surface radar and TDES (tower departure events) for your airports.
+     Terminal tracks (TAIS) and airport data (ASDE-X positions, ATIS, RVR) are
+     not used and only cost bandwidth.
+3. Each subscription's **Connection details** give a URL
+   (`tcps://ems...swim.faa.gov:55443`), a message VPN, a user name, a queue and
+   a password. Put them in `/etc/default/tar1090x-extras` as `SWIM_FDPS_*` and
+   `SWIM_STDDS_*`. Put the password in yourself, without it showing on screen
+   or in your shell history:
+
+   ```sh
+   sudo bash -c 'read -rsp "SFDPS password: " P; echo; sed -i "s|^SWIM_FDPS_PASSWORD=.*|SWIM_FDPS_PASSWORD=$P|" /etc/default/tar1090x-extras'
+   sudo systemctl restart tar1090x-extras
+   ```
+
+   The file is readable only by root (mode 600). The service never logs the
+   passwords.
+4. `journalctl -u tar1090x-extras` shows `SWIM FDPS: connected`; within a
+   minute `extras/flights.json` lists flights.
+
+Messages are taken from the queues as they arrive; whatever arrives while the
+service is stopped waits in the queue for a while (the FAA's limit), then is
+dropped. The first few tower departure events and unfamiliar surface events are
+kept in `/var/lib/tar1090x-extras/swim-samples/`, so their format can be
+checked. `extras/swim-capture.py` saves examples of whatever a subscription
+sends:
+
+```sh
+sudo bash -c 'set -a; . /etc/default/tar1090x-extras; /opt/tar1090x-extras-venv/bin/python /usr/local/share/tar1090/extras/swim-capture.py STDDS 180 /root/swim-samples'
+```
+
+(stop the service first, or it shares the messages with the capture).
+
 ## What counts as interesting
 
 From the aircraft database tar1090 serves: military, flagged as interesting,
@@ -135,7 +197,10 @@ sudo systemctl restart lighttpd
 
 ```sh
 python3 tests/test_extras.py
+python3 tests/test_swim.py
 ```
 
 It runs the service once against made-up readsb files and a small aircraft
 database, with a local stand-in for an aggregator and for ntfy.
+`test_swim.py` runs the SWIM parsers on FAA messages in `tests/swim/`; it
+needs neither an FAA account nor the Solace client.

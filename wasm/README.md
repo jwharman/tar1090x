@@ -262,6 +262,12 @@ airports; Esc once more closes the board. While the board is open, letter and
 digit keys type into this search instead of acting as shortcuts (use the
 Airports button or Esc to close it).
 
+With FAA SWIM set up in tar1090x-extras (extras/README.md), the board also
+shows the landings and take-offs the FAA reported, marked **FAA** with the
+FAA's time and runway, including ones this receiver did not hear. When the FAA
+and the page saw the same movement, they make one row and the FAA's runway
+wins.
+
 Movements are found in the positions the page holds (the trail history at page
 load, then live). An aircraft tracking within 25 degrees of a runway counts as:
 
@@ -484,6 +490,12 @@ Answers are kept for 6 hours (30 minutes when the route is unknown) and shown
 as ICAO codes, for example `KOKC - KDFW`. Set `routeApiUrl = ""` in `config.js`
 to disable lookups for everyone. The service decides whether to answer; when it
 refuses, the Route column stays empty and nothing else changes.
+
+With FAA SWIM set up in tar1090x-extras (extras/README.md), the origin and
+destination in the FAA's flight plan are shown first, and the route API is
+only the fallback. A flight the FAA has given a new destination while in the
+air is ringed in orange, marked "diverting" and shown as, for example,
+`KBNA - KTUL (diverted from KOKC)`.
 
 ## Serving it at /wasm1090/
 

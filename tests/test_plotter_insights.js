@@ -51,6 +51,10 @@ const range = { days: 7, bins: 180, bands: [{ points: ring(0.8) }, { points: rin
 const seen = { day: '2023-11-14', aircraft: 321, types: [['B738', 40], ['A320', 22]], operators: [['SWA', 30], ['AAL', 12]],
     interesting: [{ hex: 'a00003', flight: 'TEST3', type: 'C17', t: NOW - 30, live: true, why: ['military'] },
         { hex: 'c0ffee', flight: 'RARE1', type: 'AN2', t: NOW - 3000, live: false, why: ['rare', 'first'] }] };
+/* the FAA (tar1090x-extras' SWIM bridge): TEST3's flight plan, ARR1 confirmed by the tower, and a departure the receiver never heard */
+const flights = { t: NOW, src: 'FAA SWIM',
+    flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
+    events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']] };
 const compare = { source: 'TestAgg', t: NOW, radius_nm: 100, aggregator: 15, here: 12, only_here: 0,
     missing: [['d00001', 'GONE1', RX.lat + 0.3, RX.lon - 0.3, 9000, 90, 200], ['d00002', 'GONE2', RX.lat - 0.3, RX.lon + 0.2, 4000, 270, 180], ['d00003', '', RX.lat + 0.1, RX.lon + 0.4, 12000, 45, 300]] };
 
@@ -82,6 +86,7 @@ async function run() {
             else if (url === 'extras/range.json') deliver(id, JSON.stringify(range));
             else if (url === 'extras/seen.json') deliver(id, JSON.stringify(seen));
             else if (url === 'extras/compare.json') deliver(id, JSON.stringify(compare));
+            else if (url === 'extras/flights.json') deliver(id, JSON.stringify(flights));
             else deliver(id, null, 404);
         }
     };
@@ -109,7 +114,12 @@ async function run() {
     assert.ok(served.includes('aero.bin'), 'asks for aero.bin');
     assert.ok(+sv('ev') >= 2, 'arrival and departure found: ' + state());
     const evs = sv('evs').split(',');
-    assert.ok(evs.includes('ARR1:A35@KSWO') && evs.includes('DEP1:D17@KSWO'), 'ARR1 landed on 35, DEP1 left from 17: ' + sv('evs'));
+    assert.ok(served.includes('extras/flights.json'), 'asks for the FAA data');
+    assert.ok(/^2\/2$/.test(sv('swim')), 'two FAA flight plans: ' + sv('swim'));
+    assert.ok(sv('div') === 'TEST3', 'TEST3 is diverting: ' + sv('div'));
+    assert.ok(evs.includes('ARR1:A35@KSWO*') && evs.includes('DEP1:D17@KSWO'), 'ARR1 landed on 35 (confirmed by the FAA), DEP1 left from 17: ' + sv('evs'));
+    assert.ok(evs.includes('DEP9:D17@KSWO*'), 'a departure only the FAA reported: ' + sv('evs'));
+    assert.ok(!evs.some((e) => e.startsWith('FAR1')), 'airports far from the receiver are left out: ' + sv('evs'));
     assert.ok(evs.includes('DEP2:D17@KSWO'), 'a departure first heard 2.5 nm out and 2,600 ft up: ' + sv('evs'));
     assert.ok(!evs.some((e) => e.startsWith('LVL1')), 'a level aircraft with 25 ft jitter is not an arrival: ' + sv('evs'));
     X.key(68, 0); X.frame(t += 16);   /* D: the board */

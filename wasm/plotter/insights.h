@@ -9,7 +9,8 @@ static float stats_y0, info_y1;   /* ui_extra.h, plotter.c */
 static int stats_tab;
 
 /* ---- interesting aircraft ------------------------------------------------------- */
-enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128 };
+enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128, IN_DIVERT = 256 };
+static const char *swim_diverted(const ac_t *a);   /* swim.h */
 static int interest_on = 1;   /* Options > Show aircraft */
 #define SRV_IN 512
 static u32 srv_in_addr[SRV_IN]; static u8 srv_in_bits[SRV_IN]; static int srv_in_n;   /* from extras/seen.json */
@@ -23,18 +24,27 @@ static u32 interest_bits(const ac_t *a) {
     if (a->has_alt && !a->ground && a->alt >= 50000) v |= IN_HIGH;
     if (a->has_gs && a->gs >= 650) v |= IN_FAST;
     for (int i = 0; i < srv_in_n; i++) if (srv_in_addr[i] == a->addr) { v |= srv_in_bits[i]; break; }
+    if (swim_diverted(a)) v |= IN_DIVERT;
     return v;
 }
 
 static void interest_text(sb_t *b, u32 v) {
-    static const char *nm[8] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address" };
+    static const char *nm[9] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address", "diverting" };
     int any = 0;
-    for (int i = 0; i < 8; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
+    for (int i = 0; i < 9; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
 }
 
 /* a small gold star at the icon's top right (called by draw_aircraft) */
 static void interest_mark(const ac_t *a, float x, float y) {
-    if (!interest_on || !interest_bits(a)) return;
+    if (!interest_on) return;
+    u32 bits = interest_bits(a);
+    if (!bits) return;
+    if (bits & IN_DIVERT) {   /* an orange ring: diverting */
+        float u = V.dpr, r = a->sr + 5 * u, pts[64];
+        for (int k = 0; k < 32; k++) { double s, c; sincos_(k * PI / 16, &s, &c); pts[2 * k] = x + r * (float)c; pts[2 * k + 1] = y + r * (float)s; }
+        acc_stroke(&ACC, pts, 32, 1, 2.2f * u, 0); acc_fill(&ACC, FB, RGB(255, 120, 0), 1);
+        if (!(bits & ~IN_DIVERT)) return;
+    }
     float u = V.dpr, cx = x + a->sr * 0.8f + 2 * u, cy = y - a->sr * 0.8f - 2 * u, ro = 5.2f * u, ri = 2.2f * u;
     float pts[20];
     for (int k = 0; k < 10; k++) {

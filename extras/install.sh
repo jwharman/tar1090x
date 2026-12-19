@@ -5,6 +5,13 @@ set -e
 cd "$(dirname "$0")"
 install -d /usr/local/share/tar1090/extras
 install -m 0755 tar1090x-extras.py /usr/local/share/tar1090/extras/
+install -m 0644 swim.py /usr/local/share/tar1090/extras/
+install -m 0755 swim-capture.py /usr/local/share/tar1090/extras/
+# a Python of its own, with the Solace client the FAA SWIM feeds need
+if [[ ! -x /opt/tar1090x-extras-venv/bin/python ]]; then
+    python3 -m venv /opt/tar1090x-extras-venv || { apt-get install -y python3-venv && python3 -m venv /opt/tar1090x-extras-venv; }
+fi
+/opt/tar1090x-extras-venv/bin/pip install --quiet --upgrade solace-pubsubplus
 install -m 0644 tar1090x-extras.service /etc/systemd/system/
 if [[ ! -f /etc/default/tar1090x-extras ]]; then
     install -m 0600 tar1090x-extras.default /etc/default/tar1090x-extras

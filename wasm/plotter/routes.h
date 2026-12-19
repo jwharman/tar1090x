@@ -32,8 +32,11 @@ static route_t *route_slot(const char *cs, int create) {
     return 0;   /* full: no more lookups this session */
 }
 
+static const char *swim_route(const char *cs);   /* swim.h: the FAA flight plan, when there is one */
 static const char *route_of(const ac_t *a) {
     if (!a->flight[0]) return "";
+    const char *fp = swim_route(a->flight);
+    if (fp[0]) return fp;
     route_t *r = route_slot(a->flight, 0);
     return r && r->state == RT_DONE ? r->route : "";
 }

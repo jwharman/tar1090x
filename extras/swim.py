@@ -1,0 +1,357 @@
+"""FAA SWIM (SCDS) bridge for tar1090x-extras: flight plans and reported
+arrivals and departures around the receiver, written to flights.json.
+
+Feeds, each optional, configured in /etc/default/tar1090x-extras as
+SWIM_<FEED>_URL, _VPN, _USER, _QUEUE and _PASSWORD:
+
+  FDPS   SFDPS Flight FIXM: flight plans (callsign, aircraft type and
+         address, origin, destination) with actual departure and arrival times,
+         and diversions (a flight in the air given a new destination airport)
+  STDDS  SMES surface movement events (landings and take-offs with the
+         runway, at airports with surface radar) and TDES tower departure
+         events (take-offs with the runway); terminal tracks and the rest of
+         STDDS are ignored
+
+Needs the Solace Python client (pip install solace-pubsubplus), which
+extras/install.sh puts in /opt/tar1090x-extras-venv. Each feed runs in its
+own thread and reconnects after an error.
+"""
+
+import json
+import math
+import os
+import re
+import threading
+import time
+import xml.etree.ElementTree as ET
+from calendar import timegm
+
+import glob
+import struct
+
+FEEDS = ("FDPS", "STDDS")
+KEEP_FLIGHT_S = 3 * 3600      # a flight plan not updated for this long is dropped
+KEEP_EVENT_S = 2 * 3600
+NEAR_NM = 330                 # airports and aircraft this close to the receiver are kept
+
+
+def load_airports(html):
+    """{ident: (lat, lon)} from the plotter's aero.bin (wasm/pack-aero.js, AER2)"""
+    files = sorted(glob.glob(os.path.join(html, "aero_*.bin")) + glob.glob(os.path.join(html, "aero.bin")), key=os.path.getmtime)
+    if not files:
+        return {}
+    with open(files[-1], "rb") as f:
+        b = f.read()
+    if b[:4] != b"AER2":
+        return {}
+    n_as, n_rw, n_ap = struct.unpack_from("<III", b, 4)
+    o = 16
+    for _ in range(n_as):   # class, name, floor, ceiling, rings of points
+        o += 1
+        o += 1 + b[o]
+        o += 4
+        (rings,) = struct.unpack_from("<H", b, o); o += 2
+        for _ in range(rings):
+            (n,) = struct.unpack_from("<H", b, o); o += 2 + n * 8
+    o += n_rw * 31
+    aps = {}
+    for _ in range(n_ap):
+        lat, lon = struct.unpack_from("<ii", b, o); o += 10
+        n = b[o]; ident = b[o + 1:o + 1 + n].decode("latin1"); o += 1 + n
+        o += 1 + b[o]
+        aps[ident] = (lat / 1e5, lon / 1e5)
+    return aps
+
+
+def feed_settings(name):
+    env = lambda k: os.environ.get(f"SWIM_{name}_{k}", "").strip()
+    s = {k: env(k) for k in ("URL", "VPN", "USER", "QUEUE", "PASSWORD")}
+    return s if all(s.values()) else None
+
+
+def configured():
+    return [f for f in FEEDS if feed_settings(f)]
+
+
+def iso_t(s):
+    """'2026-12-19T05:34:00Z' or with milliseconds -> unix seconds"""
+    if not s:
+        return 0
+    m = re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?", s)
+    if not m:
+        return 0
+    y, mo, d, h, mi, se = (int(v) for v in m.groups()[:6])
+    return timegm((y, mo, d, h, mi, se)) + (float(m.group(7)) if m.group(7) else 0)
+
+
+def local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def find(el, *path):
+    """the first descendant along the local tag names in path (namespaces ignored)"""
+    for name in path:
+        nxt = None
+        for c in el.iter():
+            if c is not el and local(c.tag) == name:
+                nxt = c
+                break
+        if nxt is None:
+            return None
+        el = nxt
+    return el
+
+
+def child(el, name):
+    for c in el:
+        if local(c.tag) == name:
+            return c
+    return None
+
+
+def text(el, name):
+    c = find(el, name) if el is not None else None
+    return (c.text or "").strip() if c is not None and c.text else ""
+
+
+class Swim:
+    def __init__(self, airports, rx, log, samples=""):
+        """airports: {ident: (lat, lon)}; rx: a callable giving (lat, lon) or None;
+        samples: a folder to keep the first few messages of kinds not seen in
+        testing (tower departure events, surface events other than on/runway)"""
+        self.airports, self.rx, self.log, self.samples = airports, rx, log, samples
+        self.saved = {}
+        self.lock = threading.Lock()
+        self.flights = {}     # callsign -> dict
+        self.events = {}      # (airport, kind, callsign) -> dict
+        self.counts = {}
+        self.connected = {}
+
+    # ---- what is kept -----------------------------------------------------------------------
+    def near(self, lat, lon):
+        rx = self.rx()
+        if not rx or lat is None:
+            return False
+        p1, p2 = math.radians(rx[0]), math.radians(lat)
+        a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon - rx[1]) / 2) ** 2
+        return 3440.065 * 2 * math.asin(min(1, math.sqrt(a))) <= NEAR_NM
+
+    def near_airport(self, ident):
+        ap = self.airports.get(ident)
+        return bool(ap) and self.near(ap[0], ap[1])
+
+    def add_event(self, ap, kind, cs, hexid, typ, rwy, t, other, src):
+        if not cs or not t or not self.near_airport(ap):
+            return
+        key = (ap, kind, cs)
+        with self.lock:
+            e = self.events.get(key)
+            if e and abs(e["t"] - t) < 1800:
+                # a runway report beats a flight-plan time; keep the first take-off and the landing
+                if rwy and not e["rwy"]:
+                    e["rwy"] = rwy
+                if src in ("SMES", "TDES") and e["src"] == "FDPS":
+                    e["t"], e["src"] = t, src
+                e["hex"] = e["hex"] or hexid
+                e["type"] = e["type"] or typ
+                return
+            self.events[key] = {"ap": ap, "kind": kind, "cs": cs, "hex": hexid, "type": typ, "rwy": rwy,
+                                "t": t, "other": other, "src": src}
+
+    def keep_sample(self, kind, body):
+        if not self.samples or self.saved.get(kind, 0) >= 5:
+            return
+        self.saved[kind] = self.saved.get(kind, 0) + 1
+        try:
+            os.makedirs(self.samples, exist_ok=True)
+            with open(os.path.join(self.samples, f"{kind}_{self.saved[kind]}.xml"), "w") as f:
+                f.write(body)
+        except OSError:
+            pass
+
+    # ---- SFDPS Flight FIXM -------------------------------------------------------------------
+    def fdps(self, body, props):
+        if props.get("FDPS_DataType", "FlightFIXM") != "FlightFIXM" or "<flight" not in body:
+            return
+        root = ET.fromstring(body)
+        msgs = [m for m in root.iter() if local(m.tag) == "flight"]
+        now = time.time()
+        for fl in msgs:
+            ident = find(fl, "flightIdentification")
+            cs = (ident.get("aircraftIdentification") or "").strip() if ident is not None else ""
+            if not cs:
+                continue
+            dep, arr = child(fl, "departure"), child(fl, "arrival")
+            dep_ap = dep.get("departurePoint", "") if dep is not None else ""
+            arr_ap = arr.get("arrivalPoint", "") if arr is not None else ""
+            pos = find(fl, "enRoute", "position", "pos")
+            lat = lon = None
+            if pos is not None and pos.text:
+                try:
+                    lat, lon = (float(v) for v in pos.text.split()[:2])
+                except ValueError:
+                    pass
+            with self.lock:
+                f = self.flights.get(cs)
+            relevant = self.near_airport(dep_ap) or self.near_airport(arr_ap) or (lat is not None and self.near(lat, lon)) or f
+            if not relevant:
+                continue
+            f = f or {"cs": cs, "hex": "", "type": "", "from": "", "to": "", "dep_t": 0, "dep_act": 0, "arr_t": 0, "arr_act": 0,
+                      "div": "", "div_t": 0}
+            # a diversion: the destination of a flight in the air changes from one airport to another
+            if f["dep_act"] and not f["arr_act"] and f["to"] and arr_ap and arr_ap != f["to"] \
+                    and arr_ap in self.airports and f["to"] in self.airports:
+                if arr_ap == f["div"]:
+                    f["div"], f["div_t"] = "", 0             # back to the first destination
+                elif not f["div"]:
+                    f["div"], f["div_t"] = f["to"], now
+                    self.log(f"SWIM: {cs} diverting to {arr_ap} (was {f['to']})")
+            f["from"] = dep_ap or f["from"]
+            f["to"] = arr_ap or f["to"]
+            for el, k in ((dep, "dep"), (arr, "arr")):
+                if el is None:
+                    continue
+                rt = find(el, "runwayTime")
+                if rt is None:
+                    continue
+                act, est = child(rt, "actual"), child(rt, "estimated")
+                if act is not None and act.get("time"):
+                    f[k + "_t"], f[k + "_act"] = iso_t(act.get("time")), 1
+                elif est is not None and est.get("time") and not f[k + "_act"]:
+                    f[k + "_t"] = iso_t(est.get("time"))
+            ac = find(fl, "aircraftDescription")
+            if ac is not None:
+                f["hex"] = (ac.get("aircraftAddress") or f["hex"]).lower()
+                model = find(ac, "icaoModelIdentifier")
+                if model is not None and model.text:
+                    f["type"] = model.text.strip()
+            f["seen"] = now
+            with self.lock:
+                self.flights[cs] = f
+            if f["dep_act"] and f["dep_t"]:
+                self.add_event(f["from"], "D", cs, f["hex"], f["type"], "", f["dep_t"], f["to"], "FDPS")
+            if f["arr_act"] and f["arr_t"]:
+                self.add_event(f["to"], "A", cs, f["hex"], f["type"], "", f["arr_t"], f["from"], "FDPS")
+
+    # ---- STDDS -------------------------------------------------------------------------------
+    def stdds(self, body, props):
+        mex = props.get("mex", "")
+        if mex == "SMES" and "SurfaceMovementEventMessage" in body:
+            root = ET.fromstring(body)
+            cs, ap = text(root, "callsign"), text(root, "airport")
+            hexid, typ = text(root, "acAddress").lower(), text(root, "aircraftType")
+            enh = find(root, "enhancedData")
+            dep_ap, arr_ap = text(enh, "departureAirport"), text(enh, "destinationAirport")
+            for rec in (r for r in root.iter() if local(r.tag) == "eventRecord"):
+                ev, rwy, at = text(rec, "event"), text(rec, "runway"), iso_t(text(rec, "at"))
+                if ev not in ("on", "runwayin", "runwayout", "spotin", "spotout"):
+                    self.keep_sample(f"smes-{ev}", body)
+                if ev == "on":
+                    self.add_event(ap, "A", cs, hexid, typ, self.rwy_end(rwy, cs, ap, "A", root), at, dep_ap, "SMES")
+                elif ev == "off":
+                    self.add_event(ap, "D", cs, hexid, typ, self.rwy_end(rwy, cs, ap, "D", root), at, arr_ap, "SMES")
+        elif mex == "TDES":
+            self.keep_sample("tdes", body)
+            root = ET.fromstring(body)
+            cs = text(root, "acid") or text(root, "callsign") or text(root, "aircraftId")
+            ap = text(root, "airport") or text(root, "departureAirport") or text(root, "origin")
+            rwy = text(root, "runway") or text(root, "departureRunway")
+            t = iso_t(text(root, "departureTime") or text(root, "time") or text(root, "eventTime"))
+            if cs and ap:
+                if len(ap) == 3:
+                    ap = "K" + ap
+                self.add_event(ap, "D", cs, text(root, "acAddress").lower(), text(root, "aircraftType"),
+                               rwy.split("/")[0], t, text(root, "destination") or text(root, "arrivalAirport"), "TDES")
+
+    @staticmethod
+    def rwy_end(rwy, cs, ap, kind, root):
+        """surface movement names the runway '17C/35C'; the end used is the one the
+        aircraft was heading for, which the message does not say, so take the end
+        whose number matches its track if it gives one, else the first"""
+        if "/" not in rwy:
+            return rwy
+        a, b = rwy.split("/", 1)
+        hdg = text(root, "heading") or text(root, "track_heading")
+        try:
+            h = float(hdg)
+            na = int(re.match(r"\d+", a).group()) * 10
+            return a if abs((h - na + 180) % 360 - 180) < 90 else b
+        except (ValueError, AttributeError):
+            return a
+
+    # ---- connections -------------------------------------------------------------------------
+    def run_feed(self, name):
+        from solace.messaging.config.transport_security_strategy import TLS
+        from solace.messaging.messaging_service import MessagingService
+        from solace.messaging.resources.queue import Queue
+        handler = self.fdps if name == "FDPS" else self.stdds
+        while True:
+            s = feed_settings(name)
+            svc = rx = None
+            try:
+                svc = (MessagingService.builder()
+                       .from_properties({
+                           "solace.messaging.transport.host": s["URL"],
+                           "solace.messaging.service.vpn-name": s["VPN"],
+                           "solace.messaging.authentication.scheme.basic.username": s["USER"],
+                           "solace.messaging.authentication.scheme.basic.password": s["PASSWORD"],
+                       })
+                       .with_transport_security_strategy(TLS.create().with_certificate_validation(
+                           ignore_expiration=False, validate_server_name=True, trust_store_file_path="/etc/ssl/certs"))
+                       .build())
+                svc.connect()
+                rx = svc.create_persistent_message_receiver_builder().with_message_auto_acknowledgement().build(
+                    Queue.durable_exclusive_queue(s["QUEUE"]))
+                rx.start()
+                self.connected[name] = time.time()
+                self.log(f"SWIM {name}: connected")
+                while True:
+                    m = rx.receive_message(5000)
+                    if m is None:
+                        continue
+                    props = m.get_properties() or {}
+                    mex = props.get("mex", "")
+                    if name == "STDDS" and mex not in ("SMES", "TDES"):
+                        continue   # terminal tracks, surface positions, RVR, ATIS: not used
+                    body = m.get_payload_as_string()
+                    if body is None:
+                        body = (m.get_payload_as_bytes() or b"").decode("utf-8", "replace")
+                    self.counts[name] = self.counts.get(name, 0) + 1
+                    try:
+                        handler(body, props)
+                    except ET.ParseError:
+                        pass
+                    except Exception as e:
+                        self.log(f"SWIM {name}: message not read: {e}")
+            except Exception as e:
+                self.connected.pop(name, None)
+                self.log(f"SWIM {name}: {e}; reconnecting in 60 s")
+            finally:
+                for x in (rx, ):
+                    try:
+                        x and x.terminate()
+                    except Exception:
+                        pass
+                try:
+                    svc and svc.disconnect()
+                except Exception:
+                    pass
+            time.sleep(60)
+
+    def start(self):
+        for name in configured():
+            threading.Thread(target=self.run_feed, args=(name,), daemon=True, name=f"swim-{name}").start()
+
+    # ---- the file ----------------------------------------------------------------------------
+    def snapshot(self):
+        now = time.time()
+        with self.lock:
+            for cs in [k for k, f in self.flights.items() if now - f.get("seen", 0) > KEEP_FLIGHT_S]:
+                del self.flights[cs]
+            for k in [k for k, e in self.events.items() if now - e["t"] > KEEP_EVENT_S]:
+                del self.events[k]
+            flights = [[f["cs"], f["hex"], f["type"], f["from"], f["to"], round(f["dep_t"]), f["dep_act"],
+                        round(f["arr_t"]), f["arr_act"], "", "", f.get("div", "")] for f in self.flights.values()]
+            events = [[e["ap"], e["kind"], e["cs"], e["hex"], e["type"], e["rwy"], round(e["t"]), e["other"], e["src"]]
+                      for e in sorted(self.events.values(), key=lambda e: e["t"])]
+        return {"t": round(now), "src": "FAA SWIM", "feeds": sorted(self.connected), "flights": flights, "events": events}

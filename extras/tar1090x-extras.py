@@ -237,6 +237,32 @@ class Extras:
         self.compare_at = 0
         self.dirty_range = True
         self.load_state()
+        self.swim = None
+        self.start_swim()
+
+    def start_swim(self):
+        """FAA SWIM flight plans and arrivals/departures (swim.py), when SWIM_* is set"""
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import swim
+        except ImportError:
+            return
+        feeds = swim.configured()
+        if not feeds:
+            return
+        try:
+            import solace.messaging  # noqa: F401
+        except ImportError:
+            log("SWIM is set up but the Solace client is not installed: run extras/install.sh again")
+            return
+        airports = swim.load_airports(HTML)
+        if not airports:
+            log("SWIM: no aero.bin in", HTML, "- arrivals and departures need the airport list")
+        if self.rx is None:
+            self.read_receiver()
+        self.swim = swim.Swim(airports, lambda: self.rx, log, os.path.join(STATE, "swim-samples"))
+        self.swim.start()
+        log("SWIM:", ", ".join(feeds))
 
     # state: range per day, the day's counts, type history, aircraft seen before
     def load_state(self):
@@ -481,7 +507,7 @@ class Extras:
                                     "only_here": len(mine - set(theirs)), "missing": missing[:600]})
 
     def run(self, once=False):
-        last_seen = last_state = last_range = 0
+        last_seen = last_state = last_range = last_swim = 0
         while True:
             t = time.time()
             if t - self.rx_read > 600:
@@ -502,6 +528,12 @@ class Extras:
             if (self.dirty_range and t - last_range >= 60) or once:
                 last_range = t
                 self.write_range()
+            if self.swim and (t - last_swim >= 30 or once):
+                last_swim = t
+                try:
+                    write_json("flights.json", self.swim.snapshot())
+                except Exception as e:
+                    log("flights.json:", e)
             if COMPARE_URL and t - self.compare_at >= COMPARE_INTERVAL:
                 self.compare_at = t
                 threading.Thread(target=self.compare, daemon=True).start()

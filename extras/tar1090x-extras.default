@@ -42,3 +42,20 @@ COMPARE_URL=
 COMPARE_NAME=
 COMPARE_RADIUS_NM=100
 COMPARE_INTERVAL_S=15
+
+# FAA SWIM (extras/README.md, "FAA SWIM"): flight plans and the arrivals and
+# departures the FAA reports, for routes and the Airports board. From your
+# SWIM Cloud Distribution Service subscriptions (portal.swim.faa.gov), each
+# one's Connection details. Leave a feed's lines empty to not use it.
+# STDDS: surface movement (SMES) and tower departure events (TDES).
+SWIM_STDDS_URL=
+SWIM_STDDS_VPN=
+SWIM_STDDS_USER=
+SWIM_STDDS_QUEUE=
+SWIM_STDDS_PASSWORD=
+# SFDPS: Flight data (FIXM) for the en-route centres around you.
+SWIM_FDPS_URL=
+SWIM_FDPS_VPN=
+SWIM_FDPS_USER=
+SWIM_FDPS_QUEUE=
+SWIM_FDPS_PASSWORD=
