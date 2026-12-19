@@ -18,12 +18,14 @@ static void settings_save(void) {
     sb_s(&b, "&fa="); sb_i(&b, fisb_alt);
     sb_s(&b, "&dk="); sb_i(&b, dark_map);
     sb_s(&b, "&rr="); sb_i(&b, ring_step);
-    sb_s(&b, "&v=2");
+    sb_s(&b, "&v=3");
     sb_s(&b, "&ld="); sb_i(&b, lead_s);
     sb_s(&b, "&ov="); sb_i(&b, map_layers);
     sb_s(&b, "&ua="); sb_i(&b, unit_alt); sb_s(&b, "&us="); sb_i(&b, unit_spd); sb_s(&b, "&ud="); sb_i(&b, unit_dist);
     sb_s(&b, "&fl="); sb_i(&b, flt_alt); sb_s(&b, "&fs="); sb_i(&b, flt_src); sb_s(&b, "&fm="); sb_i(&b, flt_mil);
     sb_s(&b, "&al="); sb_i(&b, alert_flags);
+    sb_s(&b, "&hi="); sb_i(&b, interest_on); sb_s(&b, "&cl="); sb_i(&b, cluster_on);
+    if (stats_tab) sb_s(&b, "&sx=1");
     if (show_stats) sb_s(&b, "&st=1");
     if (nwatch) { sb_s(&b, "&wl="); for (int i = 0; i < nwatch; i++) { if (i) sb_c(&b, '_'); sb_s(&b, watch[i]); } }
     js_store(t, b.n);
@@ -84,8 +86,12 @@ static void settings_load(const char *s) {
         else if (seq(k, "fm")) flt_mil = !!i;
         else if (seq(k, "al")) alert_flags = (u32)i & 7;
         else if (seq(k, "st")) show_stats = !!i;
+        else if (seq(k, "hi")) interest_on = !!i;
+        else if (seq(k, "cl")) cluster_on = !!i;
+        else if (seq(k, "sx")) stats_tab = !!i;
     }
     if (dk >= 0 && (ver >= 2 || dk)) dark_map = !!dk;
+    if (ver < 3) map_layers |= ML_NEW_V3;   /* layers added since: on */
 }
 
 /* ---- columns -------------------------------------------------------------- */
@@ -356,7 +362,9 @@ static const opt_t opts[] = {
     { "Off", 3, 0, 0 }, { "30 minutes", 3, 0, 30 }, { "1 hour", 3, 0, 60 }, { "2 hours", 3, 0, 120 },
     { "Map", 0, 1, 0 },
     { "Dark map", 7, 1, 0 },
-    { "Coverage outline (24 h)", 18, 1, ML_OUTLINE }, { "Airspace (class B, C, D)", 18, 1, ML_AIRSPACE }, { "Runways", 18, 1, ML_RUNWAYS },
+    { "Coverage outline (24 h)", 18, 1, ML_OUTLINE }, { "Range by altitude band", 18, 1, ML_BANDS },
+    { "Terrain relief", 18, 1, ML_RELIEF }, { "Airspace (class B, C, D)", 18, 1, ML_AIRSPACE }, { "Runways", 18, 1, ML_RUNWAYS },
+    { "Obstacles (200 ft and taller)", 18, 1, ML_OBST }, { "Aircraft only the aggregator sees", 18, 1, ML_AGG },
     { "Range rings", 0, 1, 0 },
     { "Off", 9, 1, 0 }, { "Every 10 nm", 9, 1, 10 }, { "Every 25 nm", 9, 1, 25 }, { "Every 50 nm", 9, 1, 50 }, { "Every 100 nm", 9, 1, 100 },
     { "Lead lines (dotted)", 0, 1, 0 },
@@ -374,6 +382,7 @@ static const opt_t opts[] = {
     { "Above 30,000 ft", 10, 2, FA_HIGH }, { "On the ground", 10, 2, FA_GROUND },
     { "ADS-B", 11, 2, FS_ADSB }, { "MLAT", 11, 2, FS_MLAT }, { "Mode S and other", 11, 2, FS_OTHER },
     { "Military only", 12, 2, 0 },
+    { "Highlight interesting aircraft", 19, 2, 0 }, { "Group aircraft when zoomed out", 20, 2, 0 },
     { "Alerts", 0, 2, 0 },
     { "Emergency squawks", 13, 2, AL_EMERG }, { "Watch list", 13, 2, AL_WATCH }, { "Browser notifications", 13, 2, AL_NOTIFY },
     { "", 14, 2, 0 },
@@ -421,6 +430,8 @@ static int opt_on(const opt_t *o) {
     case 16: return unit_spd == (int)o->val;
     case 17: return unit_dist == (int)o->val;
     case 18: return (map_layers & o->val) != 0;
+    case 19: return interest_on;
+    case 20: return cluster_on;
     }
     return 0;
 }
@@ -544,7 +555,12 @@ static void options_click(float x, float y) {
     case 17:
         if (unit_dist != (int)o->val) { unit_dist = (int)o->val; if (have_rx && ring_step) rings_build(); base_dirty = 1; }
         break;
-    case 18: map_layers ^= o->val; base_dirty = 1; break;
+    case 18:
+        map_layers ^= o->val; base_dirty = 1;
+        if (o->val == ML_BANDS && (map_layers & ML_BANDS) && band_state == 3) band_state = 0;   /* ask the server again */
+        break;
+    case 19: interest_on = !interest_on; break;
+    case 20: cluster_on = !cluster_on; break;
     }
     settings_save();
     overlay_dirty = 1;

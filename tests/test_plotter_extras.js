@@ -68,7 +68,7 @@ async function run() {
             else deliver(id, null, 404);
         }
     };
-    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nsettings=v=2&dk=0&ls=0&al=7\n');
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nsettings=v=2&dk=0&ls=0&al=7&cl=0\n');
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(W, H, 1);
@@ -131,7 +131,7 @@ async function run() {
     // shareable URL: the view and the selected aircraft go into the page URL
     X.frame(t += 1200);
     const url = pages.filter(([k]) => k === 0).at(-1)[1];
-    assert.ok(/^lat=36\.\d+&lon=-97\.\d+&zoom=\d/.test(url) && new RegExp('&icao=' + sel).test(url) && /&ov=7/.test(url), 'page URL: ' + url);
+    assert.ok(/^lat=36\.\d+&lon=-97\.\d+&zoom=\d/.test(url) && new RegExp('&icao=' + sel).test(url) && /&ov=\d+/.test(url), 'page URL: ' + url);
 
     // Find: F opens the box, typed characters filter the map and the list, Enter selects, Esc closes
     X.key(27, 0); X.frame(t += 16);   /* deselect */
@@ -157,15 +157,15 @@ async function run() {
     assert.strictEqual(+sv('drawn'), 2, 'only TEST10 and TEST11 are above 30,000 ft: ' + state());
     X.key(79, 0); X.frame(t += 16);
     click(...opt(2, 1)); X.frame(t += 16);    /* All altitudes */
-    click(...opt(2, 17)); X.frame(t += 16);   /* Metres */
-    click(...opt(2, 19)); X.frame(t += 16);   /* km/h */
-    click(...opt(2, 22)); X.frame(t += 16);   /* Kilometres */
+    click(...opt(2, 19)); X.frame(t += 16);   /* Metres */
+    click(...opt(2, 21)); X.frame(t += 16);   /* km/h */
+    click(...opt(2, 24)); X.frame(t += 16);   /* Kilometres */
     assert.ok(/ua=1&us=1&ud=1/.test(stored.at(-1)), 'units saved: ' + stored.at(-1));
     X.key(27, 0); X.key(78, 0); X.frame(t += 16);
     const txt = info();
     assert.ok(/Altitude\s+[\d,]+ m\b/.test(txt) && /km\/h/.test(txt) && / km at /.test(txt) && /m\/s/.test(txt), 'info in metric units:\n' + txt);
     X.key(79, 0); X.frame(t += 16);
-    click(...opt(2, 16)); click(...opt(2, 18)); click(...opt(2, 21)); X.key(27, 0); X.frame(t += 16);
+    click(...opt(2, 18)); click(...opt(2, 20)); click(...opt(2, 23)); X.key(27, 0); X.frame(t += 16);
     assert.ok(/ua=0&us=0&ud=0/.test(stored.at(-1)), 'back to feet, knots and nm');
 
     // traffic replay: R shows the map in the past from the history and live positions

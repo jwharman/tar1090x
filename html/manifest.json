@@ -1,0 +1,15 @@
+{
+    "name": "wasm1090",
+    "short_name": "wasm1090",
+    "description": "ADS-B aircraft map (tar1090x WebAssembly plotter)",
+    "start_url": "./",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#1b1d24",
+    "theme_color": "#1b1d24",
+    "icons": [
+        { "src": "images/wasm1090-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "images/wasm1090-512.png", "sizes": "512x512", "type": "image/png" },
+        { "src": "images/wasm1090-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}

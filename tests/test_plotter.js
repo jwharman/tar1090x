@@ -163,7 +163,7 @@ async function main() {
         const opt = (c, r) => { const g = new Float32Array(X.memory.buffer, X.layout_debug(), 8); return [g[0] + c * g[2] + 60, g[1] + 8 + r * g[3] + g[3] / 2]; };
         const ring = (row) => { X.key(79); X.frame(t); const [x, y] = opt(1, row); X.pointer(0, 1, x, y); X.pointer(2, 1, x, y); X.key(27); X.frame(t); return shot(); };   /* same time: aircraft stay put */
         X.frame(t += 16);
-        const r50 = ring(9), r10 = ring(7), off = ring(6), again50 = ring(9);
+        const r50 = ring(13), r10 = ring(11), off = ring(10), again50 = ring(13);
         assert.ok(diff(r50, r10) > 400, 'ring spacing changes the rings: ' + diff(r50, r10));
         assert.ok(diff(r50, off) > 400, 'rings off removes them: ' + diff(r50, off));
         assert.ok(diff(r50, again50) < 50, 'back to 50 nm');
@@ -272,7 +272,9 @@ async function osmTest() {
     let t = 1000;
     for (let i = 0; i < 10; i++) { X.frame(t += 200); pump(); }
 
-    const tiles = requests.filter((u) => u.startsWith('osm/'));
+    const tiles = requests.filter((u) => u.startsWith('osm/') && !u.startsWith('osm/relief/'));
+    const relief = requests.filter((u) => u.startsWith('osm/relief/'));
+    assert.ok(relief.length >= 2 && relief.every((u) => /^osm\/relief\/12\/\d+\/\d+\.bin$/.test(u)), 'terrain relief tiles at zoom 12: ' + relief.join(' '));
     assert.ok(tiles.length >= 2 && tiles.every((u) => /^osm\/12\/\d+\/\d+\.pbf$/.test(u)), 'requests zoom-12 tiles: ' + tiles.join(' '));
     assert.strictEqual(new Set(tiles).size, tiles.length, 'each tile is requested once');
 
@@ -444,12 +446,12 @@ async function featuresTest() {
     // lead lines: 3 minutes on draws dots ahead of the aircraft, Off removes them
     const shot = () => new Uint32Array(X.memory.buffer, X.fb(), W * H).slice();
     X.key(79); X.frame(t += 16);
-    click(opt(1, 16));   /* second column: "3 minutes" */
+    click(opt(1, 20));   /* second column: "3 minutes" */
     assert.ok(/ld=180/.test(stored.at(-1)), 'lead lines saved: ' + stored.at(-1));
     X.key(27); X.frame(t += 16);
     const withLead = shot();
     X.key(79);
-    X.frame(t); click(opt(1, 12));   /* "Off" */
+    X.frame(t); click(opt(1, 16));   /* "Off" */
     assert.ok(/ld=0/.test(stored.at(-1)), 'lead lines off saved');
     X.key(27); X.frame(t);
     const noLead = shot();

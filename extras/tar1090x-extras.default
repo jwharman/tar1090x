@@ -1,0 +1,44 @@
+# Settings for tar1090x-extras (copied to /etc/default/tar1090x-extras).
+# After changing them: sudo systemctl restart tar1090x-extras
+
+# readsb's files, and where the aircraft database tar1090 serves lives
+#EXTRAS_AIRCRAFT=/run/readsb/aircraft.json
+#EXTRAS_RECEIVER=/run/readsb/receiver.json
+#EXTRAS_HTML=/usr/local/share/tar1090/html
+# days of range history in range.json
+#EXTRAS_RANGE_DAYS=7
+
+# ---- alerts: fill in one or more ways to be told; nothing is sent until you do ----
+# emergency squawks 7500, 7600 and 7700 (1 on, 0 off)
+ALERT_EMERGENCY=1
+# watch list: registrations, callsigns or hex codes, comma separated
+ALERT_WATCH=
+# ntfy topic URL, for example https://ntfy.sh/<a-long-random-topic-name>
+ALERT_NTFY=
+# Discord or Slack incoming webhook URL
+ALERT_WEBHOOK=
+# email
+ALERT_EMAIL_TO=
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASS=
+SMTP_FROM=
+# starttls, ssl or none
+SMTP_TLS=starttls
+# minutes before the same aircraft alerts again
+ALERT_COOLDOWN_MIN=30
+# the map's address, so a message can link to the aircraft, e.g. https://example.com/wasm1090/
+ALERT_LINK=
+
+# ---- aggregator comparison: off until COMPARE_URL is set ----
+# This sends the receiver's position (from receiver.json) to the aggregator
+# every COMPARE_INTERVAL_S seconds. Any readsb-style "v2 point" API works, e.g.
+#   adsb.fi:         https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{nm}
+#   airplanes.live:  https://api.airplanes.live/v2/point/{lat}/{lon}/{nm}
+#   adsb.lol:        https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}
+# Check the service's terms; most allow one request a second for personal use.
+COMPARE_URL=
+COMPARE_NAME=
+COMPARE_RADIUS_NM=100
+COMPARE_INTERVAL_S=15

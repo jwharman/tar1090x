@@ -21,6 +21,7 @@ typedef struct {
     char reg[16], type_long[48];
     u8 db_state, db_level, military;
     rp_pt *p; u32 n, cap;
+    u32 proc;                       /* points before this are checked for arrivals and departures (airports.h) */
 } rp_id;
 #define RP_IDS 4096
 #define RP_MAX_POINTS 900000u
@@ -85,6 +86,7 @@ static void rp_prune(double t_unix) {
         if (!k) continue;
         __builtin_memmove(r->p, r->p + k, (r->n - k) * sizeof(rp_pt));
         r->n -= k; rp_total -= k;
+        r->proc = r->proc > k ? r->proc - k : 0;
     }
 }
 

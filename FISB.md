@@ -69,6 +69,14 @@ stream: with `FisbEnabled = true` it decodes the uplinks in WebAssembly and
 draws them itself, with layer options and a dark map. See
 [wasm/README.md](wasm/README.md#fis-b-weather-uat).
 
+## Weather in replay
+
+The WebAssembly map keeps the last 30 product times of each gridded layer.
+During traffic replay the weather shows the frame that was live at the replay
+time, back as far as those frames reach (about 75 minutes of regional NEXRAD).
+The bridge replays the last hour of uplinks to each new page, so a page opened
+now can show the weather for most of the last hour.
+
 ## Smooth live movement
 
 The readsbeex branch optionally interpolates only the displayed aircraft marker

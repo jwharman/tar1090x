@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Tests for extras/tar1090x-extras.py with made-up readsb files, a small
+aircraft database and a local stand-in for an aggregator's API."""
+import gzip
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+tmp = tempfile.mkdtemp(prefix="extras-test-")
+html = os.path.join(tmp, "html"); db = os.path.join(html, "db-test"); os.makedirs(db)
+out = os.path.join(tmp, "out"); state = os.path.join(tmp, "state")
+
+
+def gz(name, obj):
+    with open(os.path.join(db, name + ".js"), "wb") as f:
+        f.write(gzip.compress(json.dumps(obj).encode()))
+
+
+gz("A", {"children": ["AE"], "00001": ["N1", "C172", "00", "CESSNA 172"]})
+gz("AE", {"1234": ["05-1234", "C17", "10", "BOEING C-17"], "5678": ["N5678", "R44", "01", "ROBINSON R44"]})
+gz("icao_aircraft_types2", {"C172": ["CESSNA 172", "L1P", "L"], "C17": ["BOEING C-17", "L4J", "H"], "R44": ["R44", "H1P", "L"]})
+
+RX = (35.0, -97.0)
+aircraft = [
+    {"hex": "a00001", "flight": "N1      ", "lat": 35.0, "lon": -96.5, "alt_baro": 3000, "gs": 100, "seen_pos": 0.5, "squawk": "1200"},
+    {"hex": "ae1234", "flight": "RCH123  ", "lat": 36.0, "lon": -97.0, "alt_baro": 30000, "gs": 450, "seen_pos": 0.5, "squawk": "7700"},
+    {"hex": "ae5678", "flight": "", "lat": 34.9, "lon": -97.1, "alt_baro": "ground", "gs": 0, "seen_pos": 0.5},
+    {"hex": "a11111", "flight": "SWA1234 ", "lat": 34.0, "lon": -98.0, "alt_baro": 51000, "gs": 660, "seen_pos": 1.0},
+]
+with open(os.path.join(tmp, "aircraft.json"), "w") as f:
+    json.dump({"now": time.time(), "aircraft": aircraft}, f)
+with open(os.path.join(tmp, "receiver.json"), "w") as f:
+    json.dump({"lat": RX[0], "lon": RX[1]}, f)
+
+sent = []
+agg_reqs = []
+
+
+class Agg(BaseHTTPRequestHandler):
+    def do_GET(self):
+        agg_reqs.append(self.path)
+        body = json.dumps({"ac": [
+            {"hex": "a00001", "lat": 35.0, "lon": -96.5, "alt_baro": 3000},
+            {"hex": "a22222", "flight": "UAL9 ", "lat": 35.5, "lon": -97.5, "alt_baro": 12000, "track": 90, "gs": 300},
+            {"hex": "a33333", "lat": 50.0, "lon": -97.0, "alt_baro": 12000},   # outside the radius
+        ]}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        sent.append((self.path, self.headers.get("Title"), self.rfile.read(n).decode()))
+        self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+srv = HTTPServer(("127.0.0.1", 0), Agg)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+port = srv.server_address[1]
+os.environ.update({
+    "EXTRAS_AIRCRAFT": os.path.join(tmp, "aircraft.json"), "EXTRAS_RECEIVER": os.path.join(tmp, "receiver.json"),
+    "EXTRAS_OUT": out, "EXTRAS_STATE": state, "EXTRAS_HTML": html,
+    "ALERT_NTFY": f"http://127.0.0.1:{port}/topic", "ALERT_WATCH": "N1", "ALERT_LINK": "https://example.test/wasm1090/",
+    "COMPARE_URL": f"http://127.0.0.1:{port}/v2/lat/{{lat}}/lon/{{lon}}/dist/{{nm}}", "COMPARE_NAME": "TestAgg", "COMPARE_RADIUS_NM": "250",
+})
+spec = importlib.util.spec_from_file_location("extras", os.path.join(HERE, "..", "extras", "tar1090x-extras.py"))
+ex = importlib.util.module_from_spec(spec); spec.loader.exec_module(ex)
+
+x = ex.Extras()
+x.run(once=True)
+x.compare()
+time.sleep(1.5)   # alerts go out on threads
+
+rng = json.load(open(os.path.join(out, "range.json")))
+assert len(rng["bands"]) == 3 and all(len(b["points"]) == 180 for b in rng["bands"]), rng
+low = [p for p in rng["bands"][0]["points"] if p]
+high = [p for p in rng["bands"][2]["points"] if p]
+assert len(low) == 2 and [35.0, -96.5] in low, low                # N1 east at 3,000 ft, the helicopter on the ground
+assert len(high) == 2, high                                       # RCH123 north, SWA1234 south-west
+seen = json.load(open(os.path.join(out, "seen.json")))
+assert seen["aircraft"] == 4, seen
+assert ["C172", 1] in seen["types"] and ["C17", 1] in seen["types"], seen["types"]
+assert seen["operators"] == [["RCH", 1], ["SWA", 1]], seen["operators"]
+why = {e["hex"]: set() for e in seen["interesting"]}
+for e in seen["interesting"]:
+    why[e["hex"]] |= set(e["why"])
+assert why.get("ae1234") == {"military"}, why
+assert why.get("ae5678") == {"interesting", "helicopter"}, why
+assert why.get("a11111") == {"high", "fast"}, why
+assert all(e["live"] for e in seen["interesting"] if e["hex"] != "ae5678"), seen["interesting"]
+cmp = json.load(open(os.path.join(out, "compare.json")))
+assert agg_reqs and "/lat/35.0000/lon/-97.0000/dist/250" in agg_reqs[0], agg_reqs
+assert cmp["source"] == "TestAgg" and cmp["aggregator"] == 2 and cmp["here"] == 1 and cmp["only_here"] == 3, cmp
+assert [m[0] for m in cmp["missing"]] == ["a22222"] and cmp["missing"][0][1] == "UAL9", cmp["missing"]
+titles = sorted(t for _, t, _ in sent)
+assert titles == ["wasm1090: N1", "wasm1090: RCH123"], sent
+body = [b for _, t, b in sent if t == "wasm1090: RCH123"][0]
+assert "squawking 7700 (emergency)" in body and "C17" in body and "30,000 ft" in body, body
+# no repeat inside the cooldown
+x.last_mtime = 0
+x.run(once=True)
+time.sleep(1)
+assert len(sent) == 2, sent
+# state survives a restart
+x.save_state()
+y = ex.Extras()
+assert len(y.day_hex) == 4 and "ae1234" in y.known and y.range_days, "state reloaded"
+print(f"tar1090x-extras tests passed ({len(seen['interesting'])} interesting, {len(sent)} alerts)")

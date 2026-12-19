@@ -196,7 +196,8 @@ up to about the last 8 hours) and messages a second (live, since the page opened
 
 ## Coverage outline, airspace and runways
 
-Options > **Map** has three overlays, all on by default:
+Options > **Map** has these overlays, all on by default except the range by
+altitude band:
 
 - **Coverage outline (24 h)**: readsb's `data/outline.json` (the furthest
   position heard in each direction over the last day), drawn in orange with a
@@ -206,12 +207,105 @@ Options > **Map** has three overlays, all on by default:
   ("C 53/SFC") from zoom 8.5.
 - **Runways**: runway pavement at its true width from zoom 10 (hard surfaces
   dark, others tan), with the runway numbers at each end from zoom 12.5.
+- **Range by altitude band**: the furthest position in each 2-degree direction
+  for aircraft below 10,000 ft (orange), 10,000 to 25,000 ft (green) and above
+  25,000 ft (blue), so you can see how far low traffic is heard against high
+  traffic. With the extras service (extras/README.md) this covers the last
+  seven days; without it, the positions the page holds (about an hour),
+  updated every minute. The legend shows the three colours while it is on.
+- **Terrain relief**: hill shading under the map, lit from the north-west, from
+  zoom 4 to 12 (deeper zooms reuse the zoom-12 shading). The tiles come from
+  the tile cache service (osm-cache/README.md), which shades the Mapzen
+  terrain tiles on the server; without that service the layer has nothing to
+  draw. On a high-density screen it is worked out once per 2 x 2 pixels.
+- **Obstacles (200 ft and taller)**: towers, buildings, stacks and wind
+  turbines from the FAA's Digital Obstacle File, drawn as the chart symbol (an
+  inverted V; a red dot on top when it is lit). Shown from zoom 7: 1,000 ft
+  and taller first, 500 ft from zoom 8, 300 ft from 9, 200 ft from 10, wind
+  turbines from 10.5. One symbol is drawn per 9-pixel square, the tallest
+  first, so wind farms do not bury the map. From zoom 11 the height above sea
+  level is written beside it, with the height above the ground in brackets,
+  where there is room.
+- **Aircraft only the aggregator sees**: with the extras service's aggregator
+  comparison turned on, aircraft an aggregator has around the receiver that
+  this receiver is not hearing, as hollow grey chevrons, moved on by their
+  speed and track between updates. Not shown during replay.
 
-Airspace and runways come from `html/aero.bin` (about 800 KB, fetched the first
-time they are needed), built by `wasm/pack-aero.js` from the FAA's Class
-Airspace data (FAA Aeronautical Information Services open data) and the
-OurAirports runway list (public domain). It is a snapshot: rerun the script
-after an FAA airspace update (every 56 days) to refresh it.
+Airspace, runways and airports come from `html/aero.bin` (about 1.3 MB, fetched
+once the receiver's position is known), built by `wasm/pack-aero.js` from the
+FAA's Class Airspace data (FAA Aeronautical Information Services open data) and
+the OurAirports runway and airport lists (public domain). Obstacles come from
+`html/obstacles.bin` (about 1.6 MB, fetched the first time the layer is drawn
+at zoom 7 or closer), built by the same script from the FAA's Digital Obstacle
+File (DOF). Both are snapshots: rerun the script after an FAA airspace update
+(every 56 days) to refresh them.
+
+## Arrivals and departures
+
+The **Airports** button (or `D`) opens a board of the last hour's arrivals and
+departures at airports within about 300 nm of the receiver, busiest first: for
+each airport, how many arrived and left, the runways in use (the runway end
+used most for landing and for taking off), and its latest six movements with
+the time, callsign, type, runway and route. During replay it covers the hour
+up to the replay time. Click a row to select that aircraft; the board scrolls
+with the wheel or by dragging.
+
+Movements are found in the positions the page holds (the trail history at page
+load, then live): an aircraft within 7 nm of an airport and under 2,200 ft
+above it, tracking within 25 degrees of a runway and within 0.6 nm of its
+centre line, is an arrival when it descends or touches down on the approach
+or the runway, and a departure when it climbs or lifts off from the runway or
+up to 3 nm beyond it. The info panel of an aircraft that landed or took off in
+the last 20 minutes says where and on which runway ("Landed at KOKC runway
+35R, 4 min ago"). Small airports without runway ends in the OurAirports data,
+or traffic below the receiver's coverage, will be missed.
+
+## Altitude profile
+
+Trails were already coloured by altitude. With an aircraft selected, a chart
+at the bottom left shows its altitude (in the altitude colours) and ground
+speed (grey) over the time the page holds for it. During replay a line marks
+the replay time. Click or drag in the chart to replay from that moment (the
+replay starts if it is off). It is hidden on phones and when it would cover
+the info panel.
+
+## Interesting aircraft and "Seen today"
+
+Options > **Show aircraft** > **Highlight interesting aircraft** (on by
+default) puts a small gold star by aircraft that are military or noted in the
+aircraft database, helicopters, at 50,000 ft or above, at 650 kt or faster,
+or (from the extras service) of a type rarely seen here or seen here for the
+first time. The info panel and the hover tooltip say why.
+
+The statistics panel has a **Seen today** tab: the number of aircraft seen
+since midnight, the most common types and operators (from the first three
+letters of airline callsigns), and the interesting aircraft with the time each
+was first noticed. With the extras service the counts cover the whole day;
+without it, this visit.
+
+## Grouping when zoomed out
+
+Options > **Show aircraft** > **Group aircraft when zoomed out** (on by
+default): below zoom 6.5, three or more aircraft within 30 pixels of each
+other are drawn as one circle with their number, in the colour of the highest.
+The selected aircraft and alerting aircraft are never grouped. Click a group to
+zoom in on it. At every zoom, aircraft labels that would overlap one already
+drawn are left out (the selected aircraft's label always shows), which keeps
+busy areas readable and drawing fast on large screens.
+
+## Install as an app
+
+The page has a web app manifest (`manifest.json`) and a service worker
+(`sw.js`), so Chrome, Edge and Safari offer to install it (Install in the
+address bar or menu, or Add to Home Screen on a phone). It then opens in its own
+window. Once installed it opens without a network: the page, the WebAssembly
+module, the base map, airspace, obstacles and aircraft database come from its
+cache, and map and terrain tiles you have viewed are kept (up to 3,000). Live
+data (`data/`, `chunks/`, `extras/`, `fisb/`) always comes from the network, so
+offline it shows the map without aircraft. The service worker needs HTTPS (or
+localhost). `sw.js` and `manifest.json` keep their names (they are not in
+`cachebust.list`); the cache names in `sw.js` start with a version, and
+changing it clears the old caches.
 
 ## Phones and touch screens
 
@@ -282,8 +376,11 @@ service, and it is for situational awareness, not flight planning.
 
 ### Weather loop
 
-The map keeps the last 12 product times of each gridded layer (radar,
+The map keeps the last 30 product times of each gridded layer (radar,
 lightning, cloud tops, icing, turbulence), so they can be played as a loop.
+The loop plays the newest 16. During traffic replay the weather follows the
+replay clock: it shows the frame that was live at the replay time, as far back
+as the kept frames reach (about 75 minutes of regional radar).
 When a gridded layer is on and there are at least two frames, a bar above the
 altitude legend shows a dot per frame (up to 16, the product times of the
 layers switched on), the frame's UTC time and a play button (or `P`). Playing
@@ -419,13 +516,15 @@ To regenerate them:
 node wasm/pack-icons.js                       # html/markers.js -> plotter/icons_data.h
 python wasm/pack-font.py DejaVuSans.ttf DejaVuSans-Bold.ttf   # Pillow -> plotter/font_data.h
 node wasm/pack-basemap.js <natural-earth-geojson-dir>          # -> html/basemap.bin
-node wasm/pack-aero.js [cache-dir]                              # -> html/aero.bin (downloads, Node 18+)
+node wasm/pack-aero.js [cache-dir]                              # -> html/aero.bin, html/obstacles.bin (downloads, Node 18+)
+node wasm/pack-appicon.js                                       # -> html/images/wasm1090-192.png, -512.png
 ```
 
 `pack-aero.js` downloads class B, C and D airspace from the FAA's Class_Airspace
-service and `runways.csv` from https://ourairports.com/data/ and keeps the
-downloads in `wasm/aero-cache/` (or the folder given) so a rerun is offline;
-delete that folder to fetch fresh data.
+service, `runways.csv` and `airports.csv` from https://ourairports.com/data/
+and the FAA Digital Obstacle File (https://aeronav.faa.gov/Obst_Data/DAILY_DOF_DAT.ZIP,
+about 16 MB), and keeps the downloads in `wasm/aero-cache/` (or the folder
+given) so a rerun is offline; delete that folder to fetch fresh data.
 
 `pack-basemap.js` reads these files from
 https://github.com/nvkelso/natural-earth-vector/tree/master/geojson (public
@@ -440,6 +539,8 @@ domain): `ne_110m_land`, `ne_50m_land`, `ne_50m_lakes`,
 node tests/test_plotter.js                                   # synthetic data, no network
 node tests/test_fisb_wasm.js                                 # FIS-B decoder against fisb.js, layers, dark map, weather tied to aircraft
 node tests/test_plotter_extras.js                            # outline, statistics, alerts, Find, filters, units, URL, replay, runways, touch, phone
+node tests/test_plotter_insights.js                          # arrivals board, bands, obstacles, Seen today, comparison, profile, grouping
+python3 tests/test_extras.py                                 # the extras service: range, seen, compare, alerts
 node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG
 ```
 
@@ -455,6 +556,10 @@ Natural Earth map and 75-115 ms at street level in dense cities. Edges add
 signed coverage to an accumulation buffer, edges outside the area being drawn
 are cut away, and a per-row bitset of touched cells lets the resolve skip
 untouched runs, so line layers cost their length rather than the screen.
+
+At 3840x2160 (DPR 2) zoomed out over the receiver with about 85 aircraft: about
+41 ms a panning frame and 165 ms a full redraw with terrain shading (127 ms
+without), against 50 and 137 ms before grouping and label thinning.
 
 Known limits: the Natural Earth map is drawn once, so a view that crosses the
 antimeridian shows ocean on one side; labels are not drawn on the strips

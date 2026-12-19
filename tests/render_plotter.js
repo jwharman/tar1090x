@@ -48,7 +48,7 @@ async function main() {
             const url = str(p, n);
             stats.requests.push(url);
             const job = (async () => {
-                if (url.endsWith('.bin') || url === 'fisb_stations.js' || !base) {
+                if ((url.endsWith('.bin') && !url.includes('/')) || url === 'fisb_stations.js' || !base) {
                     const f = path.join(html, url.split('?')[0]);
                     return fs.existsSync(f) ? [fs.readFileSync(f), 200] : [null, 404];
                 }
@@ -79,7 +79,7 @@ async function main() {
     // PLOTTER_FISB=events.jsonl replays captured /fisb/events lines (one JSON object each)
     const fisbFile = process.env.PLOTTER_FISB;
     const fisbCfg = fisbFile ? `fisb=1\nfisb_stations=fisb_stations.js\nepoch=${Date.now() - 1000}\n` : '';
-    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\nosm=osm\nchunks=chunks\n${fisbCfg}${settings}${view}`);
+    const cfg = Buffer.from(`basemap=basemap.bin\ndb=${db}\nclassic=classic.html\nosm=osm\nchunks=chunks\naero=aero.bin\nobstacles=obstacles.bin\n${fisbCfg}${settings}${view}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(w, h, dpr);

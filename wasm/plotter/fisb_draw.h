@@ -452,12 +452,14 @@ static const char *fisb_dump(void) {
 /* ---- time loop for the gridded layers --------------------------------------- */
 /* The frames are the product times of the gridded layers switched on (times
  * within 90 s of each other are one frame), newest last; the newest is live. */
-#define MAX_FRAMES 16
+#define MAX_FRAMES 48
+#define LOOP_FRAMES 16   /* the loop plays the newest 16; the replay can show any */
 static const u32 grid_layer[8] = { FL_RADAR, FL_RADAR, FL_ICING, FL_ICING, FL_CLOUDS, FL_TURB, FL_TURB, FL_LIGHTNING };
 static double ftimes[MAX_FRAMES];
 static int ftimes_n, fplaying, fframe = -1;   /* fframe -1: live */
 static double fplay_ms;
 static int fisb_redraw;                        /* weather changed but not the map */
+static int loop_first(void) { return ftimes_n > LOOP_FRAMES ? ftimes_n - LOOP_FRAMES : 0; }
 
 static void frames_update(void) {
     double all[8 * (GRID_FRAMES + 1)], t[GRID_FRAMES + 1];
@@ -501,7 +503,7 @@ static void frames_tick(double t) {
     int at = fframe < 0 ? ftimes_n - 1 : fframe;
     if (t - fplay_ms < (at == ftimes_n - 1 ? 1500 : 600)) return;
     fplay_ms = t;
-    frame_select(at == ftimes_n - 1 ? 0 : at + 1);
+    frame_select(at == ftimes_n - 1 ? loop_first() : at < loop_first() ? loop_first() : at + 1);
 }
 
 static int grids_shown(void) { return fisb_on && (fisb_layers & (FL_RADAR | FL_LIGHTNING | FL_CLOUDS | FL_ICING | FL_TURB)) && ftimes_n >= 2; }

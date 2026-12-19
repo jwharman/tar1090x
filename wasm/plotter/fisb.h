@@ -805,7 +805,7 @@ typedef struct { u32 block; u8 gi, scale, south, has_bins; u16 alt; double time_
  * grid), so the map can show any recent frame. fblocks holds the versions,
  * fver_hash finds one by (grid, block, altitude, time); the view picks the
  * version drawn for each block at the frame shown (fisb_frame_ms, 0 = live). */
-#define GRID_FRAMES 12
+#define GRID_FRAMES 30
 static fblock_t *fblocks;
 static u32 fblock_n, fblock_cap;
 static s32 *fver_hash;

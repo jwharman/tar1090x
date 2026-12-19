@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""tar1090x-extras: server-side helpers for the WebAssembly plotter (wasm1090).
+
+Reads readsb's aircraft.json every second and writes, for the plotter to fetch
+as <instance>/extras/<file>:
+
+  range.json    the furthest position in each 2-degree direction over the last
+                days (EXTRAS_RANGE_DAYS, default 7) for aircraft below 10,000 ft,
+                10,000 to 25,000 ft and above 25,000 ft
+  seen.json     today's counts (aircraft, types, operators) and the interesting
+                aircraft: military or noted in the aircraft database, helicopters,
+                very high (50,000 ft and over) or very fast (650 kt and over) ones, types rarely seen here, and aircraft
+                seen here for the first time
+  compare.json  only when COMPARE_URL is set: what an aggregator sees around the
+                receiver against what this receiver hears
+
+It can also send alerts for emergency squawks (7500, 7600, 7700) and for a watch
+list, to ntfy, a Discord or Slack webhook, or email. Nothing is sent anywhere
+until those settings are filled in.
+
+Only the Python standard library is used. Settings come from the environment
+(see tar1090x-extras.default); state is kept in EXTRAS_STATE so a restart keeps
+the day's counts and the range history.
+"""
+
+import glob
+import gzip
+import json
+import math
+import os
+import signal
+import smtplib
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import OrderedDict
+from email.message import EmailMessage
+
+
+def env(name, default=""):
+    return os.environ.get(name, default).strip()
+
+
+AIRCRAFT = env("EXTRAS_AIRCRAFT", "/run/readsb/aircraft.json")
+RECEIVER = env("EXTRAS_RECEIVER", "/run/readsb/receiver.json")
+OUT = env("EXTRAS_OUT", "/run/tar1090x-extras")
+STATE = env("EXTRAS_STATE", "/var/lib/tar1090x-extras")
+DB = env("EXTRAS_DB", "auto")
+HTML = env("EXTRAS_HTML", "/usr/local/share/tar1090/html")
+RANGE_DAYS = int(env("EXTRAS_RANGE_DAYS", "7") or 7)
+
+ALERT_EMERGENCY = env("ALERT_EMERGENCY", "1") == "1"
+ALERT_WATCH = [w.strip().upper() for w in env("ALERT_WATCH").replace(";", ",").split(",") if w.strip()]
+ALERT_NTFY = env("ALERT_NTFY")
+ALERT_WEBHOOK = env("ALERT_WEBHOOK")
+ALERT_EMAIL_TO = env("ALERT_EMAIL_TO")
+SMTP_HOST = env("SMTP_HOST")
+SMTP_PORT = int(env("SMTP_PORT", "587") or 587)
+SMTP_USER = env("SMTP_USER")
+SMTP_PASS = env("SMTP_PASS")
+SMTP_FROM = env("SMTP_FROM") or SMTP_USER
+SMTP_TLS = env("SMTP_TLS", "starttls")
+ALERT_COOLDOWN = float(env("ALERT_COOLDOWN_MIN", "30") or 30) * 60
+ALERT_LINK = env("ALERT_LINK")          # e.g. https://example.com/wasm1090/ ; ?icao=<hex> is added
+
+COMPARE_URL = env("COMPARE_URL")        # e.g. https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{nm}
+COMPARE_NAME = env("COMPARE_NAME", "Aggregator")
+COMPARE_RADIUS = float(env("COMPARE_RADIUS_NM", "100") or 100)
+COMPARE_INTERVAL = max(10.0, float(env("COMPARE_INTERVAL_S", "15") or 15))
+
+USER_AGENT = "tar1090x-extras/1.0"
+BINS = 180
+BANDS = ((10000, "below 10,000 ft"), (25000, "10,000 to 25,000 ft"), (10 ** 9, "above 25,000 ft"))
+EMERGENCY_SQUAWKS = {"7500": "hijack", "7600": "radio failure", "7700": "emergency"}
+
+
+def log(*args):
+    print(*args, flush=True)
+
+
+def write_json(name, obj):
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, name)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, separators=(",", ":"))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def dist_nm(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 3440.065 * 2 * math.asin(min(1, math.sqrt(a)))
+
+
+def bearing(lat1, lon1, lat2, lon2):
+    p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
+    y = math.sin(dl) * math.cos(p2)
+    x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    return (math.degrees(math.atan2(y, x)) + 360) % 360
+
+
+def today():
+    return time.strftime("%Y-%m-%d", time.localtime())
+
+
+# ---- the aircraft database tar1090 serves (db-*/<prefix>.js, gzip JSON) -----------------------
+class AircraftDB:
+    def __init__(self):
+        self.folder = self.find()
+        self.files = OrderedDict()   # a few prefix files at a time
+        self.types = {}
+        self.cache = OrderedDict()
+        if self.folder:
+            try:
+                self.types = self.read("icao_aircraft_types2") or {}
+            except Exception as e:
+                log("aircraft types:", e)
+            log("aircraft database:", self.folder)
+        else:
+            log("no aircraft database found; types and registrations will be missing")
+
+    @staticmethod
+    def find():
+        if DB and DB != "auto":
+            return DB if os.path.isdir(DB) else ""
+        found = sorted(glob.glob(os.path.join(HTML, "db-*")), key=os.path.getmtime)
+        return found[-1] if found else ""
+
+    def read(self, name):
+        path = os.path.join(self.folder, name + ".js")
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as f:
+            raw = f.read()
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        return json.loads(raw)
+
+    def file(self, prefix):
+        if prefix in self.files:
+            self.files.move_to_end(prefix)
+            return self.files[prefix]
+        try:
+            d = self.read(prefix)
+        except Exception:
+            d = None
+        self.files[prefix] = d
+        while len(self.files) > 12:
+            self.files.popitem(last=False)
+        return d
+
+    def lookup(self, hexid):
+        """(registration, type, flags, description) or blanks."""
+        h = hexid.upper()
+        if h in self.cache:
+            return self.cache[h]
+        rec = ("", "", "", "")
+        if self.folder and len(h) == 6 and not h.startswith("~"):
+            level = 1
+            while level <= 5:
+                d = self.file(h[:level])
+                if not d:
+                    break
+                r = d.get(h[level:])
+                if r:
+                    reg, typ, flags = (r + [None, None, None])[:3]
+                    desc = (self.types.get(typ) or [None, ""])[1] if typ else ""
+                    rec = (reg or "", typ or "", flags or "", desc or "")
+                    break
+                if h[:level + 1] in d.get("children", []):
+                    level += 1
+                else:
+                    break
+        self.cache[h] = rec
+        while len(self.cache) > 20000:
+            self.cache.popitem(last=False)
+        return rec
+
+
+# ---- alerts ----------------------------------------------------------------------------------
+def send_alert(title, text, hexid=""):
+    link = f"{ALERT_LINK.rstrip('/')}/?icao={hexid}" if ALERT_LINK and hexid else ""
+    body = f"{text}\n{link}" if link else text
+
+    def run():
+        if ALERT_NTFY:
+            try:
+                headers = {"Title": title, "Tags": "airplane", "User-Agent": USER_AGENT}
+                if link:
+                    headers["Click"] = link
+                urllib.request.urlopen(urllib.request.Request(ALERT_NTFY, data=text.encode(), headers=headers), timeout=15).close()
+            except Exception as e:
+                log("ntfy alert failed:", e)
+        if ALERT_WEBHOOK:
+            try:
+                msg = f"**{title}**\n{body}"
+                data = json.dumps({"content": msg, "text": msg}).encode()
+                urllib.request.urlopen(urllib.request.Request(ALERT_WEBHOOK, data=data, headers={
+                    "Content-Type": "application/json", "User-Agent": USER_AGENT}), timeout=15).close()
+            except Exception as e:
+                log("webhook alert failed:", e)
+        if ALERT_EMAIL_TO and SMTP_HOST:
+            try:
+                m = EmailMessage()
+                m["Subject"], m["From"], m["To"] = title, SMTP_FROM, ALERT_EMAIL_TO
+                m.set_content(body)
+                if SMTP_TLS == "ssl":
+                    s = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=20)
+                else:
+                    s = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20)
+                    if SMTP_TLS == "starttls":
+                        s.starttls()
+                if SMTP_USER:
+                    s.login(SMTP_USER, SMTP_PASS)
+                s.send_message(m)
+                s.quit()
+            except Exception as e:
+                log("email alert failed:", e)
+
+    if ALERT_NTFY or ALERT_WEBHOOK or (ALERT_EMAIL_TO and SMTP_HOST):
+        threading.Thread(target=run, daemon=True).start()
+        log("alert:", title, "-", text)
+
+
+# ---- the service ------------------------------------------------------------------------------
+class Extras:
+    def __init__(self):
+        self.db = AircraftDB()
+        self.rx = None
+        self.rx_read = 0
+        self.last_mtime = 0
+        self.alerted = {}                      # hex -> time last alerted
+        self.compare_at = 0
+        self.dirty_range = True
+        self.load_state()
+
+    # state: range per day, the day's counts, type history, aircraft seen before
+    def load_state(self):
+        self.range_days = {}                   # day -> [band][bin] = [dist, lat, lon] or None
+        self.day = today()
+        self.day_hex = {}                      # hex -> {"type", "flight", "reg"}
+        self.interesting = []                  # dicts, newest last
+        self.interesting_keys = set()
+        self.type_days = {}                    # day -> {type: count}
+        self.known = set()
+        self.known_since = today()
+        try:
+            with open(os.path.join(STATE, "state.json")) as f:
+                st = json.load(f)
+            self.range_days = st.get("range", {})
+            self.type_days = st.get("type_days", {})
+            self.known_since = st.get("known_since", self.known_since)
+            if st.get("day") == self.day:
+                self.day_hex = st.get("day_hex", {})
+                self.interesting = st.get("interesting", [])
+                self.interesting_keys = {(e["hex"], tuple(e["why"])) for e in self.interesting}
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            log("state not read:", e)
+        try:
+            with open(os.path.join(STATE, "known.txt")) as f:
+                self.known = {line.strip() for line in f if line.strip()}
+        except FileNotFoundError:
+            pass
+
+    def save_state(self):
+        os.makedirs(STATE, exist_ok=True)
+        st = {"day": self.day, "day_hex": self.day_hex, "interesting": self.interesting[-200:],
+              "range": self.range_days, "type_days": self.type_days, "known_since": self.known_since}
+        tmp = os.path.join(STATE, "state.json.tmp")
+        with open(tmp, "w") as f:
+            json.dump(st, f, separators=(",", ":"))
+        os.replace(tmp, os.path.join(STATE, "state.json"))
+        tmp = os.path.join(STATE, "known.txt.tmp")
+        with open(tmp, "w") as f:
+            f.write("\n".join(sorted(self.known)))
+        os.replace(tmp, os.path.join(STATE, "known.txt"))
+
+    def read_receiver(self):
+        try:
+            with open(RECEIVER) as f:
+                r = json.load(f)
+            if r.get("lat") is not None and r.get("lon") is not None:
+                self.rx = (float(r["lat"]), float(r["lon"]))
+        except Exception as e:
+            log("receiver.json:", e)
+        self.rx_read = time.time()
+
+    def roll_day(self):
+        d = today()
+        if d == self.day:
+            return
+        self.type_days[self.day] = self.type_counts()
+        self.day = d
+        self.day_hex, self.interesting, self.interesting_keys = {}, [], set()
+        days = sorted(self.type_days)
+        for old in days[:-30]:
+            del self.type_days[old]
+        for old in sorted(self.range_days)[:-RANGE_DAYS]:
+            del self.range_days[old]
+
+    def type_counts(self):
+        c = {}
+        for v in self.day_hex.values():
+            if v.get("type"):
+                c[v["type"]] = c.get(v["type"], 0) + 1
+        return c
+
+    def rare(self, typ):
+        """seen on at most two other occasions (aircraft-days) in the last 30 days"""
+        if not typ or len(self.type_days) < 3:
+            return False
+        return sum(d.get(typ, 0) for d in self.type_days.values()) <= 2
+
+    def flag(self, hexid, info, why, t):
+        key = (hexid, tuple(why))
+        if not why or key in self.interesting_keys:
+            return
+        self.interesting_keys.add(key)
+        self.interesting.append({"hex": hexid, "flight": info.get("flight", ""), "reg": info.get("reg", ""),
+                                 "type": info.get("type", ""), "t": round(t), "why": why})
+
+    def update(self, data):
+        now = float(data.get("now") or time.time())
+        self.roll_day()
+        first_ok = (time.time() - time.mktime(time.strptime(self.known_since, "%Y-%m-%d"))) > 2 * 86400
+        live = set()
+        for a in data.get("aircraft", []):
+            hexid = a.get("hex", "")
+            if not hexid:
+                continue
+            flight = (a.get("flight") or "").strip()
+            if flight.strip("0") == "" or flight.strip("@") == "":
+                flight = ""   # a blank transponder callsign
+            info = self.day_hex.get(hexid)
+            if info is None:
+                reg, typ, flags, desc = self.db.lookup(hexid)
+                info = {"type": typ, "reg": reg, "flight": flight, "flags": flags, "desc": desc}
+                self.day_hex[hexid] = info
+                why = []
+                if flags[:1] == "1":
+                    why.append("military")
+                if flags[1:2] == "1":
+                    why.append("interesting")
+                if flags[2:3] == "1":
+                    why.append("pia")
+                if desc[:1] == "H":
+                    why.append("helicopter")
+                if self.rare(typ):
+                    why.append("rare")
+                if first_ok and hexid not in self.known and not hexid.startswith("~"):
+                    why.append("first")
+                self.known.add(hexid)
+                self.flag(hexid, info, why, now)
+            elif flight and not info.get("flight"):
+                info["flight"] = flight
+            alt = a.get("alt_baro")
+            alt_ft = 0 if alt == "ground" else alt if isinstance(alt, (int, float)) else None
+            gs = a.get("gs")
+            dyn = []
+            if alt_ft is not None and alt_ft >= 50000:
+                dyn.append("high")
+            if isinstance(gs, (int, float)) and gs >= 650:
+                dyn.append("fast")
+            self.flag(hexid, info, dyn, now)
+            lat, lon = a.get("lat"), a.get("lon")
+            if lat is None or lon is None or a.get("seen_pos", 99) > 2:
+                continue
+            live.add(hexid)
+            if self.rx and alt_ft is not None:
+                d = dist_nm(self.rx[0], self.rx[1], lat, lon)
+                if 1 < d < 450:
+                    b = 0 if alt_ft < BANDS[0][0] else 1 if alt_ft < BANDS[1][0] else 2
+                    k = int(bearing(self.rx[0], self.rx[1], lat, lon) / 2) % BINS
+                    day = self.range_days.setdefault(self.day, [[None] * BINS for _ in BANDS])
+                    cur = day[b][k]
+                    if cur is None or d > cur[0]:
+                        day[b][k] = [round(d, 2), round(lat, 4), round(lon, 4)]
+                        self.dirty_range = True
+            if ALERT_EMERGENCY or ALERT_WATCH:
+                self.check_alert(a, hexid, info, flight)
+        self.live = live
+        self.data = data
+
+    def check_alert(self, a, hexid, info, flight):
+        sq = a.get("squawk", "")
+        em = a.get("emergency", "none")
+        reason = None
+        if ALERT_EMERGENCY and (sq in EMERGENCY_SQUAWKS or (em and em != "none")):
+            reason = f"squawking {sq} ({EMERGENCY_SQUAWKS[sq]})" if sq in EMERGENCY_SQUAWKS else f"emergency: {em}"
+        elif ALERT_WATCH:
+            ids = {hexid.upper(), flight.upper(), info.get("reg", "").upper()} - {""}
+            if ids & set(ALERT_WATCH):
+                reason = "on the watch list is in range"
+        if not reason:
+            return
+        t = time.time()
+        if t - self.alerted.get(hexid, 0) < ALERT_COOLDOWN:
+            return
+        self.alerted[hexid] = t
+        name = flight or info.get("reg") or hexid
+        parts = [f"{name} {reason}"]
+        if info.get("type"):
+            parts.append(info["type"])
+        if isinstance(a.get("alt_baro"), (int, float)):
+            parts.append(f"{a['alt_baro']:,} ft")
+        if self.rx and a.get("lat") is not None:
+            d = dist_nm(self.rx[0], self.rx[1], a["lat"], a["lon"])
+            parts.append(f"{d:.0f} nm from the receiver at {bearing(self.rx[0], self.rx[1], a['lat'], a['lon']):.0f}\u00b0")
+        send_alert(f"wasm1090: {name}", ", ".join(parts), hexid.lstrip("~"))
+
+    def write_range(self):
+        best = [[None] * BINS for _ in BANDS]
+        for day in self.range_days.values():
+            for b in range(len(BANDS)):
+                for k in range(BINS):
+                    v = day[b][k]
+                    if v and (best[b][k] is None or v[0] > best[b][k][0]):
+                        best[b][k] = v
+        write_json("range.json", {"days": len(self.range_days), "bins": BINS,
+                                  "bands": [{"name": BANDS[b][1], "points": [[v[1], v[2]] if v else None for v in best[b]]}
+                                            for b in range(len(BANDS))]})
+        self.dirty_range = False
+
+    def write_seen(self):
+        types = sorted(self.type_counts().items(), key=lambda kv: -kv[1])[:10]
+        ops = {}
+        for v in self.day_hex.values():
+            f = v.get("flight", "")
+            if len(f) >= 4 and f[:3].isalpha() and f[:3].isupper() and f[3].isdigit():
+                ops[f[:3]] = ops.get(f[:3], 0) + 1
+        live = getattr(self, "live", set())
+        out = []
+        for e in reversed(self.interesting[-40:]):
+            out.append(dict(e, live=e["hex"] in live))
+        write_json("seen.json", {"day": self.day, "aircraft": len(self.day_hex), "types": [list(t) for t in types],
+                                 "operators": [list(o) for o in sorted(ops.items(), key=lambda kv: -kv[1])[:10]],
+                                 "interesting": out})
+
+    def compare(self):
+        if not COMPARE_URL or not self.rx:
+            return
+        url = COMPARE_URL.replace("{lat}", f"{self.rx[0]:.4f}").replace("{lon}", f"{self.rx[1]:.4f}").replace("{nm}", str(int(COMPARE_RADIUS)))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}), timeout=15) as r:
+                agg = json.load(r)
+        except Exception as e:
+            log("compare:", e)
+            return
+        theirs = {}
+        for a in agg.get("ac") or agg.get("aircraft") or []:
+            h = (a.get("hex") or "").lower()
+            if not h or a.get("lat") is None or a.get("lon") is None:
+                continue
+            if dist_nm(self.rx[0], self.rx[1], a["lat"], a["lon"]) <= COMPARE_RADIUS:
+                theirs[h] = a
+        mine = set()
+        for a in getattr(self, "data", {}).get("aircraft", []):
+            if a.get("lat") is None or a.get("seen_pos", 99) > 60:
+                continue
+            if dist_nm(self.rx[0], self.rx[1], a["lat"], a["lon"]) <= COMPARE_RADIUS:
+                mine.add(a.get("hex", "").lower().lstrip("~"))
+        missing = []
+        for h, a in theirs.items():
+            if h in mine:
+                continue
+            alt = a.get("alt_baro")
+            missing.append([h, (a.get("flight") or "").strip(), round(a["lat"], 4), round(a["lon"], 4),
+                            0 if alt == "ground" else alt if isinstance(alt, (int, float)) else None,
+                            a.get("track"), a.get("gs")])
+        write_json("compare.json", {"source": COMPARE_NAME, "t": round(time.time(), 1), "radius_nm": COMPARE_RADIUS,
+                                    "aggregator": len(theirs), "here": len(set(theirs) & mine),
+                                    "only_here": len(mine - set(theirs)), "missing": missing[:600]})
+
+    def run(self, once=False):
+        last_seen = last_state = last_range = 0
+        while True:
+            t = time.time()
+            if t - self.rx_read > 600:
+                self.read_receiver()
+            try:
+                mt = os.stat(AIRCRAFT).st_mtime
+                if mt != self.last_mtime:
+                    self.last_mtime = mt
+                    with open(AIRCRAFT) as f:
+                        self.update(json.load(f))
+            except (FileNotFoundError, json.JSONDecodeError):
+                pass
+            except Exception as e:
+                log("update:", e)
+            if t - last_seen >= 30 or once:
+                last_seen = t
+                self.write_seen()
+            if (self.dirty_range and t - last_range >= 60) or once:
+                last_range = t
+                self.write_range()
+            if COMPARE_URL and t - self.compare_at >= COMPARE_INTERVAL:
+                self.compare_at = t
+                threading.Thread(target=self.compare, daemon=True).start()
+            if t - last_state >= 300:
+                last_state = t
+                try:
+                    self.save_state()
+                except Exception as e:
+                    log("state not saved:", e)
+            if once:
+                return
+            time.sleep(1)
+
+
+def main():
+    if "--test-alert" in sys.argv:
+        send_alert("wasm1090: test alert", "This is a test of the tar1090x-extras alerts.")
+        time.sleep(20)
+        return
+    x = Extras()
+    def stop(*_):
+        try:
+            x.save_state()
+        finally:
+            sys.exit(0)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    log(f"tar1090x-extras: reading {AIRCRAFT}, writing {OUT}"
+        + (f", comparing with {COMPARE_NAME}" if COMPARE_URL else "")
+        + (", alerts on" if (ALERT_NTFY or ALERT_WEBHOOK or (ALERT_EMAIL_TO and SMTP_HOST)) else ""))
+    x.run(once="--once" in sys.argv)
+    if "--once" in sys.argv:
+        x.save_state()
+
+
+if __name__ == "__main__":
+    main()

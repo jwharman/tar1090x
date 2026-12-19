@@ -31,6 +31,7 @@ typedef struct {
     float sx, sy, sr;
     u8 drawn;
     u8 alerted;                   /* alert shown (and notified) for this aircraft */
+    u8 db_flags;                  /* aircraft database flags: 1 military, 2 interesting, 4 PIA, 8 LADD */
 } ac_t;
 
 static ac_t *acs;
@@ -309,7 +310,7 @@ static dbfile_t types_db;
 static char db_folder[64] = "db2";
 static int types_requested;
 
-enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS, F_OUTLINE, F_AERO, F_STATS };
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS, F_OUTLINE, F_AERO, F_STATS, F_OBST, F_RANGE, F_SEEN, F_COMPARE, F_RELIEF };
 #define NOSTORE 0x80000000u
 static void request(u32 kind, u32 idx, const char *url, int nostore) {
     js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));
@@ -422,6 +423,7 @@ static void db_resolve(ac_t *a) {
                 if (js_elem(&j, &first)) js_str_or_null(&j, a->type_long, sizeof(a->type_long));
             }
             a->military = flags[0] == '1';
+            a->db_flags = (u8)((flags[0] == '1') | (flags[0] && flags[1] == '1') << 1 | (flags[0] && flags[1] && flags[2] == '1') << 2 | (flags[0] && flags[1] && flags[2] && flags[3] == '1') << 3);
             break;
         }
         /* descend if the next level exists */
@@ -733,8 +735,47 @@ static void draw_lead(const ac_t *a, double now) {
     acc_disc(&ACC, x1, y1, 2.3f * u, 12); acc_fill(&ACC, FB, col, 1);
 }
 
+/* Zoomed out (below zoom 6.5) with grouping on, aircraft whose icons would
+ * crowd within about 30 px are drawn as one disc with their count; a click on
+ * it zooms in there. The selected aircraft and alerting ones always show. */
+static int cluster_on = 1, n_clusters;
+typedef struct { float x, y, sx, sy; int n; float alt; } clus_t;
+#define MAX_CLUS 512
+static clus_t clus[MAX_CLUS];
+static void interest_mark(const ac_t *a, float x, float y);   /* insights.h */
+static int clusters_active(void) { return cluster_on && V.z < 6.5; }
+
+static void draw_clusters(void) {
+    float u = V.dpr;
+    int f = font_pick(1, 11.5f * u);
+    for (int c = 0; c < n_clusters; c++) {
+        clus_t *k = &clus[c];
+        if (k->n < 3) continue;
+        float r = (9 + 2.2f * (float)log_(k->n) / 0.693f) * u;
+        acc_disc(&ACC, k->x, k->y, r + 1.6f * u, 32); acc_fill(&ACC, FB, dark_map ? RGB(15, 15, 20) : RGB(255, 255, 255), 0.95f);
+        acc_disc(&ACC, k->x, k->y, r, 32); acc_fill(&ACC, FB, alt_color(k->alt), 0.92f);
+        char t[8]; sb_t b; sb_init(&b, t, sizeof(t)); sb_i(&b, k->n);
+        float tw = text_width(f, t);
+        draw_text(FB, V.W, V.H, f, k->x - tw / 2, k->y + fonts[f].ascent / 2.0f - u, t, RGB(15, 15, 25), 1);
+    }
+}
+/* a group under (x, y), as its index + 1 */
+static int cluster_hit(float x, float y) {
+    if (!clusters_active()) return 0;
+    for (int c = 0; c < n_clusters; c++) {
+        clus_t *k = &clus[c];
+        if (k->n < 3) continue;
+        float r = (12 + 2.2f * (float)log_(k->n) / 0.693f) * V.dpr, dx = x - k->x, dy = y - k->y;
+        if (dx * dx + dy * dy < r * r) return c + 1;
+    }
+    return 0;
+}
+
 static void draw_aircraft(double now) {
     static u16 order[MAX_AC];
+    static s16 cl_of[MAX_AC];   /* per order index: its group, -1 none */
+    static float lab_box[512][4];
+    int nlab = 0;
     int n = 0;
     for (int i = 0; i < nac; i++) {
         acs[i].drawn = 0;
@@ -754,6 +795,28 @@ static void draw_aircraft(double now) {
             && now - acs[i].pos_ms < 60000 && ac_shown(&acs[i]))
             draw_trail(&acs[i], now);
     if (lead_s) for (int oi = 0; oi < n; oi++) draw_lead(&acs[order[oi]], now);
+    n_clusters = 0;
+    for (int oi = 0; oi < n; oi++) cl_of[oi] = -1;
+    if (clusters_active()) {
+        float R = 30 * V.dpr;
+        for (int oi = n - 1; oi >= 0; oi--) {   /* highest first: they seed the groups */
+            ac_t *a = &acs[order[oi]];
+            if (a->addr == selected_addr || ac_alert(a)) continue;
+            double mx, my;
+            ac_now_pos(a, now, &mx, &my);
+            float x = (float)((mx - V.vx0) * V.scale), y = (float)((my - V.vy0) * V.scale);
+            if (x < -60 || y < -60 || x > V.W + 60 || y > V.H + 60) continue;
+            int c = 0;
+            while (c < n_clusters && ((clus[c].sx - x) * (clus[c].sx - x) + (clus[c].sy - y) * (clus[c].sy - y) > R * R)) c++;
+            if (c == n_clusters) {
+                if (n_clusters == MAX_CLUS) continue;
+                clus[c].sx = x; clus[c].sy = y; clus[c].x = clus[c].y = 0; clus[c].n = 0; clus[c].alt = 0; n_clusters++;
+            }
+            clus[c].x += x; clus[c].y += y; clus[c].n++; clus[c].alt += MAX(ac_alt_key(a), 0);
+            cl_of[oi] = (s16)c;
+        }
+        for (int c = 0; c < n_clusters; c++) { clus[c].x /= clus[c].n; clus[c].y /= clus[c].n; clus[c].alt /= clus[c].n; }
+    }
     int lab = labels_on();
     int lf = font_pick(0, 11 * V.dpr), lfb = font_pick(1, 11.5f * V.dpr);
     for (int oi = 0; oi < n; oi++) {
@@ -762,6 +825,7 @@ static void draw_aircraft(double now) {
         ac_now_pos(a, now, &mx, &my);
         float x = (float)((mx - V.vx0) * V.scale), y = (float)((my - V.vy0) * V.scale);
         if (x < -60 || y < -60 || x > V.W + 60 || y > V.H + 60) continue;
+        if (cl_of[oi] >= 0 && clus[cl_of[oi]].n >= 3) continue;   /* drawn as its group */
         int sel = a->addr == selected_addr;
         a->stale = (u8)(now - a->pos_ms > 15000);
         if (sel) {
@@ -785,6 +849,7 @@ static void draw_aircraft(double now) {
         u32 outline = ac_emergency(a) ? RGB(230, 0, 0)
             : tisb ? C_TISB : RGB(0, 0, 0);
         draw_icon(a, x, y, ac_color(a, sel), outline, tisb ? 1.8f : 1.0f);
+        interest_mark(a, x, y);
         if (lab || sel) {
             char l1[48], l2[64], l3[48]; sb_t b;
             u32 lfm = label_fields;
@@ -808,11 +873,21 @@ static void draw_aircraft(double now) {
             sb_init(&b, l3, sizeof(l3));
             if (lfm & LF_ROUTE) sb_s(&b, route_of(a));
             float lx = x + a->sr + 3 * V.dpr, ly = y - 1 * V.dpr, step = fonts[lf].ascent + 1 * V.dpr;
+            {   /* skip a label that would cover one already drawn (the selected aircraft always keeps its own) */
+                float bw = MAX(MAX(text_width(lfb, l1), text_width(lf, l2)), text_width(lf, l3));
+                float bx0 = lx, by0 = ly - fonts[lfb].ascent, bx1 = lx + bw, by1 = ly + step * ((l2[0] != 0) + (l3[0] != 0)) + 2 * V.dpr;
+                int clash = 0;
+                for (int k = 0; k < nlab && !sel; k++)
+                    if (bx0 < lab_box[k][2] && bx1 > lab_box[k][0] && by0 < lab_box[k][3] && by1 > lab_box[k][1]) { clash = 1; break; }
+                if (clash) continue;
+                if (nlab < 512) { lab_box[nlab][0] = bx0; lab_box[nlab][1] = by0; lab_box[nlab][2] = bx1; lab_box[nlab][3] = by1; nlab++; }
+            }
             if (l1[0]) { draw_text_halo(FB, V.W, V.H, lfb, lx, ly, l1, dark_map ? RGB(240, 242, 248) : RGB(15, 15, 25), HALO, 1.3f * V.dpr); ly += step; }
             if (l2[0]) { draw_text_halo(FB, V.W, V.H, lf, lx, ly, l2, dark_map ? RGB(205, 208, 220) : RGB(45, 45, 60), HALO, 1.3f * V.dpr); ly += step; }
             if (l3[0]) draw_text_halo(FB, V.W, V.H, lf, lx, ly, l3, dark_map ? RGB(140, 180, 255) : RGB(40, 70, 140), HALO, 1.3f * V.dpr);
         }
     }
+    if (n_clusters) draw_clusters();
 }
 
 static ac_t *ac_hit(float x, float y) {

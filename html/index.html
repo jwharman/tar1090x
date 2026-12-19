@@ -6,6 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/png" href="images/tar1090-favicon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="images/wasm1090-192.png">
+<meta name="theme-color" content="#1b1d24">
 <title>wasm1090</title>
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #aac8de; }
@@ -57,7 +60,7 @@ let databaseFolder = "db2";
     try { saved = (localStorage.getItem('wasm1090') || '').replace(/[^\w=&-]/g, ''); } catch (e) { /* private mode */ }
     // a shared link's layers (and dark map) win over this browser's saved settings
     const shared = ['ov', 'fw', 'dk', 'rr', 'ld'].filter((k) => /^[0-9]+$/.test(q.get(k) || '')).map((k) => `&${k}=${q.get(k)}`).join('');
-    if (shared) saved += `${shared}&v=2`;
+    if (shared) saved += `${shared}&v=3`;
     const select = /^[0-9a-fA-F]{6}$/.test(q.get('icao') || '') ? `select=${q.get('icao').toLowerCase()}\n` : '';
     // FIS-B weather from the readsbee bridge's stream, as the classic map uses it (FISB.md)
     const fisbUrl = typeof FisbEnabled !== 'undefined' && FisbEnabled && typeof FisbEventsUrl === 'string' ? FisbEventsUrl : '';
@@ -65,7 +68,7 @@ let databaseFolder = "db2";
         'fisb_stations.js';
     const cfg = new TextEncoder().encode(`basemap=basemap.bin\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
         + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n`
-        + `fisb=${fisbUrl ? 1 : 0}\nfisb_stations=${fisbStations}\naero=aero.bin\nepoch=${Date.now() - performance.now()}\n${view}${select}`);
+        + `fisb=${fisbUrl ? 1 : 0}\nfisb_stations=${fisbStations}\naero=aero.bin\nobstacles=obstacles.bin\nepoch=${Date.now() - performance.now()}\n${view}${select}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     let w = 0, h = 0;
@@ -105,6 +108,8 @@ let databaseFolder = "db2";
         requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    // installable, and opens offline: sw.js keeps the page, the module, map data and tiles
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })().catch((e) => {
     console.error(e);
     document.body.insertAdjacentHTML('beforeend', '<div id="fallback">This browser could not start the WebAssembly map. <a href="classic.html">Open the classic map</a></div>');

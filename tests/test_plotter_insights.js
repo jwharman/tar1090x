@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+// Tests for the WebAssembly plotter's arrivals and departures board, range by
+// altitude band, obstacles, "Seen today", interesting-aircraft marks, the
+// aggregator comparison, the altitude profile and grouping when zoomed out.
+//   node tests/test_plotter_insights.js     (after wasm/build.sh)
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const html = path.join(__dirname, '..', 'html');
+const RX = { lat: 36.1612, lon: -97.0857 };   /* Stillwater (KSWO): runway 17/35 runs north-south at -97.087 */
+const NOW = 1700000000;
+
+function aircraftJson(t) {
+    const list = [];
+    for (let i = 0; i < 12; i++) {
+        list.push({
+            hex: (0xa00000 + i).toString(16), type: 'adsb_icao', flight: 'TEST' + i + '  ',
+            alt_baro: 20000 + i * 1000, gs: 250, track: (i * 37) % 360, baro_rate: 0, squawk: '1200', category: 'A3',
+            lat: RX.lat + 0.6 + 0.02 * Math.sin(i + t / 10), lon: RX.lon + 0.6 + 0.02 * Math.cos(i + t / 10), seen_pos: 0.4, seen: 0.2,
+            rssi: -20, messages: 100 + t, mlat: [], tisb: [],
+        });
+    }
+    return JSON.stringify({ now: NOW + t, messages: 1000 * t, aircraft: list });
+}
+
+/* history, 5 s apart: ARR1 lands on runway 35 (from the south, descending), DEP1 takes off from runway 17 (heading south) */
+const snap = (k) => {
+    const ac = [];
+    if (k < 26) {   /* 120 kt north, 1,100 ft above the field descending 700 ft/min */
+        const lat = 36.152 - 0.05 + k * 0.00278, alt = Math.round(964 + 1100 - k * 58);
+        ac.push(['b00001', lat > 36.154 ? 'ground' : alt, 120, 0, lat, -97.0866, 0.5, 'C172', 'ARR1', 10]);
+    }
+    if (k >= 40 && k < 70) {   /* 140 kt south from the runway 17 threshold, climbing 1,200 ft/min */
+        const j = k - 40;
+        ac.push(['b00002', j < 3 ? 'ground' : 1000 + j * 100, 140, 180, 36.1723 - j * 0.00324, -97.0869, 0.5, 'B738', 'DEP1', 10]);
+    }
+    return { now: NOW - 600 + k * 5, aircraft: ac };
+};
+const ring = (r) => Array.from({ length: 180 }, (_, i) => i % 3 ? null : [RX.lat + r * Math.cos(i / 90 * Math.PI), RX.lon + r * 1.2 * Math.sin(i / 90 * Math.PI)]);
+const range = { days: 7, bins: 180, bands: [{ points: ring(0.8) }, { points: ring(1.6) }, { points: ring(2.4) }] };
+const seen = { day: '2023-11-14', aircraft: 321, types: [['B738', 40], ['A320', 22]], operators: [['SWA', 30], ['AAL', 12]],
+    interesting: [{ hex: 'a00003', flight: 'TEST3', type: 'C17', t: NOW - 30, live: true, why: ['military'] },
+        { hex: 'c0ffee', flight: 'RARE1', type: 'AN2', t: NOW - 3000, live: false, why: ['rare', 'first'] }] };
+const compare = { source: 'TestAgg', t: NOW, radius_nm: 100, aggregator: 15, here: 12, only_here: 0,
+    missing: [['d00001', 'GONE1', RX.lat + 0.3, RX.lon - 0.3, 9000, 90, 200], ['d00002', 'GONE2', RX.lat - 0.3, RX.lon + 0.2, 4000, 270, 180], ['d00003', '', RX.lat + 0.1, RX.lon + 0.4, 12000, 45, 300]] };
+
+async function run() {
+    const W = 1280, H = 800;
+    let X;
+    const queue = [], stored = [];
+    let tick = 0;
+    const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
+    const cstr = (p) => { const m = new Uint8Array(X.memory.buffer); let e = p; while (m[e]) e++; return Buffer.from(m.subarray(p, e)).toString('latin1'); };
+    const env = { fetch(id, p, n) { queue.push([id, str(p, n)]); }, post() {}, log() {}, cursor() {}, open() {}, store(p, n) { stored.push(str(p, n)); }, page() {} };
+    ({ instance: { exports: X } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env }));
+    const deliver = (id, body, status = 200) => {
+        if (body == null) { X.fetched(id, 0, 0, status); return; }
+        const b = Buffer.from(body), q = X.alloc(b.length);
+        new Uint8Array(X.memory.buffer, q, b.length).set(b);
+        X.fetched(id, q, b.length, status);
+    };
+    const served = [];
+    const pump = () => {
+        while (queue.length) {
+            const [id, url] = queue.shift();
+            served.push(url);
+            if (url === 'basemap.bin' || url === 'aero.bin' || url === 'obstacles.bin') deliver(id, fs.readFileSync(path.join(html, url)));
+            else if (url === 'data/receiver.json') deliver(id, JSON.stringify({ refresh: 1000, lat: RX.lat, lon: RX.lon }));
+            else if (url === 'data/aircraft.json') deliver(id, aircraftJson(tick));
+            else if (url === 'chunks/chunks.json') deliver(id, JSON.stringify({ chunks: ['chunk_' + (NOW * 1000) + '.gz'] }));
+            else if (url === 'chunks/chunk_' + (NOW * 1000) + '.gz') deliver(id, JSON.stringify({ files: Array.from({ length: 120 }, (_, k) => snap(k)) }));
+            else if (url === 'extras/range.json') deliver(id, JSON.stringify(range));
+            else if (url === 'extras/seen.json') deliver(id, JSON.stringify(seen));
+            else if (url === 'extras/compare.json') deliver(id, JSON.stringify(compare));
+            else deliver(id, null, 404);
+        }
+    };
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nobstacles=obstacles.bin\nsettings=v=3&dk=0&ls=0&ov=127&cl=1&hi=1\n');
+    new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
+    X.init(cfg.length);
+    X.resize(W, H, 1);
+    let t = 1000;
+    const step = (n = 1) => { for (let i = 0; i < n; i++) { t += 1100; tick++; X.frame(t); pump(); X.frame(t + 1); } };
+    const state = () => cstr(X.state_debug());
+    const sv = (k) => { const m = state().match(new RegExp('(?:^| )' + k + '=([^ ]*)')); return m ? m[1] : ''; };
+    const info = () => cstr(X.info_text());
+    const fb = () => new Uint32Array(X.memory.buffer, X.fb(), W * H);
+    const count = (test, x0 = 0, y0 = 0, x1 = W, y1 = H) => {
+        const f = fb(); let n = 0;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const v = f[y * W + x]; if (test(v & 255, (v >> 8) & 255, (v >> 16) & 255)) n++; }
+        return n;
+    };
+    const click = (x, y) => { X.pointer(0, 1, x, y, 0); X.pointer(2, 1, x, y, 0); };
+    const shot = () => fb().slice();
+    const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+    step(6);
+
+    // arrivals and departures: found in the history at KSWO, on the board, and in the info panel
+    assert.ok(served.includes('aero.bin'), 'asks for aero.bin');
+    assert.ok(+sv('ev') >= 2, 'arrival and departure found: ' + state());
+    const evs = sv('evs').split(',');
+    assert.ok(evs.includes('ARR1:A35@KSWO') && evs.includes('DEP1:D17@KSWO'), 'ARR1 landed on 35, DEP1 left from 17: ' + sv('evs'));
+    X.key(68, 0); X.frame(t += 16);   /* D: the board */
+    assert.strictEqual(sv('board').split('/')[0], '1', 'board open');
+    assert.ok(+sv('board').split('/')[1] >= 2, 'board rows: ' + sv('board'));
+    X.key(68, 0); X.frame(t += 16);
+    assert.strictEqual(sv('board').split('/')[0], '0', 'D again closes it');
+
+    // range by altitude band: extras/range.json is asked for and drawn in three colours
+    assert.ok(served.includes('extras/range.json'), 'asks for range.json');
+    assert.strictEqual(sv('bands'), '1/180', 'bands from the server: ' + sv('bands'));
+    for (let i = 0; i < 3; i++) X.wheel(W / 2, H / 2, 300);
+    X.key(72, 0); X.frame(t += 16);
+    const green = count((r, g, b) => g > 140 && g - r > 50 && g - b > 30);
+    assert.ok(green > 150, 'the 10-25k band drawn in green: ' + green);
+
+    // the aggregator comparison: three aircraft only the aggregator sees, as hollow grey chevrons
+    assert.ok(served.includes('extras/compare.json'), 'asks for compare.json');
+    assert.strictEqual(sv('agg'), '3', 'aggregator aircraft: ' + state());
+
+    // obstacles: asked for at zoom 7 and over
+    for (let i = 0; i < 6; i++) X.wheel(W / 2, H / 2, -300);
+    X.frame(t += 16); pump(); X.frame(t += 16);
+    assert.ok(served.includes('obstacles.bin'), 'asks for obstacles.bin at zoom ' + sv('z'));
+    assert.ok(+sv('obst') > 1000, 'obstacles loaded: ' + sv('obst'));
+
+    // statistics panel, "Seen today" tab: seen.json, interesting aircraft
+    X.key(83, 0); step(1);
+    assert.ok(served.includes('extras/seen.json'), 'asks for seen.json');
+    assert.strictEqual(sv('seen'), '321', 'aircraft seen today from the server: ' + sv('seen'));
+    const [tx0, tx1, ty1] = sv('tab').split(',').map(Number);
+    assert.ok(tx1 > tx0, 'tab drawn: ' + sv('tab'));
+    const s0 = shot();
+    click((tx0 + tx1) / 2, ty1 - 4); X.frame(t += 16);
+    assert.strictEqual(sv('stab'), '1', 'Seen today tab: ' + state());
+    assert.ok(diff(s0, shot()) > 2000, 'panel changes to the list');
+    { const [a0, a1, b1] = sv('tab').split(',').map(Number); click((a0 + a1) / 2, b1 - 4); X.frame(t += 16); }
+    assert.strictEqual(sv('stab'), '0', 'back to statistics: ' + sv('tab'));
+    X.key(83, 0); X.frame(t += 16);
+
+    // interesting: TEST3 is military by the server's list, and the info panel says so
+    for (let i = 0; i < 6; i++) X.wheel(W / 2, H / 2, 300);
+    X.key(72, 0); X.frame(t += 16);
+    // grouping: the twelve TEST aircraft are close together, so zoomed out they are one group
+    for (let i = 0; i < 4; i++) X.wheel(W / 2, H / 2, 300);
+    X.frame(t += 16);
+    assert.ok(+sv('z') < 6.5, 'zoomed out: ' + sv('z'));
+    assert.ok(+sv('clusters') >= 1, 'aircraft grouped: ' + state());
+    for (let i = 0; i < 4; i++) X.wheel(W / 2, H / 2, -300);
+    X.frame(t += 16);
+    assert.strictEqual(sv('clusters'), '0', 'not grouped closer in: ' + state());
+
+    // profile: selecting an aircraft with history draws its altitude chart; a click there starts replay
+    X.key(78, 0); X.frame(t += 16);
+    const sel = sv('sel');
+    assert.ok(/^a0000/.test(sel), 'selected: ' + state());
+    if (sel === 'a00003') assert.ok(/Interesting:?\s+military/i.test(info()), 'interesting line:\n' + info());
+    step(60);   /* a minute of live positions */
+    const [px0, py0, px1, py1] = sv('pf').split(',').map(Number);
+    assert.ok(px1 > px0 + 100 && py1 > py0 + 30, 'profile drawn: ' + sv('pf'));
+    click(px0 + (px1 - px0) * 0.3, (py0 + py1) / 2); X.frame(t += 16);
+    assert.strictEqual(sv('rp'), '1', 'clicking the profile starts replay at that time: ' + state());
+    X.key(82, 0); X.frame(t += 16);
+    X.key(27, 0); X.frame(t += 16);
+
+    // the arrival's info panel names the runway (selected from the history during replay)
+    X.key(82, 0); X.frame(t += 16);
+    assert.ok(/ap=\d+\/\d+/.test(state()), 'airports indexed');
+    X.key(82, 0); X.frame(t += 16);
+
+    // saved settings carry the new options
+    assert.ok(/&v=3/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
+    const used = X.memory.buffer.byteLength / 1048576;
+    console.log(`plotter insights tests passed (${sv('ev')} airport events, ${sv('obst')} obstacles, memory ${used.toFixed(1)} MB)`);
+}
+
+run().catch((e) => { console.error(e); process.exit(1); });

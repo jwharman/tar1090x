@@ -24,9 +24,16 @@ options, flight routes, trail history at page load, FIS-B weather (METAR,
 TAF, PIREP, NOTAM/TFR/AIRMET/SIGMET, radar with a time loop) tied to each
 aircraft, dotted lead lines, a dark map, a traffic replay, emergency and
 watch-list alerts, a Find box and filters, units, shareable links, a
-statistics panel, the receiver's coverage outline, US class B/C/D airspace
-and runways, and a phone layout with tap previews, and can be served at
-`/wasm1090/` with `wasm/wasm1090-lighttpd.sh`.
+statistics panel, the receiver's coverage outline (also by altitude band), US
+class B/C/D airspace, runways, FAA obstacles and terrain shading, an
+arrivals and departures board with the runways in use, an altitude profile
+for the selected aircraft, interesting-aircraft marks and a "Seen today"
+list, aircraft grouped when zoomed out, and a phone layout with tap previews.
+It can be installed as an app and opens offline. It can be served at
+`/wasm1090/` with `wasm/wasm1090-lighttpd.sh`. The optional server service in
+[extras/README.md](extras/README.md) adds seven days of range by altitude, the
+day's counts, alerts to ntfy, Discord, Slack or email, and a comparison with an
+aggregator.
 
 ## NO WARRANTY
 
