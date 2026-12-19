@@ -94,7 +94,7 @@ async function run() {
     X.key(72, 0); X.frame(t += 16);
     for (let i = 0; i < 2; i++) X.wheel(W / 2, H / 2, 300);   /* zoom out: the whole outline in view */
     X.frame(t += 16);
-    const orange = count((r, g, b) => r > 190 && g > 80 && g < 150 && b < 80);
+    const orange = count((r, g, b) => r > 120 && r - b > 60 && r - g > 30 && g - b > 15);   /* the outline blended at 40 % */
     assert.ok(orange > 300, 'outline drawn: ' + orange);
 
     // statistics: S opens the panel and fetches data/stats.json

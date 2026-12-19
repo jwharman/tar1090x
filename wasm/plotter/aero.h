@@ -47,9 +47,9 @@ static void draw_outline(void) {
         pts[2 * k + 1] = (float)((ol_xy[2 * k + 1] - V.vy0) * V.scale);
     }
     acc_poly(&ACC, pts, ol_n);
-    acc_fill(&ACC, BASE, RGB(230, 130, 40), 0.07f);
+    acc_fill(&ACC, BASE, RGB(230, 130, 40), 0.035f);
     acc_stroke(&ACC, pts, ol_n, 1, 1.6f * V.dpr, 0);
-    acc_fill(&ACC, BASE, RGB(215, 110, 25), 0.85f);
+    acc_fill(&ACC, BASE, RGB(215, 110, 25), 0.4f);
 }
 
 /* ---- airspace and runways -------------------------------------------------- */
