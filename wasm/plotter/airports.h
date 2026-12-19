@@ -162,9 +162,62 @@ static void board_layout(float h) {
     bd_y1 = bd_y0 + MIN(h, avail);
 }
 
+/* Choosing an airport: typing while the board is open searches by code or name;
+ * clicking an airport's heading pins it (saved, and in the page link). */
+static char bd_q[24];                 /* typed text, upper case */
+static int bd_pin = -1;               /* pinned airport (index into airports), or -1 */
+static char bd_pin_id[9];             /* its ident, kept until aero.bin has loaded */
+#define BD_HDRS 16
+static struct { int ap; float y0, y1; } bd_hdr[BD_HDRS];
+static int bd_nhdr;
+static void settings_save(void);
+
+static char up_c(char c) { return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
+static int ci_eq(const char *a, const char *b) { while (*a && *b && up_c(*a) == up_c(*b)) { a++; b++; } return !*a && !*b; }
+static int ci_prefix(const char *s, const char *p) { while (*p && up_c(*s) == up_c(*p)) { s++; p++; } return !*p; }
+static int ci_has(const char *s, const char *p) { for (; *s; s++) if (ci_prefix(s, p)) return 1; return !*p; }
+
+/* an airport by its ident ("KOKC"), or a three-letter US code ("OKC" -> KOKC) */
+static int airport_by_id(const char *id) {
+    if (!id[0]) return -1;
+    char k[10]; sb_t b; sb_init(&b, k, sizeof(k)); sb_c(&b, 'K'); sb_s(&b, id);
+    int three = slen(id) == 3;
+    for (u32 i = 0; i < nairport; i++) if (ci_eq(airports[i].id, id)) return (int)i;
+    if (three) for (u32 i = 0; i < nairport; i++) if (ci_eq(airports[i].id, k)) return (int)i;
+    return -1;
+}
+static void board_pin(int ap) {
+    bd_pin = ap; bd_scroll = 0;
+    if (ap >= 0) scpy(bd_pin_id, airports[ap].id, sizeof(bd_pin_id)); else bd_pin_id[0] = 0;
+    bd_q[0] = 0;
+    settings_save();
+}
+/* how well an airport matches the typed text: 0 not at all, higher is better */
+static int ap_match(const airport_t *a) {
+    if (!bd_q[0]) return 0;
+    if (ci_eq(a->id, bd_q) || (slen(bd_q) == 3 && a->id[0] == 'K' && ci_eq(a->id + 1, bd_q))) return 4;
+    if (ci_prefix(a->id, bd_q) || (a->id[0] == 'K' && ci_prefix(a->id + 1, bd_q))) return 3;
+    if (ci_prefix(a->name, bd_q)) return 2;
+    return slen(bd_q) >= 2 && ci_has(a->name, bd_q) ? 1 : 0;
+}
+/* keys while the board is open: letters and digits search, Backspace deletes,
+ * Enter pins the first match, Esc clears (then closes the board) */
+static int board_key(int code, int ch) {
+    u32 n = slen(bd_q);
+    if (code == 27) { if (bd_q[0]) { bd_q[0] = 0; return 1; } if (bd_pin >= 0) { board_pin(-1); return 1; } return 0; }
+    if (code == 8) { if (n) { bd_q[n - 1] = 0; bd_scroll = 0; } return 1; }
+    if (code == 13) { if (bd_nhdr && bd_q[0]) board_pin(bd_hdr[0].ap); return 1; }
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || (ch == ' ' && n)) {
+        if (n + 1 < sizeof(bd_q)) { bd_q[n] = up_c((char)ch); bd_q[n + 1] = 0; bd_scroll = 0; }
+        return 1;
+    }
+    return 0;
+}
+
 static void draw_board(void) {
-    bd_x1 = 0; bd_nrows = 0;
+    bd_x1 = 0; bd_nrows = 0; bd_nhdr = 0;
     if (!show_board) return;
+    if (bd_pin < 0 && bd_pin_id[0] && ap_ready) { bd_pin = airport_by_id(bd_pin_id); if (bd_pin < 0) bd_pin_id[0] = 0; }
     float u = V.dpr;
     double t1 = rp_on ? rp_t : json_now > 0 ? json_now : 0, t0 = t1 - 3600;
     /* airports with events in the hour, busiest first */
@@ -184,12 +237,43 @@ static void draw_board(void) {
         tc = narr[j]; narr[j] = narr[j - 1]; narr[j - 1] = tc;
         tc = ndep[j]; ndep[j] = ndep[j - 1]; ndep[j - 1] = tc;
     }
+    /* a pinned airport, or the ones matching the typed text, instead of the busiest */
+    int mode = bd_q[0] ? 2 : bd_pin >= 0 ? 1 : 0, nm = 0;
+    if (mode) {
+        static u16 mp[16]; static int mc[16], ma[16], md[16], ms[16];
+        if (mode == 1) { mp[0] = (u16)bd_pin; ms[0] = 9; nm = 1; }
+        else {
+            /* nearby airports first (they can have movements), then any exact code */
+            for (u32 k = 0; k <= nap_near; k++) {
+                int ai = k < nap_near ? (int)ap_near[k] : airport_by_id(bd_q);
+                if (ai < 0) continue;
+                int sc = ap_match(&airports[ai]);
+                if (!sc) continue;
+                int dup = 0; for (int m = 0; m < nm; m++) if (mp[m] == ai) dup = 1;
+                if (dup) continue;
+                int c = 0; for (int m = 0; m < na; m++) if (aps[m] == ai) c = cnt[m];
+                /* insert by score, then movements */
+                int at = nm < 16 ? nm++ : 15;
+                if (at == 15 && (ms[15] > sc || (ms[15] == sc && mc[15] >= c))) continue;
+                while (at > 0 && (ms[at - 1] < sc || (ms[at - 1] == sc && mc[at - 1] < c))) {
+                    mp[at] = mp[at - 1]; ms[at] = ms[at - 1]; mc[at] = mc[at - 1]; at--;
+                }
+                mp[at] = (u16)ai; ms[at] = sc; mc[at] = c;
+            }
+        }
+        for (int m = 0; m < nm; m++) {
+            mc[m] = ma[m] = md[m] = 0;
+            for (int k = 0; k < na; k++) if (aps[k] == mp[m]) { mc[m] = cnt[k]; ma[m] = narr[k]; md[m] = ndep[k]; }
+        }
+        na = MIN(nm, 12);
+        for (int m = 0; m < na; m++) { aps[m] = mp[m]; cnt[m] = mc[m]; narr[m] = ma[m]; ndep[m] = md[m]; }
+    }
     int fh = font_pick(1, 13 * u), fb = font_pick(1, 12 * u), fn = font_pick(0, 12 * u), fs = font_pick(0, 11 * u);
     bd_row_h = 17 * u;
-    float hdr = 30 * u, aph = 38 * u;
-    int shown_ap = MIN(na, 12), per = 6;
+    float hdr = 30 * u + 20 * u, aph = 38 * u;
+    int shown_ap = MIN(na, 12), per = (mode == 1 || (mode == 2 && na == 1)) ? 30 : 6;
     float h = hdr + 8 * u;
-    for (int k = 0; k < shown_ap; k++) h += aph + MIN(cnt[k], per) * bd_row_h + 6 * u;
+    for (int k = 0; k < shown_ap; k++) h += aph + MAX(MIN(cnt[k], per), mode ? 1 : 0) * bd_row_h + 6 * u;
     if (!na) h += 60 * u;
     board_layout(h);
     panel(bd_x0, bd_y0, bd_x1, bd_y1);
@@ -198,8 +282,19 @@ static void draw_board(void) {
     sb_init(&b, t, sizeof(t)); sb_s(&b, "Arrivals and departures, last hour");
     if (rp_on) { sb_s(&b, " to "); fmt_utc(&b, rp_t * 1000, 0); }
     if (y > bd_y0) draw_text(FB, V.W, V.H, fh, x, y, t, RGB(25, 35, 70), 1);
+    {   /* the airport search line */
+        float sy = y + 20 * u;
+        sb_init(&b, t, sizeof(t));
+        u32 col = RGB(90, 95, 110);
+        if (bd_q[0]) { sb_s(&b, "Airport: "); sb_s(&b, bd_q); sb_c(&b, '_'); sb_s(&b, "   Enter pins the first, Esc clears"); col = RGB(40, 80, 170); }
+        else if (mode == 1) { sb_s(&b, "Showing "); sb_s(&b, airports[bd_pin].id); sb_s(&b, " only. Click its name or press Esc for all airports"); col = RGB(40, 80, 170); }
+        else sb_s(&b, "Type an airport code or name to choose one, or click a name to pin it");
+        if (sy > bd_y0 && sy < bd_y1) draw_text(FB, V.W, V.H, fs, x, sy, t, col, 1);
+    }
     y += hdr - 8 * u;
-    if (!na) {
+    if (!na && mode == 2) {
+        draw_text(FB, V.W, V.H, fn, x, y + 14 * u, "No airport near the receiver matches.", RGB(90, 95, 110), 1);
+    } else if (!na) {
         const char *msg = !ap_ready ? (aero_state == 3 ? "aero.bin is not available" : "Loading airports...") : "None seen yet. Aircraft landing or taking off near";
         draw_text(FB, V.W, V.H, fn, x, y + 14 * u, msg, RGB(90, 95, 110), 1);
         if (ap_ready) draw_text(FB, V.W, V.H, fn, x, y + 30 * u, "the receiver show here, with the runway they used.", RGB(90, 95, 110), 1);
@@ -216,11 +311,14 @@ static void draw_board(void) {
             if (e->kind == 1 && c > ba) { ba = c; ra = ev_runway(e); }
             if (e->kind == 2 && c > bdp) { bdp = c; rd = ev_runway(e); }
         }
+        if (bd_nhdr < BD_HDRS) { bd_hdr[bd_nhdr].ap = aps[k]; bd_hdr[bd_nhdr].y0 = y - 2 * u; bd_hdr[bd_nhdr].y1 = y + aph - 6 * u; bd_nhdr++; }
         if (y > bd_y0 && y < bd_y1) {
-            fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)(y - 2 * u), (int)(bd_x1 - u), (int)(y + aph - 6 * u), RGB(232, 237, 247), 1);
+            fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)(y - 2 * u), (int)(bd_x1 - u), (int)(y + aph - 6 * u), aps[k] == bd_pin ? RGB(220, 230, 250) : RGB(232, 237, 247), 1);
             sb_init(&b, t, sizeof(t)); sb_s(&b, a->id); sb_s(&b, "  "); sb_s(&b, a->name);
             draw_text(FB, V.W, V.H, fb, x, y + 12 * u, t, RGB(25, 35, 70), 1);
-            sb_init(&b, t, sizeof(t)); sb_i(&b, narr[k]); sb_s(&b, " arrivals, "); sb_i(&b, ndep[k]); sb_s(&b, " departures");
+            sb_init(&b, t, sizeof(t));
+            if (have_rx) { sb_f(&b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 0); sb_s(&b, " nm   "); }
+            sb_i(&b, narr[k]); sb_s(&b, " arrivals, "); sb_i(&b, ndep[k]); sb_s(&b, " departures");
             if (ra[0] || rd[0]) {
                 sb_s(&b, "   Runways in use:");
                 if (ra[0]) { sb_s(&b, " landing "); sb_s(&b, ra); }
@@ -239,6 +337,11 @@ static void draw_board(void) {
             ord[j] = (u16)i;
         }
         int shown = 0;
+        if (!no && mode) {
+            if (y + bd_row_h > bd_y0 && y < bd_y1)
+                draw_text(FB, V.W, V.H, fn, x, y + 12 * u, rp_on ? "No arrivals or departures in the hour before the replay time" : "No arrivals or departures seen in the last hour", RGB(90, 95, 110), 1);
+            y += bd_row_h;
+        }
         for (int i = 0; i < no && shown < per; i++) {
             apev_t *e = &apevs[ord[i]];
             shown++;
@@ -268,6 +371,8 @@ static void draw_board(void) {
 static int board_inside(float x, float y) { return bd_x1 > 0 && x >= bd_x0 && x < bd_x1 && y >= bd_y0 && y < bd_y1; }
 static void center_on(const ac_t *a);
 static void board_click(float y) {
+    for (int i = 0; i < bd_nhdr; i++)   /* an airport's heading: pin it, or unpin */
+        if (y >= bd_hdr[i].y0 && y < bd_hdr[i].y1 && y >= bd_y0 && y < bd_y1) { board_pin(bd_hdr[i].ap == bd_pin ? -1 : bd_hdr[i].ap); return; }
     for (int i = 0; i < bd_nrows; i++)
         if (y >= bd_rows[i].y && y < bd_rows[i].y + bd_row_h) {
             ac_t *a = ac_find(bd_rows[i].addr);

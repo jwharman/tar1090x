@@ -27,6 +27,7 @@ static void settings_save(void) {
     sb_s(&b, "&hi="); sb_i(&b, interest_on); sb_s(&b, "&cl="); sb_i(&b, cluster_on);
     if (stats_tab) sb_s(&b, "&sx=1");
     if (show_stats) sb_s(&b, "&st=1");
+    if (bd_pin_id[0]) { sb_s(&b, "&ba="); sb_s(&b, bd_pin_id); }
     if (nwatch) { sb_s(&b, "&wl="); for (int i = 0; i < nwatch; i++) { if (i) sb_c(&b, '_'); sb_s(&b, watch[i]); } }
     js_store(t, b.n);
 }
@@ -39,6 +40,13 @@ static void settings_load(const char *s) {
         char k[4] = ""; int n = 0;
         while (*s && *s != '=' && *s != '&') { if (n < 3) k[n++] = *s; s++; }
         k[n] = 0;
+        if (seq(k, "ba") && *s == '=') {   /* the board's pinned airport */
+            s++; int m = 0;
+            while (*s && *s != '&') { if (m < 8) bd_pin_id[m++] = *s; s++; }
+            bd_pin_id[m] = 0; bd_pin = -1;
+            if (*s == '&') s++;
+            continue;
+        }
         if (seq(k, "wl") && *s == '=') {   /* watch list: entries joined by _ */
             s++;
             nwatch = 0;

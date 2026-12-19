@@ -336,6 +336,7 @@ static void url_update(double now) {
     sb_s(&b, "&ov="); sb_i(&b, map_layers);
     if (fisb_on) { sb_s(&b, "&fw="); sb_i(&b, fisb_layers); }
     sb_s(&b, "&dk="); sb_i(&b, dark_map); sb_s(&b, "&rr="); sb_i(&b, ring_step);
+    if (show_board && bd_pin_id[0]) { sb_s(&b, "&airport="); sb_s(&b, bd_pin_id); }
     if (seq(t, url_last)) return;
     scpy(url_last, t, sizeof(url_last));
     js_page(0, t, b.n);

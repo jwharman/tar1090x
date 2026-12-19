@@ -49,11 +49,11 @@ const compare = { source: 'TestAgg', t: NOW, radius_nm: 100, aggregator: 15, her
 async function run() {
     const W = 1280, H = 800;
     let X;
-    const queue = [], stored = [];
+    const queue = [], stored = [], pages = [];
     let tick = 0;
     const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
     const cstr = (p) => { const m = new Uint8Array(X.memory.buffer); let e = p; while (m[e]) e++; return Buffer.from(m.subarray(p, e)).toString('latin1'); };
-    const env = { fetch(id, p, n) { queue.push([id, str(p, n)]); }, post() {}, log() {}, cursor() {}, open() {}, store(p, n) { stored.push(str(p, n)); }, page() {} };
+    const env = { fetch(id, p, n) { queue.push([id, str(p, n)]); }, post() {}, log() {}, cursor() {}, open() {}, store(p, n) { stored.push(str(p, n)); }, page(k, p, n) { pages.push([k, str(p, n)]); } };
     ({ instance: { exports: X } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env }));
     const deliver = (id, body, status = 200) => {
         if (body == null) { X.fetched(id, 0, 0, status); return; }
@@ -105,8 +105,40 @@ async function run() {
     X.key(68, 0); X.frame(t += 16);   /* D: the board */
     assert.strictEqual(sv('board').split('/')[0], '1', 'board open');
     assert.ok(+sv('board').split('/')[1] >= 2, 'board rows: ' + sv('board'));
-    X.key(68, 0); X.frame(t += 16);
-    assert.strictEqual(sv('board').split('/')[0], '0', 'D again closes it');
+
+    // choosing an airport: typing searches by name or code, Enter pins, the pin is saved and in the link
+    const type = (txt) => { for (const c of txt) X.key(c.toUpperCase().charCodeAt(0), c.charCodeAt(0)); X.frame(t += 16); };
+    type('stillw');
+    assert.strictEqual(sv('bq'), 'STILLW', 'typed into the board: ' + state());
+    assert.ok(/^KSWO@/.test(sv('bh')), 'Stillwater found by name: ' + sv('bh'));
+    X.key(8, 0); X.key(8, 0); X.key(8, 0); X.key(8, 0); X.key(8, 0); X.key(8, 0); X.frame(t += 16);
+    assert.strictEqual(sv('bq'), '', 'Backspace deletes');
+    type('okc');
+    assert.ok(/^KOKC@/.test(sv('bh')), 'OKC finds KOKC first: ' + sv('bh'));
+    X.key(27, 0); X.frame(t += 16);
+    assert.strictEqual(sv('bq'), '', 'Esc clears the search');
+    assert.strictEqual(sv('board').split('/')[0], '1', 'and keeps the board open');
+    type('swo'); X.key(13, 0); X.frame(t += 16);
+    assert.strictEqual(sv('pin'), 'KSWO', 'Enter pins it: ' + state());
+    assert.strictEqual(sv('bh').split(',').length, 1, 'only the pinned airport: ' + sv('bh'));
+    assert.ok(+sv('board').split('/')[1] >= 2, 'its movements listed: ' + sv('board'));
+    assert.ok(/&ba=KSWO/.test(stored.at(-1)), 'pin saved: ' + stored.at(-1));
+    X.frame(t += 1200);
+    assert.ok(/&airport=KSWO/.test(pages.filter(([k]) => k === 0).at(-1)[1]), 'pin in the page link: ' + JSON.stringify(pages.at(-1)));
+    type('l');   /* letters search, they do not toggle labels */
+    assert.strictEqual(sv('bq'), 'L');
+    X.key(27, 0); X.frame(t += 16);
+    const hy = +sv('bh').split('@')[1];
+    const [bx0] = [W - 470];
+    click(bx0 + 100, hy); X.frame(t += 16);
+    assert.strictEqual(sv('pin'), '', 'clicking the pinned heading unpins: ' + state());
+    assert.ok(/^KSWO@/.test(sv('bh')), 'the busiest airports again: ' + sv('bh'));
+    click(bx0 + 100, +sv('bh').split(',')[0].split('@')[1]); X.frame(t += 16);
+    assert.strictEqual(sv('pin'), 'KSWO', 'clicking a heading pins it: ' + sv('pin'));
+    X.key(27, 0); X.frame(t += 16);
+    assert.strictEqual(sv('pin'), '', 'Esc unpins');
+    X.key(27, 0); X.frame(t += 16);
+    assert.strictEqual(sv('board').split('/')[0], '0', 'Esc again closes the board');
 
     // range by altitude band: extras/range.json is asked for and drawn in three colours
     assert.ok(served.includes('extras/range.json'), 'asks for range.json');

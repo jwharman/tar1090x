@@ -62,13 +62,15 @@ let databaseFolder = "db2";
     const shared = ['ov', 'fw', 'dk', 'rr', 'ld'].filter((k) => /^[0-9]+$/.test(q.get(k) || '')).map((k) => `&${k}=${q.get(k)}`).join('');
     if (shared) saved += `${shared}&v=4`;
     const select = /^[0-9a-fA-F]{6}$/.test(q.get('icao') || '') ? `select=${q.get('icao').toLowerCase()}\n` : '';
+    // ?airport=KOKC opens the Airports board on that airport
+    const airport = /^[0-9A-Za-z]{2,8}$/.test(q.get('airport') || '') ? `airport=${q.get('airport')}\n` : '';
     // FIS-B weather from the readsbee bridge's stream, as the classic map uses it (FISB.md)
     const fisbUrl = typeof FisbEnabled !== 'undefined' && FisbEnabled && typeof FisbEventsUrl === 'string' ? FisbEventsUrl : '';
     const fisbStations =
         'fisb_stations.js';
     const cfg = new TextEncoder().encode(`basemap=basemap.bin\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
         + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n`
-        + `fisb=${fisbUrl ? 1 : 0}\nfisb_stations=${fisbStations}\naero=aero.bin\nobstacles=obstacles.bin\nepoch=${Date.now() - performance.now()}\n${view}${select}`);
+        + `fisb=${fisbUrl ? 1 : 0}\nfisb_stations=${fisbStations}\naero=aero.bin\nobstacles=obstacles.bin\nepoch=${Date.now() - performance.now()}\n${view}${select}${airport}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     let w = 0, h = 0;

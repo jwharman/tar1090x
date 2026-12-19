@@ -1027,6 +1027,7 @@ void wheel(double x, double y, double dy) {
 static int key_(int code, int ch) {
     double step = 80 * V.dpr;
     if (search_open && search_key(code, ch)) { overlay_dirty = 1; return 1; }
+    if (show_board && !search_open && board_key(code, ch)) { overlay_dirty = 1; return 1; }
     switch (code) {
     case 187: case 107: case 61: zoom_at(1, V.W / 2.0, V.H / 2.0); break;   /* + = */
     case 189: case 109: case 173: zoom_at(-1, V.W / 2.0, V.H / 2.0); break; /* - */
@@ -1229,6 +1230,7 @@ void init(u32 len) {
         else if (seq(k, "fisb_stations")) scpy(fisb_stations_url, v, sizeof(fisb_stations_url));
         else if (seq(k, "aero")) scpy(aero_url, v, sizeof(aero_url));
         else if (seq(k, "obstacles")) scpy(obst_url, v, sizeof(obst_url));
+        else if (seq(k, "airport")) { scpy(bd_pin_id, v, sizeof(bd_pin_id)); for (char *c = bd_pin_id; *c; c++) *c = up_c(*c); bd_pin = -1; if (bd_pin_id[0]) show_board = 1; }
         else if (seq(k, "select")) { int non; follow_addr = parse_hex(v, &non) | (non ? NONICAO : 0); }
         else if (seq(k, "epoch")) { js_t j; js_init(&j, v, slen(v)); wall_epoch = js_num(&j); }
         else if (seq(k, "lat") || seq(k, "lon") || seq(k, "zoom")) {
@@ -1401,6 +1403,8 @@ const char *state_debug(void) {
     sb_s(&b, " evs=");
     for (int i = 0; i < apev_n && i < 6; i++) { const apev_t *e = &apevs[i]; if (i) sb_c(&b, ','); sb_s(&b, e->flight); sb_c(&b, ':'); sb_c(&b, e->kind == 1 ? 'A' : 'D'); sb_s(&b, ev_runway(e)); sb_c(&b, '@'); sb_s(&b, e->ap < nairport ? airports[e->ap].id : "?"); }
     sb_s(&b, " z="); sb_f(&b, V.z, 2); sb_s(&b, " board="); sb_i(&b, show_board); sb_c(&b, '/'); sb_i(&b, bd_nrows);
+    sb_s(&b, " bq="); sb_s(&b, bd_q); sb_s(&b, " pin="); sb_s(&b, bd_pin_id); sb_s(&b, " bh=");
+    for (int i = 0; i < bd_nhdr && i < 4; i++) { if (i) sb_c(&b, ','); sb_s(&b, airports[bd_hdr[i].ap].id); sb_c(&b, '@'); sb_i(&b, (s64)((bd_hdr[i].y0 + bd_hdr[i].y1) / 2)); }
     return t;
 }
 EXPORT(info_text)

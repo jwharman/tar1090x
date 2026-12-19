@@ -250,6 +250,18 @@ the time, callsign, type, runway and route. During replay it covers the hour
 up to the replay time. Click a row to select that aircraft; the board scrolls
 with the wheel or by dragging.
 
+To look at one airport, type while the board is open: an airport code
+(`KOKC`, or `OKC` for US airports) or part of its name (`stillw`). The board
+then lists the matching airports near the receiver, best match first, with
+their distance, even if they had no movements. Enter pins the first match,
+or click an airport's heading to pin it. A pinned airport shows alone with up
+to 30 movements; it is saved with your settings, so the board opens on it next
+time, and it goes into the page link (`?airport=KOKC` opens the board on that
+airport). Click the heading again or press Esc to go back to the busiest
+airports; Esc once more closes the board. While the board is open, letter and
+digit keys type into this search instead of acting as shortcuts (use the
+Airports button or Esc to close it).
+
 Movements are found in the positions the page holds (the trail history at page
 load, then live): an aircraft within 7 nm of an airport and under 2,200 ft
 above it, tracking within 25 degrees of a runway and within 0.6 nm of its
