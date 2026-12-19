@@ -54,7 +54,7 @@ const seen = { day: '2023-11-14', aircraft: 321, types: [['B738', 40], ['A320', 
 /* the FAA (tar1090x-extras' SWIM bridge): TEST3's flight plan, ARR1 confirmed by the tower, and a departure the receiver never heard */
 const flights = { t: NOW, src: 'FAA SWIM',
     flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
-    events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']] };
+    events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KOKC', 'D', 'DEP1', '', '', '', NOW - 400, 'KDFW', 'FDPS'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']] };
 const compare = { source: 'TestAgg', t: NOW, radius_nm: 100, aggregator: 15, here: 12, only_here: 0,
     missing: [['d00001', 'GONE1', RX.lat + 0.3, RX.lon - 0.3, 9000, 90, 200], ['d00002', 'GONE2', RX.lat - 0.3, RX.lon + 0.2, 4000, 270, 180], ['d00003', '', RX.lat + 0.1, RX.lon + 0.4, 12000, 45, 300]] };
 
@@ -117,8 +117,9 @@ async function run() {
     assert.ok(served.includes('extras/flights.json'), 'asks for the FAA data');
     assert.ok(/^2\/2$/.test(sv('swim')), 'two FAA flight plans: ' + sv('swim'));
     assert.ok(sv('div') === 'TEST3', 'TEST3 is diverting: ' + sv('div'));
-    assert.ok(evs.includes('ARR1:A35@KSWO*') && evs.includes('DEP1:D17@KSWO'), 'ARR1 landed on 35 (confirmed by the FAA), DEP1 left from 17: ' + sv('evs'));
+    assert.ok(evs.includes('ARR1:A35@KSWO*'), 'ARR1 landed on 35 (confirmed by the FAA): ' + sv('evs'));
     assert.ok(evs.includes('DEP9:D17@KSWO*'), 'a departure only the FAA reported: ' + sv('evs'));
+    assert.ok(evs.includes('DEP1:D@KOKC*') && !evs.includes('DEP1:D17@KSWO'), 'the FAA says DEP1 left from KOKC, not KSWO: ' + sv('evs'));
     assert.ok(!evs.some((e) => e.startsWith('FAR1')), 'airports far from the receiver are left out: ' + sv('evs'));
     assert.ok(evs.includes('DEP2:D17@KSWO'), 'a departure first heard 2.5 nm out and 2,600 ft up: ' + sv('evs'));
     assert.ok(!evs.some((e) => e.startsWith('LVL1')), 'a level aircraft with 25 ft jitter is not an arrival: ' + sv('evs'));

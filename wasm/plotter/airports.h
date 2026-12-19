@@ -60,6 +60,8 @@ static void airports_index(void) {
 static void apev_add(const rp_id *r, u16 ap, u16 rwy, u8 end, u8 kind, double t) {
     for (int i = 0; i < apev_n; i++) {   /* the same arrival or departure seen again: keep one */
         apev_t *e = &apevs[(apev_head - 1 - i + APEV_N) % APEV_N];
+        /* the FAA reported this one at another airport: the FAA is right */
+        if (e->src && e->ap != ap && e->kind == kind && fabs_(e->t - t) < 900 && (e->addr == r->addr || (r->flight[0] && seq(e->flight, r->flight)))) return;
         if ((e->addr == r->addr || (r->flight[0] && seq(e->flight, r->flight))) && e->ap == ap && e->kind == kind && fabs_(e->t - t) < 900) {
             if (e->src) { if (e->rwy == 0xffff) { e->rwy = rwy; e->end = end; } if (!e->addr) e->addr = r->addr; return; }   /* the FAA's report wins */
             if (kind == 1 && t > e->t) { e->t = t; e->rwy = rwy; e->end = end; }   /* arrivals: the latest (touchdown) */
@@ -386,10 +388,10 @@ static void draw_board(void) {
                 sb_init(&b, t, sizeof(t));
                 if (ev_runway(e)[0]) { sb_s(&b, "rwy "); sb_s(&b, ev_runway(e)); }
                 draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
-                if (e->src) draw_text(FB, V.W, V.H, font_pick(1, 9 * u), x + 283 * u, y + 11 * u, "FAA", RGB(150, 110, 20), 1);   /* reported by the FAA */
+                if (e->src) draw_text(FB, V.W, V.H, font_pick(1, 9 * u), x + 293 * u, y + 11 * u, "FAA", RGB(150, 110, 20), 1);   /* reported by the FAA */
                 {
                     const char *rt = ac ? route_of(ac) : swim_route(e->flight);   /* not heard here: the FAA flight plan's */
-                    if (rt[0]) draw_text(FB, V.W, V.H, fs, x + 322 * u, y + 12 * u, rt, RGB(60, 90, 150), 1);
+                    if (rt[0]) draw_text(FB, V.W, V.H, fs, x + 326 * u, y + 12 * u, rt, RGB(60, 90, 150), 1);
                 }
                 if (e->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
                 if (bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = e->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }

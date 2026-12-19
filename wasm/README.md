@@ -266,7 +266,8 @@ With FAA SWIM set up in tar1090x-extras (extras/README.md), the board also
 shows the landings and take-offs the FAA reported, marked **FAA** with the
 FAA's time and runway, including ones this receiver did not hear. When the FAA
 and the page saw the same movement, they make one row and the FAA's runway
-wins.
+wins; when the page put the movement at a different airport, the FAA's
+airport is used.
 
 Movements are found in the positions the page holds (the trail history at page
 load, then live). An aircraft tracking within 25 degrees of a runway counts as:

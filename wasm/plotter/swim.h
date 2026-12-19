@@ -80,6 +80,11 @@ static void swim_event(u32 ai, int kind, const char *cs, u32 hex, const char *ty
         e->src = 1;
         return;
     }
+    /* one the page found at another airport for the same aircraft is a wrong guess: hide it */
+    for (int i = 0; i < apev_n; i++) {
+        apev_t *g = &apevs[i];
+        if (!g->src && g->ap != ai && g->kind == kind && fabs_(g->t - t) < 900 && ((hex && g->addr == hex) || (cs[0] && seq(g->flight, cs)))) g->t = -1e18;
+    }
     apev_t *e = &apevs[apev_head];
     zero_bytes(e, sizeof(*e));
     e->addr = hex; scpy(e->flight, cs[0] ? cs : "?", sizeof(e->flight)); scpy(e->type, type, sizeof(e->type));
