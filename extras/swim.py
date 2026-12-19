@@ -399,7 +399,8 @@ class Swim:
                 txt = "  ".join(x["text"] for x in a)
                 rw, rt = self.rvr.get(ap, ({}, 0))
                 low = " ".join(f"{r} {v}" for r, v in sorted(rw.items()) if v < 6000) if now - rt < 1800 else ""
-                airports.append([ap, codes, round(max([x["t"] for x in a], default=0)), txt, low])
+                if codes or low:
+                    airports.append([ap, codes, round(max([x["t"] for x in a], default=0)), txt, low])
             events = [[e["ap"], e["kind"], e["cs"], e["hex"], e["type"], e["rwy"], round(e["t"]), e["other"], e["src"]]
                       for e in sorted(self.events.values(), key=lambda e: e["t"])]
         return {"t": round(now), "src": "FAA SWIM", "feeds": sorted(self.connected), "flights": flights, "events": events,
