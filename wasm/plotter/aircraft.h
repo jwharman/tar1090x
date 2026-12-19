@@ -6,6 +6,7 @@
 
 enum { DB_NEW, DB_WAIT, DB_DONE };
 
+#define HOLD_N 50
 typedef struct {
     u32 addr;
     char hex[8], flight[10], squawk[6], cat[4], src[20], emergency[16];
@@ -32,6 +33,9 @@ typedef struct {
     u8 drawn;
     u8 alerted;                   /* alert shown (and notified) for this aircraft */
     u8 db_flags;                  /* aircraft database flags: 1 military, 2 interesting, 4 PIA, 8 LADD */
+    /* holding: heading and position every 10 s over the last 8 minutes (hold_sample) */
+    u8 hs_n, hs_head, holding;
+    double hs_t[HOLD_N]; float hs_trk[HOLD_N], hs_lat[HOLD_N], hs_lon[HOLD_N];
 } ac_t;
 
 static ac_t *acs;
@@ -492,6 +496,41 @@ static void trail_push(ac_t *a, double mx, double my, float alt, float track, do
     a->tl_ms = t_ms; a->tl_track = track; a->tl_alt = alt;
 }
 
+/* Holding (or circling): in the last 8 minutes it turned the same way through
+ * at least 340 degrees, over at least 3 minutes, inside 15 nm, 2,000 ft or
+ * higher and not a helicopter. A racetrack hold turns 360 degrees every 4 to
+ * 6 minutes; vectors onto an approach turn less, and S-turns cancel out. */
+static void hold_sample(ac_t *a, double t_ms) {
+    if (!a->has_track || a->ground || a->desc[0] == 'H' || !a->has_alt || a->alt < 2000) { a->hs_n = 0; a->holding = 0; return; }
+    if (a->hs_n) {
+        double last = a->hs_t[(a->hs_head + HOLD_N - 1) % HOLD_N];
+        if (t_ms - last < 10000) return;
+        if (t_ms - last > 40000) a->hs_n = 0;   /* a gap: start again */
+    }
+    int h = a->hs_head;
+    a->hs_t[h] = t_ms; a->hs_trk[h] = a->track; a->hs_lat[h] = (float)a->lat; a->hs_lon[h] = (float)a->lon;
+    a->hs_head = (u8)((h + 1) % HOLD_N);
+    if (a->hs_n < HOLD_N) a->hs_n++;
+    float turn = 0, la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+    double t0 = t_ms;
+    for (int i = a->hs_n - 1; i >= 0; i--) {
+        int k = (a->hs_head + HOLD_N - 1 - i) % HOLD_N;   /* oldest first */
+        if (a->hs_t[k] < t_ms - 480000) continue;
+        if (a->hs_t[k] < t0) t0 = a->hs_t[k];
+        la0 = MIN(la0, a->hs_lat[k]); la1 = MAX(la1, a->hs_lat[k]); lo0 = MIN(lo0, a->hs_lon[k]); lo1 = MAX(lo1, a->hs_lon[k]);
+        if (i < a->hs_n - 1) {
+            int kp = (k + HOLD_N - 1) % HOLD_N;
+            if (a->hs_t[kp] < t_ms - 480000) continue;
+            float d = a->hs_trk[k] - a->hs_trk[kp];
+            if (d > 180) d -= 360;
+            if (d < -180) d += 360;
+            turn += d;
+        }
+    }
+    float size = (float)gc_dist_nm(la0, lo0, la1, lo1);
+    a->holding = t_ms - t0 >= 180000 && (turn >= 340 || turn <= -340) && size <= 15;
+}
+
 static void parse_aircraft_obj(js_t *j, double recv_ms) {
     char key[24], hex[12] = "";
     char flight[10] = "", squawk[6] = "", cat[4] = "", src[20] = "", emerg[16] = "";
@@ -566,6 +605,7 @@ static void parse_aircraft_obj(js_t *j, double recv_ms) {
             trail_push(a, a->mx, a->my, ac_alt_key(a), a->has_track ? a->track : -1, pms);
         }
         a->has_pos = 1;
+        hold_sample(a, pms);
     }
     if (a->db_state == DB_NEW && a->addr == 0) a->db_state = DB_DONE;
 }

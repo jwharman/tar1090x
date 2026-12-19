@@ -11,6 +11,8 @@
 # ---- alerts: fill in one or more ways to be told; nothing is sent until you do ----
 # emergency squawks 7500, 7600 and 7700 (1 on, 0 off)
 ALERT_EMERGENCY=1
+# 1: alert when the FAA gives a flight in the air a new destination (needs FAA SWIM, below)
+ALERT_DIVERT=1
 # watch list: registrations, callsigns or hex codes, comma separated
 ALERT_WATCH=
 # ntfy topic URL, for example https://ntfy.sh/<a-long-random-topic-name>

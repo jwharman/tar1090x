@@ -3,7 +3,8 @@
  *
  *   {"t": <unix s>, "src": "FAA SWIM",
  *    "flights": [[callsign, hex, type, from, to, dep_t, dep_actual, arr_t, arr_actual, dep_rwy, arr_rwy, diverted_from], ...],
- *    "events":  [[airport, "A" or "D", callsign, hex, type, runway, t, other_airport, source], ...]}
+ *    "events":  [[airport, "A" or "D", callsign, hex, type, runway, t, other_airport, source], ...],
+ *    "airports": [[airport, ATIS letters, ATIS time, ATIS text, low runway visual ranges "17R 1800"], ...]}
  *
  * Flights are the FAA's flight plans (SFDPS), and are the authority for the
  * route shown (origin - destination) ahead of the route API. Events are
@@ -12,13 +13,20 @@
  * merged with the ones found in the positions, and their runway wins. A
  * flight whose destination changed in the air (diverted_from is its first
  * destination) gets an orange ring and "diverted from" in its route.
+ * Flights in the air whose plan ends at an airport are its "Arriving next"
+ * list on the board, by the FAA's estimated time; the ATIS and any runway
+ * visual range below 6,000 ft go under the airport's heading.
  * Without the service the file is a 404 and nothing changes. */
 
-typedef struct { char cs[9], type[6], from[5], to[5], div[5], route[40]; u32 hex; u8 used; } swf_t;
+typedef struct { char cs[9], type[6], from[5], to[5], div[5], route[40]; u32 hex; double arr_t; u8 used, dep_act, arr_act; } swf_t;
 #define SWF_N 4096
 static swf_t swf[SWF_N];
 static int swf_count, swim_state;   /* swim_state: 0 not asked, 1 asked, 2 have it, 3 none */
 static double swim_ms, swim_t;
+typedef struct { u16 ap; char code[8], rvr[48], text[620]; double t; } swa_t;   /* an airport's ATIS and runway visual range */
+#define SWA_N 48
+static swa_t swa[SWA_N];
+static int swa_n;
 static int swim_early;   /* loaded before the airports were: load again once they are */
 
 static u32 swf_hash(const char *cs) { u32 h = 2166136261u; for (; *cs; cs++) h = (h ^ (u8)*cs) * 16777619u; return h; }
@@ -104,10 +112,32 @@ static void swim_loaded(const char *buf, u32 len) {
     js_t j; char key[16]; int f1 = 1;
     js_init(&j, buf, len);
     if (!js_eat(&j, '{')) { swim_state = 3; return; }
-    zero_bytes(swf, sizeof(swf)); swf_count = 0;
+    zero_bytes(swf, sizeof(swf)); swf_count = 0; swa_n = 0;
     while (js_member(&j, &f1, key, sizeof(key))) {
         if (seq(key, "t") && js_peek(&j) != 'n') { swim_t = js_num(&j); continue; }
         int flights = seq(key, "flights"), events = seq(key, "events");
+        if (seq(key, "airports") && js_eat(&j, '[')) {
+            int fa = 1;
+            while (js_elem(&j, &fa)) {
+                if (!js_eat(&j, '[')) { js_skip(&j); continue; }
+                char id[8] = ""; swa_t w; zero_bytes(&w, sizeof(w));
+                int f3 = 1, idx = 0;
+                while (js_elem(&j, &f3)) {
+                    char c = js_peek(&j);
+                    if (c == 'n') js_skip(&j);
+                    else if (idx == 0 && c == '"') js_str(&j, id, sizeof(id));
+                    else if (idx == 1 && c == '"') js_str(&j, w.code, sizeof(w.code));
+                    else if (idx == 2 && c != '"') w.t = js_num(&j);
+                    else if (idx == 3 && c == '"') js_str(&j, w.text, sizeof(w.text));
+                    else if (idx == 4 && c == '"') js_str(&j, w.rvr, sizeof(w.rvr));
+                    else js_skip(&j);
+                    idx++;
+                }
+                int ai = ap_ready ? airport_by_id(id) : -1;
+                if (ai >= 0 && swa_n < SWA_N && (w.code[0] || w.rvr[0])) { w.ap = (u16)ai; swa[swa_n++] = w; }
+            }
+            continue;
+        }
         if ((!flights && !events) || !js_eat(&j, '[')) { js_skip(&j); continue; }
         int f2 = 1;
         while (js_elem(&j, &f2)) {
@@ -134,13 +164,14 @@ static void swim_loaded(const char *buf, u32 len) {
                 scpy(f->type, s[2], sizeof(f->type)); scpy(f->from, s[3], sizeof(f->from)); scpy(f->to, s[4], sizeof(f->to));
                 sb_t b; sb_init(&b, f->route, sizeof(f->route));
                 scpy(f->div, tail[2], sizeof(f->div));
+                f->dep_act = (u8)num[1]; f->arr_t = num[2]; f->arr_act = (u8)num[3];
                 if (f->from[0] && f->to[0]) { sb_s(&b, f->from); sb_s(&b, " - "); sb_s(&b, f->to); }
                 if (f->route[0] && f->div[0]) { sb_s(&b, " (diverted from "); sb_s(&b, f->div); sb_c(&b, ')'); }
                 /* flight-plan actual times at airports the board covers */
                 if (ap_ready) {
                     int da = airport_by_id(f->from), aa = airport_by_id(f->to);
-                    if (num[1] > 0 && num[0] > 0 && swim_near(da)) swim_event((u32)da, 2, f->cs, f->hex, f->type, tail[0], num[0]);
-                    if (num[3] > 0 && num[2] > 0 && swim_near(aa)) swim_event((u32)aa, 1, f->cs, f->hex, f->type, tail[1], num[2]);
+                    if (num[1] == 1 && num[0] > 0 && swim_near(da)) swim_event((u32)da, 2, f->cs, f->hex, f->type, tail[0], num[0]);
+                    if (num[3] == 1 && num[2] > 0 && swim_near(aa)) swim_event((u32)aa, 1, f->cs, f->hex, f->type, tail[1], num[2]);
                 }
             } else if (ap_ready) {
                 int ai = airport_by_id(s[0]);
@@ -152,4 +183,102 @@ static void swim_loaded(const char *buf, u32 len) {
     }
     swim_state = 2;
     swim_early = !ap_ready;
+}
+
+/* ---- on the Airports board (draw_board in airports.h) ---------------------------- */
+static const swa_t *swim_atis(u32 ai) {
+    for (int i = 0; i < swa_n; i++) if (swa[i].ap == ai) return &swa[i];
+    return 0;
+}
+
+/* the ATIS and low visibility, word-wrapped to w: one line, or up to five when full */
+enum { SWL_N = 5 };
+static char swl[SWL_N][160];
+static int swim_atis_wrap(u32 ai, int full, float w) {
+    const swa_t *a = !rp_on && swa_n ? swim_atis(ai) : 0;
+    if (!a) return 0;
+    static char all[760]; sb_t b; sb_init(&b, all, sizeof(all));
+    if (a->rvr[0]) { sb_s(&b, "RVR "); sb_s(&b, a->rvr); sb_s(&b, " ft.  "); }
+    if (a->code[0]) { sb_s(&b, "ATIS "); sb_s(&b, a->code); sb_s(&b, ": "); sb_s(&b, a->text); }
+    int fs = font_pick(0, 11 * V.dpr), n = 0, maxl = full ? SWL_N : 1;
+    const char *p = all;
+    while (*p && n < maxl) {
+        u32 len = 0, brk = 0; const char *q = p;
+        char *line = swl[n];
+        line[0] = 0;
+        while (*q && len + 4 < sizeof(swl[0])) {
+            line[len] = *q; line[len + 1] = 0;
+            if (text_width(fs, line) > w && len) { line[len] = 0; break; }
+            if (*q == ' ') brk = len;
+            len++; q++;
+        }
+        if (*q && brk) { len = brk; q = p + brk + 1; line[len] = 0; }
+        if (*q && n == maxl - 1) {   /* the last line that fits: end it with ... */
+            while (len && text_width(fs, line) + text_width(fs, "...") > w) line[--len] = 0;
+            line[len] = '.'; line[len + 1] = '.'; line[len + 2] = '.'; line[len + 3] = 0;
+        }
+        n++; p = q;
+    }
+    return n;
+}
+
+static float swim_draw_atis(u32 ai, int full, float x, float y, float w) {
+    int n = swim_atis_wrap(ai, full, w);
+    float u = V.dpr; int fs = font_pick(0, 11 * u);
+    const swa_t *a = n ? swim_atis(ai) : 0;
+    for (int i = 0; i < n; i++, y += 14 * u)
+        if (y + 14 * u > bd_y0 && y < bd_y1)
+            draw_text(FB, V.W, V.H, fs, x, y + 11 * u, swl[i], i == 0 && a && a->rvr[0] ? RGB(170, 60, 20) : RGB(80, 85, 105), 1);
+    return y;
+}
+
+/* flights in the air planned to land at ai, soonest first (not ones already seen landing) */
+static int swim_expected(u32 ai, double now, u16 *out, int max) {
+    if (!swf_count || rp_on || now <= 0 || max <= 0) return 0;
+    const char *id = airports[ai].id;
+    int n = 0;
+    for (int i = 0; i < SWF_N; i++) {
+        const swf_t *f = &swf[i];
+        if (!f->used || !f->dep_act || f->arr_act || !seq(f->to, id) || f->arr_t < now - 900 || f->arr_t > now + 7200) continue;
+        int landed = 0;
+        for (int k = 0; k < apev_n && !landed; k++) { const apev_t *e = &apevs[k]; if (e->ap == ai && e->kind == 1 && e->t > now - 3600 && seq(e->flight, f->cs)) landed = 1; }
+        if (landed) continue;
+        int j;
+        if (n < max) j = n++;
+        else if (swf[out[max - 1]].arr_t > f->arr_t) j = max - 1;
+        else continue;
+        while (j > 0 && swf[out[j - 1]].arr_t > f->arr_t) { out[j] = out[j - 1]; j--; }
+        out[j] = (u16)i;
+    }
+    return n;
+}
+
+static float swim_draw_expected(u32 ai, double now, float x, float y, int max) {
+    static u16 ix[16];
+    int n = swim_expected(ai, now, ix, MIN(max, 16));
+    if (!n) return y;
+    float u = V.dpr;
+    int fb = font_pick(1, 12 * u), fn = font_pick(0, 12 * u), fs = font_pick(0, 11 * u);
+    if (y + bd_row_h > bd_y0 && y < bd_y1) draw_text(FB, V.W, V.H, fs, x, y + 12 * u, "Arriving next (FAA estimates)", RGB(90, 95, 110), 1);
+    y += bd_row_h;
+    char t[64]; sb_t b;
+    for (int i = 0; i < n; i++, y += bd_row_h) {
+        const swf_t *f = &swf[ix[i]];
+        const ac_t *ac = 0;
+        for (int k = 0; k < nac && !ac; k++) if ((f->hex && acs[k].addr == f->hex) || seq(acs[k].flight, f->cs)) ac = &acs[k];
+        if (!(y + bd_row_h > bd_y0 + 4 * u && y < bd_y1 - 4 * u)) continue;
+        sb_init(&b, t, sizeof(t)); fmt_utc(&b, f->arr_t * 1000, 0);
+        draw_text(FB, V.W, V.H, fn, x, y + 12 * u, t, RGB(70, 75, 95), 1);
+        draw_text(FB, V.W, V.H, fb, x + 70 * u, y + 12 * u, "ETA", RGB(120, 95, 30), 1);
+        draw_text(FB, V.W, V.H, fb, x + 108 * u, y + 12 * u, f->cs, RGB(25, 30, 45), 1);
+        draw_text(FB, V.W, V.H, fn, x + 190 * u, y + 12 * u, ac && ac->type[0] ? ac->type : f->type, RGB(50, 55, 70), 1);
+        if (ac && ac->has_pos) {
+            sb_init(&b, t, sizeof(t)); sb_f(&b, gc_dist_nm(ac->lat, ac->lon, airports[ai].lat, airports[ai].lon), 0); sb_s(&b, " nm");
+            draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
+        }
+        if (f->route[0]) draw_text(FB, V.W, V.H, fs, x + 326 * u, y + 12 * u, f->route, RGB(60, 90, 150), 1);
+        if (ac && ac->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
+        if (ac && bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = ac->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
+    }
+    return y + 4 * u;
 }

@@ -66,6 +66,7 @@ because it can hold an SMTP password.
 | `EXTRAS_HTML` | `/usr/local/share/tar1090/html` | where the newest `db-*` aircraft database folder is found |
 | `EXTRAS_RANGE_DAYS` | `7` | days of range history |
 | `ALERT_EMERGENCY` | `1` | alert on squawks 7500, 7600, 7700 and readsb's emergency field |
+| `ALERT_DIVERT` | `1` | alert when the FAA gives a flight in the air a new destination (needs FAA SWIM) |
 | `ALERT_WATCH` | empty | registrations, callsigns or hex codes, comma separated |
 | `ALERT_NTFY` | empty | an ntfy topic URL, e.g. `https://ntfy.sh/<a-long-random-name>` |
 | `ALERT_WEBHOOK` | empty | a Discord or Slack incoming webhook URL |
@@ -119,7 +120,16 @@ authority for routes and for arrivals and departures:
 - **Diversions.** When the FAA gives a flight in the air a new destination
   airport, the page rings it in orange on the map, adds "diverting" to its
   interesting marks and shows "(diverted from KOKC)" after its route. Going
-  back to the first destination clears it.
+  back to the first destination clears it. The diversion is listed under
+  Seen today, and sent as an alert (`ALERT_DIVERT`) like "SWA615 diverting to
+  KTUL (was KOKC), from KBNA, B737" when alerts are set up.
+- **Arriving next.** Flights in the air whose flight plan ends at an airport
+  are listed under it on the Airports board with the FAA's estimated arrival
+  time, soonest first, until they land; cancelled flights are left out.
+- **ATIS and runway visibility.** The digital ATIS (it arrives in the STDDS
+  TDES feed) and runway visual range (APDS, in STDDS airport data) for
+  airports near the receiver go under the airport's heading on the board;
+  visual ranges are shown only when below 6,000 ft.
 - **Arrivals and departures.** Landings and take-offs the FAA reports go on the
   Airports board marked **FAA**, with the FAA's time and runway: surface
   movement events (SMES, at airports with surface radar), tower departure
@@ -135,9 +145,10 @@ Setting it up:
    - **SFDPS**, Flight data (FIXM), for the en-route centres (ARTCCs) around
      the receiver, for example ZFW, ZKC and ZME for Oklahoma.
    - **STDDS**, with SMES (surface movement events) for airports with
-     surface radar and TDES (tower departure events) for your airports.
-     Terminal tracks (TAIS) and airport data (ASDE-X positions, ATIS, RVR) are
-     not used and only cost bandwidth.
+     surface radar, TDES (tower departure events, which also carry the
+     digital ATIS) and airport data (for runway visual range) for your
+     airports. Terminal tracks (TAIS) and ASDE-X surface positions are not
+     used and only cost bandwidth.
 3. Each subscription's **Connection details** give a URL
    (`tcps://ems...swim.faa.gov:55443`), a message VPN, a user name, a queue and
    a password. Put them in `/etc/default/tar1090x-extras` as `SWIM_FDPS_*` and

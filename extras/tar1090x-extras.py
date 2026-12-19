@@ -52,6 +52,7 @@ HTML = env("EXTRAS_HTML", "/usr/local/share/tar1090/html")
 RANGE_DAYS = int(env("EXTRAS_RANGE_DAYS", "7") or 7)
 
 ALERT_EMERGENCY = env("ALERT_EMERGENCY", "1") == "1"
+ALERT_DIVERT = env("ALERT_DIVERT", "1") == "1"   # FAA SWIM diversions
 ALERT_WATCH = [w.strip().upper() for w in env("ALERT_WATCH").replace(";", ",").split(",") if w.strip()]
 ALERT_NTFY = env("ALERT_NTFY")
 ALERT_WEBHOOK = env("ALERT_WEBHOOK")
@@ -260,7 +261,7 @@ class Extras:
             log("SWIM: no aero.bin in", HTML, "- arrivals and departures need the airport list")
         if self.rx is None:
             self.read_receiver()
-        self.swim = swim.Swim(airports, lambda: self.rx, log, os.path.join(STATE, "swim-samples"))
+        self.swim = swim.Swim(airports, lambda: self.rx, log, os.path.join(STATE, "swim-samples"), self.diverted)
         self.swim.start()
         log("SWIM:", ", ".join(feeds))
 
@@ -351,11 +352,28 @@ class Extras:
         self.interesting.append({"hex": hexid, "flight": info.get("flight", ""), "reg": info.get("reg", ""),
                                  "type": info.get("type", ""), "t": round(t), "why": why})
 
+    def diverted(self, f, old, new):
+        """a flight the FAA gave a new destination in the air: Seen today, and an alert"""
+        cs = f["cs"]
+        hexid = f.get("hex") or getattr(self, "by_flight", {}).get(cs, "")
+        info = self.day_hex.get(hexid) if hexid else None
+        info = dict(info or {}, flight=cs)
+        info["type"] = info.get("type") or f.get("type", "")
+        self.flag(hexid or cs.lower(), info, ["diverting"], time.time())
+        if ALERT_DIVERT:
+            text = f"{cs} diverting to {new} (was {old})"
+            if f.get("from"):
+                text += f", from {f['from']}"
+            if info.get("type"):
+                text += f", {info['type']}"
+            send_alert(f"wasm1090: {cs} diverting", text, hexid)
+
     def update(self, data):
         now = float(data.get("now") or time.time())
         self.roll_day()
         first_ok = (time.time() - time.mktime(time.strptime(self.known_since, "%Y-%m-%d"))) > 2 * 86400
         live = set()
+        by_flight = {}
         for a in data.get("aircraft", []):
             hexid = a.get("hex", "")
             if not hexid:
@@ -363,6 +381,8 @@ class Extras:
             flight = (a.get("flight") or "").strip()
             if flight.strip("0") == "" or flight.strip("@") == "":
                 flight = ""   # a blank transponder callsign
+            if flight:
+                by_flight[flight] = hexid
             info = self.day_hex.get(hexid)
             if info is None:
                 reg, typ, flags, desc = self.db.lookup(hexid)
@@ -414,6 +434,7 @@ class Extras:
             if ALERT_EMERGENCY or ALERT_WATCH:
                 self.check_alert(a, hexid, info, flight)
         self.live = live
+        self.by_flight = by_flight
         self.data = data
 
     def check_alert(self, a, hexid, info, flight):

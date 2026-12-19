@@ -109,6 +109,12 @@ x.last_mtime = 0
 x.run(once=True)
 time.sleep(1)
 assert len(sent) == 2, sent
+# an FAA SWIM diversion: listed under Seen today and alerted; the hex comes from the live callsign
+x.diverted({"cs": "RCH123", "hex": "", "type": "", "from": "KTIK"}, "KDOV", "KOKC")
+time.sleep(1)
+assert sent[-1][1] == "wasm1090: RCH123 diverting" and "diverting to KOKC (was KDOV), from KTIK" in sent[-1][2], sent[-1]
+assert any(e["why"] == ["diverting"] and e["hex"] == "ae1234" for e in x.interesting), x.interesting[-1]
+sent.pop()
 # state survives a restart
 x.save_state()
 y = ex.Extras()

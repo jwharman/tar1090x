@@ -8,9 +8,10 @@ SWIM_<FEED>_URL, _VPN, _USER, _QUEUE and _PASSWORD:
          address, origin, destination) with actual departure and arrival times,
          and diversions (a flight in the air given a new destination airport)
   STDDS  SMES surface movement events (landings and take-offs with the
-         runway, at airports with surface radar) and TDES tower departure
-         events (take-offs with the runway); terminal tracks and the rest of
-         STDDS are ignored
+         runway, at airports with surface radar), TDES tower departure
+         events (take-offs with the runway) and the digital ATIS, and APDS
+         runway visual range; terminal tracks, surface positions and the rest
+         of STDDS are ignored
 
 Needs the Solace Python client (pip install solace-pubsubplus), which
 extras/install.sh puts in /opt/tar1090x-extras-venv. Each feed runs in its
@@ -115,12 +116,15 @@ def text(el, name):
 
 
 class Swim:
-    def __init__(self, airports, rx, log, samples=""):
+    def __init__(self, airports, rx, log, samples="", on_divert=None):
         """airports: {ident: (lat, lon)}; rx: a callable giving (lat, lon) or None;
         samples: a folder to keep the first few messages of kinds not seen in
         testing (tower departure events, surface events other than on/runway)"""
         self.airports, self.rx, self.log, self.samples = airports, rx, log, samples
         self.saved = {}
+        self.on_divert = on_divert   # called with the flight's dict, its old and new destination
+        self.atis = {}        # airport -> {"code", "t", "text"}
+        self.rvr = {}         # airport -> ({runway: feet}, time)
         self.lock = threading.Lock()
         self.flights = {}     # callsign -> dict
         self.events = {}      # (airport, kind, callsign) -> dict
@@ -198,6 +202,10 @@ class Swim:
                 continue
             f = f or {"cs": cs, "hex": "", "type": "", "from": "", "to": "", "dep_t": 0, "dep_act": 0, "arr_t": 0, "arr_act": 0,
                       "div": "", "div_t": 0}
+            st = find(fl, "flightStatus")
+            status = (st.get("fdpsFlightStatus") or "") if st is not None else ""
+            if status:
+                f["status"] = status
             # a diversion: the destination of a flight in the air changes from one airport to another
             if f["dep_act"] and not f["arr_act"] and f["to"] and arr_ap and arr_ap != f["to"] \
                     and arr_ap in self.airports and f["to"] in self.airports:
@@ -206,6 +214,11 @@ class Swim:
                 elif not f["div"]:
                     f["div"], f["div_t"] = f["to"], now
                     self.log(f"SWIM: {cs} diverting to {arr_ap} (was {f['to']})")
+                    if self.on_divert:
+                        try:
+                            self.on_divert(dict(f, to=arr_ap), f["div"], arr_ap)
+                        except Exception as e:
+                            self.log(f"SWIM: diversion not reported: {e}")
             f["from"] = dep_ap or f["from"]
             f["to"] = arr_ap or f["to"]
             for el, k in ((dep, "dep"), (arr, "arr")):
@@ -250,6 +263,29 @@ class Swim:
                     self.add_event(ap, "A", cs, hexid, typ, self.rwy_end(rwy, cs, ap, "A", root), at, dep_ap, "SMES")
                 elif ev == "off":
                     self.add_event(ap, "D", cs, hexid, typ, self.rwy_end(rwy, cs, ap, "D", root), at, arr_ap, "SMES")
+        elif "DATISData" in body[:600]:
+            root = ET.fromstring(body)
+            ap, code, text_ = text(root, "airportID"), text(root, "atisCode"), text(root, "dataBody")
+            if ap and code and self.near_airport(ap):
+                kind = "A" if " ARR INFO" in text_ or "ARRIVAL INFO" in text_ else "D" if " DEP INFO" in text_ or "DEPARTURE INFO" in text_ else ""
+                with self.lock:
+                    self.atis[(ap, kind)] = {"code": code, "t": time.time(), "text": " ".join(text_.lstrip("- ").split())[:600], "kind": kind}
+        elif mex == "APDS" and "RVRDataUpdateMessage" in body[:400]:
+            root = ET.fromstring(body)
+            ap = text(root, "airport")
+            if not self.near_airport(ap):
+                return
+            rw = {}
+            for rd in (r for r in root.iter() if local(r.tag) == "runwayData"):
+                rid = text(rd, "numericRunwayID") + text(rd, "runwaySubID")
+                vals = [text(rd, k) for k in ("touchdownVisualRange", "midpointVisualRange", "rolloutVisualRange")]
+                vals = [int(v) * 100 for v in vals if v.isdigit()]
+                if rid and vals:
+                    rw[rid] = min(vals)    # hundreds of feet; 6,000 means 6,000 ft or more
+            with self.lock:
+                old = self.rvr.get(ap, ({}, 0))[0]
+                old.update(rw)
+                self.rvr[ap] = (old, time.time())
         elif mex == "TDES":
             self.keep_sample("tdes", body)
             root = ET.fromstring(body)
@@ -311,8 +347,8 @@ class Swim:
                         continue
                     props = m.get_properties() or {}
                     mex = props.get("mex", "")
-                    if name == "STDDS" and mex not in ("SMES", "TDES"):
-                        continue   # terminal tracks, surface positions, RVR, ATIS: not used
+                    if name == "STDDS" and mex not in ("SMES", "TDES", "APDS"):
+                        continue   # terminal tracks, surface positions: not used
                     body = m.get_payload_as_string()
                     if body is None:
                         body = (m.get_payload_as_bytes() or b"").decode("utf-8", "replace")
@@ -350,8 +386,21 @@ class Swim:
                 del self.flights[cs]
             for k in [k for k, e in self.events.items() if now - e["t"] > KEEP_EVENT_S]:
                 del self.events[k]
+            for k in [k for k, a in self.atis.items() if now - a["t"] > 3 * 3600]:
+                del self.atis[k]
+            # arr_actual: 1 landed, 0 not yet, 2 cancelled or dropped (not coming)
+            gone = lambda f: 2 if f.get("status") in ("CANCELLED", "DROPPED") and not f["arr_act"] else f["arr_act"]
             flights = [[f["cs"], f["hex"], f["type"], f["from"], f["to"], round(f["dep_t"]), f["dep_act"],
-                        round(f["arr_t"]), f["arr_act"], "", "", f.get("div", "")] for f in self.flights.values()]
+                        round(f["arr_t"]), gone(f), "", "", f.get("div", "")] for f in self.flights.values()]
+            airports = []
+            for ap in sorted({k[0] for k in self.atis} | set(self.rvr)):
+                a = [self.atis[k] for k in ((ap, ""), (ap, "A"), (ap, "D")) if k in self.atis]
+                codes = "/".join(x["code"] for x in a)
+                txt = "  ".join(x["text"] for x in a)
+                rw, rt = self.rvr.get(ap, ({}, 0))
+                low = " ".join(f"{r} {v}" for r, v in sorted(rw.items()) if v < 6000) if now - rt < 1800 else ""
+                airports.append([ap, codes, round(max([x["t"] for x in a], default=0)), txt, low])
             events = [[e["ap"], e["kind"], e["cs"], e["hex"], e["type"], e["rwy"], round(e["t"]), e["other"], e["src"]]
                       for e in sorted(self.events.values(), key=lambda e: e["t"])]
-        return {"t": round(now), "src": "FAA SWIM", "feeds": sorted(self.connected), "flights": flights, "events": events}
+        return {"t": round(now), "src": "FAA SWIM", "feeds": sorted(self.connected), "flights": flights, "events": events,
+                "airports": airports}

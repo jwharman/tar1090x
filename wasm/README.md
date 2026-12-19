@@ -269,6 +269,15 @@ and the page saw the same movement, they make one row and the FAA's runway
 wins; when the page put the movement at a different airport, the FAA's
 airport is used.
 
+With FAA SWIM the board also shows, under each airport's heading, any runway
+visual range below 6,000 ft (in red) and the current ATIS: one line, or up to
+five when the airport is pinned. The heading counts the flights **due**:
+flights in the air planned to land there within two hours, by the FAA's
+estimate. A pinned airport lists up to 12 of them under **Arriving next**,
+soonest first, with the estimated time, type, distance to go when the
+receiver has the aircraft, and route; click one to select it. A flight leaves
+the list once it is seen landing there.
+
 Movements are found in the positions the page holds (the trail history at page
 load, then live). An aircraft tracking within 25 degrees of a runway counts as:
 
@@ -309,6 +318,17 @@ default) puts a small gold star by aircraft that are military or noted in the
 aircraft database, helicopters, at 50,000 ft or above, at 650 kt or faster,
 or (from the extras service) of a type rarely seen here or seen here for the
 first time. The info panel and the hover tooltip say why.
+
+Two kinds get a ring around the icon instead of a star:
+
+- **Holding or circling** (sky blue): in the last 8 minutes the aircraft
+  turned the same way through at least 340 degrees, over at least 3 minutes,
+  inside 15 nm, at 2,000 ft or higher (helicopters are left out). A racetrack
+  hold turns 360 degrees every 4 to 6 minutes; vectors onto an approach turn
+  less, and S-turns cancel out. It is worked out from live positions, so it
+  shows after 3 minutes of circling and not during replay.
+- **Diverting** (orange): with FAA SWIM in tar1090x-extras, the FAA gave the
+  flight a new destination while it was in the air.
 
 The statistics panel has a **Seen today** tab: the number of aircraft seen
 since midnight, the most common types and operators (from the first three

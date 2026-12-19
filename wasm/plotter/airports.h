@@ -244,6 +244,12 @@ static int board_key(int code, int ch) {
     return 0;
 }
 
+/* swim.h: the FAA's ATIS, visibility and expected arrivals for an airport */
+static int swim_atis_wrap(u32 ai, int full, float w);
+static float swim_draw_atis(u32 ai, int full, float x, float y, float w);
+static int swim_expected(u32 ai, double now, u16 *out, int max);
+static float swim_draw_expected(u32 ai, double now, float x, float y, int max);
+
 static void draw_board(void) {
     bd_x1 = 0; bd_nrows = 0; bd_nhdr = 0;
     if (!show_board) return;
@@ -303,7 +309,12 @@ static void draw_board(void) {
     float hdr = 30 * u + 20 * u, aph = 38 * u;
     int shown_ap = MIN(na, 12), per = (mode == 1 || (mode == 2 && na == 1)) ? 30 : 6;
     float h = hdr + 8 * u;
-    for (int k = 0; k < shown_ap; k++) h += aph + MAX(MIN(cnt[k], per), mode ? 1 : 0) * bd_row_h + 6 * u;
+    float atis_w = MIN(470 * u, V.W - 20 * u) - 24 * u;
+    for (int k = 0; k < shown_ap; k++) {
+        h += aph + MAX(MIN(cnt[k], per), mode ? 1 : 0) * bd_row_h + 6 * u;
+        h += swim_atis_wrap(aps[k], per > 6, atis_w) * 14 * u;
+        if (per > 6) { u16 tmp[12]; int ne = swim_expected(aps[k], t1, tmp, 12); if (ne) h += (ne + 1) * bd_row_h + 4 * u; }
+    }
     if (!na) h += 60 * u;
     board_layout(h);
     panel(bd_x0, bd_y0, bd_x1, bd_y1);
@@ -350,6 +361,7 @@ static void draw_board(void) {
             sb_init(&b, t, sizeof(t));
             if (have_rx) { sb_f(&b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 0); sb_s(&b, " nm   "); }
             sb_i(&b, narr[k]); sb_s(&b, " arrivals, "); sb_i(&b, ndep[k]); sb_s(&b, " departures");
+            { u16 tmp[16]; int ne = swim_expected(aps[k], t1, tmp, 16); if (ne) { sb_s(&b, ", "); sb_i(&b, ne); sb_s(&b, ne >= 16 ? "+ due" : " due"); } }
             if (ra[0] || rd[0]) {
                 sb_s(&b, "   Runways in use:");
                 if (ra[0]) { sb_s(&b, " landing "); sb_s(&b, ra); }
@@ -358,6 +370,7 @@ static void draw_board(void) {
             draw_text(FB, V.W, V.H, fs, x, y + 27 * u, t, RGB(70, 75, 95), 1);
         }
         y += aph;
+        y = swim_draw_atis(aps[k], per > 6, x, y - 3 * u, atis_w) + 3 * u;
         /* its latest events, newest first (they are found aircraft by aircraft, not in time order) */
         static u16 ord[APEV_N]; int no = 0;
         for (int i = 0; i < apev_n; i++) {
@@ -398,6 +411,7 @@ static void draw_board(void) {
             }
             y += bd_row_h;
         }
+        if (per > 6) y = swim_draw_expected(aps[k], t1, x, y, 12);
         y += 6 * u;
     }
 }

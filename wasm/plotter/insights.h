@@ -9,7 +9,7 @@ static float stats_y0, info_y1;   /* ui_extra.h, plotter.c */
 static int stats_tab;
 
 /* ---- interesting aircraft ------------------------------------------------------- */
-enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128, IN_DIVERT = 256 };
+enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128, IN_DIVERT = 256, IN_HOLD = 512 };
 static const char *swim_diverted(const ac_t *a);   /* swim.h */
 static int interest_on = 1;   /* Options > Show aircraft */
 #define SRV_IN 512
@@ -25,13 +25,14 @@ static u32 interest_bits(const ac_t *a) {
     if (a->has_gs && a->gs >= 650) v |= IN_FAST;
     for (int i = 0; i < srv_in_n; i++) if (srv_in_addr[i] == a->addr) { v |= srv_in_bits[i]; break; }
     if (swim_diverted(a)) v |= IN_DIVERT;
+    if (a->holding && !rp_on) v |= IN_HOLD;
     return v;
 }
 
 static void interest_text(sb_t *b, u32 v) {
-    static const char *nm[9] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address", "diverting" };
+    static const char *nm[10] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address", "diverting", "holding or circling" };
     int any = 0;
-    for (int i = 0; i < 9; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
+    for (int i = 0; i < 10; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
 }
 
 /* a small gold star at the icon's top right (called by draw_aircraft) */
@@ -39,12 +40,13 @@ static void interest_mark(const ac_t *a, float x, float y) {
     if (!interest_on) return;
     u32 bits = interest_bits(a);
     if (!bits) return;
-    if (bits & IN_DIVERT) {   /* an orange ring: diverting */
-        float u = V.dpr, r = a->sr + 5 * u, pts[64];
+    for (int ring = 0; ring < 2; ring++) {   /* an orange ring: diverting; a sky-blue ring: holding */
+        if (!(bits & (ring ? IN_HOLD : IN_DIVERT))) continue;
+        float u = V.dpr, r = a->sr + (5 + ring * ((bits & IN_DIVERT) ? 4 : 0)) * u, pts[64];
         for (int k = 0; k < 32; k++) { double s, c; sincos_(k * PI / 16, &s, &c); pts[2 * k] = x + r * (float)c; pts[2 * k + 1] = y + r * (float)s; }
-        acc_stroke(&ACC, pts, 32, 1, 2.2f * u, 0); acc_fill(&ACC, FB, RGB(255, 120, 0), 1);
-        if (!(bits & ~IN_DIVERT)) return;
+        acc_stroke(&ACC, pts, 32, 1, 2.2f * u, 0); acc_fill(&ACC, FB, ring ? RGB(40, 170, 255) : RGB(255, 120, 0), 1);
     }
+    if (!(bits & ~(u32)(IN_DIVERT | IN_HOLD))) return;
     float u = V.dpr, cx = x + a->sr * 0.8f + 2 * u, cy = y - a->sr * 0.8f - 2 * u, ro = 5.2f * u, ri = 2.2f * u;
     float pts[20];
     for (int k = 0; k < 10; k++) {
@@ -62,17 +64,17 @@ static double seen_ms;
 static char seen_day[16];
 static int seen_total, seen_types_n, seen_ops_n, seen_int_n;
 static char seen_type[10][8], seen_op[10][8]; static int seen_type_c[10], seen_op_c[10];
-typedef struct { double t; char flight[10], type[8]; u8 why; } seen_int_t;
+typedef struct { double t; char flight[10], type[8]; u16 why; } seen_int_t;
 static seen_int_t seen_int[12];
 
-static u8 why_bits(js_t *j) {
-    u8 v = 0; int f = 1; char w[24];
+static u16 why_bits(js_t *j) {
+    u16 v = 0; int f = 1; char w[24];
     if (!js_eat(j, '[')) { js_skip(j); return 0; }
     while (js_elem(j, &f)) {
         if (js_str(j, w, sizeof(w)) < 0) { js_skip(j); continue; }
         if (seq(w, "military")) v |= IN_MIL; else if (seq(w, "interesting")) v |= IN_FLAG; else if (seq(w, "helicopter")) v |= IN_HELI;
         else if (seq(w, "high")) v |= IN_HIGH; else if (seq(w, "fast")) v |= IN_FAST; else if (seq(w, "rare")) v |= IN_RARE;
-        else if (seq(w, "first")) v |= IN_FIRST; else if (seq(w, "pia")) v |= IN_PIA;
+        else if (seq(w, "first")) v |= IN_FIRST; else if (seq(w, "pia")) v |= IN_PIA; else if (seq(w, "diverting")) v |= IN_DIVERT;
     }
     return v;
 }
@@ -174,7 +176,7 @@ static void seen_local(void) {
         u32 v = interest_bits(a);
         if (!v || now_ms - a->present_ms > 60000) continue;
         seen_int_t *e = &seen_int[seen_int_n++];
-        e->t = json_now; scpy(e->flight, a->flight[0] ? a->flight : a->hex, sizeof(e->flight)); scpy(e->type, a->type, sizeof(e->type)); e->why = (u8)v;
+        e->t = json_now; scpy(e->flight, a->flight[0] ? a->flight : a->hex, sizeof(e->flight)); scpy(e->type, a->type, sizeof(e->type)); e->why = (u16)v;
     }
 }
 

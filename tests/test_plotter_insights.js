@@ -22,6 +22,10 @@ function aircraftJson(t) {
             rssi: -20, messages: 100 + t, mlat: [], tisb: [],
         });
     }
+    /* HOLD1 flies circles at 6,000 ft, turning 3 degrees a second (about 3.3 s of its time per tick) */
+    const ang = t * 3.3 * 3 * Math.PI / 180;
+    list.push({ hex: 'c00001', type: 'adsb_icao', flight: 'HOLD1   ', alt_baro: 6000, gs: 180, track: ((t * 3.3 * 3) % 360 + 360) % 360, baro_rate: 0, category: 'A3',
+        lat: RX.lat - 1.6 + 0.016 * Math.sin(ang), lon: RX.lon - 1.6 - 0.02 * Math.cos(ang), seen_pos: 0.4, seen: 0.2, rssi: -20, messages: 100 + t, mlat: [], tisb: [] });
     return JSON.stringify({ now: NOW + t, messages: 1000 * t, aircraft: list });
 }
 
@@ -53,7 +57,10 @@ const seen = { day: '2023-11-14', aircraft: 321, types: [['B738', 40], ['A320', 
         { hex: 'c0ffee', flight: 'RARE1', type: 'AN2', t: NOW - 3000, live: false, why: ['rare', 'first'] }] };
 /* the FAA (tar1090x-extras' SWIM bridge): TEST3's flight plan, ARR1 confirmed by the tower, and a departure the receiver never heard */
 const flights = { t: NOW, src: 'FAA SWIM',
-    flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
+    flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'],
+        ['EXP1', 'b00011', 'PC12', 'KAMA', 'KSWO', NOW - 3600, 1, NOW + 900, 0, '', '', ''], ['EXP2', '', 'C182', 'KICT', 'KSWO', NOW - 600, 1, NOW + 1500, 2, '', '', ''],
+        ['EXP3', '', 'SR22', 'KADM', 'KSWO', 0, 0, NOW + 1500, 0, '', '', ''], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
+    airports: [['KSWO', 'C', NOW - 600, 'SWO ATIS INFO C 0553Z. 17008KT 3SM BR OVC008 A3001. RWY 17 IN USE.', '17 1800']],
     events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KOKC', 'D', 'DEP1', '', '', '', NOW - 400, 'KDFW', 'FDPS'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']] };
 const compare = { source: 'TestAgg', t: NOW, radius_nm: 100, aggregator: 15, here: 12, only_here: 0,
     missing: [['d00001', 'GONE1', RX.lat + 0.3, RX.lon - 0.3, 9000, 90, 200], ['d00002', 'GONE2', RX.lat - 0.3, RX.lon + 0.2, 4000, 270, 180], ['d00003', '', RX.lat + 0.1, RX.lon + 0.4, 12000, 45, 300]] };
@@ -115,7 +122,7 @@ async function run() {
     assert.ok(+sv('ev') >= 2, 'arrival and departure found: ' + state());
     const evs = sv('evs').split(',');
     assert.ok(served.includes('extras/flights.json'), 'asks for the FAA data');
-    assert.ok(/^2\/2$/.test(sv('swim')), 'two FAA flight plans: ' + sv('swim'));
+    assert.ok(/^2\/5$/.test(sv('swim')), 'five FAA flight plans: ' + sv('swim'));
     assert.ok(sv('div') === 'TEST3', 'TEST3 is diverting: ' + sv('div'));
     assert.ok(evs.includes('ARR1:A35@KSWO*'), 'ARR1 landed on 35 (confirmed by the FAA): ' + sv('evs'));
     assert.ok(evs.includes('DEP9:D17@KSWO*'), 'a departure only the FAA reported: ' + sv('evs'));
@@ -141,6 +148,8 @@ async function run() {
     assert.strictEqual(sv('board').split('/')[0], '1', 'and keeps the board open');
     type('swo'); X.key(13, 0); X.frame(t += 16);
     assert.strictEqual(sv('pin'), 'KSWO', 'Enter pins it: ' + state());
+    assert.strictEqual(sv('due'), '1', 'EXP1 arriving next; EXP2 cancelled, EXP3 not airborne: ' + state());
+    assert.strictEqual(sv('atis'), '1:KSWO/C/rvr', 'the ATIS and a low runway visual range: ' + state());
     assert.strictEqual(sv('bh').split(',').length, 1, 'only the pinned airport: ' + sv('bh'));
     assert.ok(+sv('board').split('/')[1] >= 2, 'its movements listed: ' + sv('board'));
     assert.ok(/&ba=KSWO/.test(stored.at(-1)), 'pin saved: ' + stored.at(-1));
@@ -211,6 +220,7 @@ async function run() {
     assert.ok(/^a0000/.test(sel), 'selected: ' + state());
     if (sel === 'a00003') assert.ok(/Interesting:?\s+military/i.test(info()), 'interesting line:\n' + info());
     step(60);   /* a minute of live positions */
+    assert.strictEqual(sv('hold'), '', 'not holding after a minute: ' + sv('hold'));
     const [px0, py0, px1, py1] = sv('pf').split(',').map(Number);
     assert.ok(px1 > px0 + 100 && py1 > py0 + 30, 'profile drawn: ' + sv('pf'));
     click(px0 + (px1 - px0) * 0.3, (py0 + py1) / 2); X.frame(t += 16);
@@ -226,6 +236,9 @@ async function run() {
     // saved settings carry the new options
     assert.ok(/&v=4/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
     const used = X.memory.buffer.byteLength / 1048576;
+    // holding: HOLD1 has flown circles for over three minutes; the straight-flying aircraft have not
+    step(130);
+    assert.strictEqual(sv('hold'), 'HOLD1', 'HOLD1 is holding: ' + sv('hold'));
     console.log(`plotter insights tests passed (${sv('ev')} airport events, ${sv('obst')} obstacles, memory ${used.toFixed(1)} MB)`);
 }
 
