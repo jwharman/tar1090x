@@ -738,7 +738,7 @@ static void draw_lead(const ac_t *a, double now) {
 /* Zoomed out (below zoom 6.5) with grouping on, aircraft whose icons would
  * crowd within about 30 px are drawn as one disc with their count; a click on
  * it zooms in there. The selected aircraft and alerting ones always show. */
-static int cluster_on = 1, n_clusters;
+static int cluster_on = 0, n_clusters;   /* off unless chosen in Options */
 typedef struct { float x, y, sx, sy; int n; float alt; } clus_t;
 #define MAX_CLUS 512
 static clus_t clus[MAX_CLUS];

@@ -18,7 +18,7 @@ static void settings_save(void) {
     sb_s(&b, "&fa="); sb_i(&b, fisb_alt);
     sb_s(&b, "&dk="); sb_i(&b, dark_map);
     sb_s(&b, "&rr="); sb_i(&b, ring_step);
-    sb_s(&b, "&v=3");
+    sb_s(&b, "&v=4");
     sb_s(&b, "&ld="); sb_i(&b, lead_s);
     sb_s(&b, "&ov="); sb_i(&b, map_layers);
     sb_s(&b, "&ua="); sb_i(&b, unit_alt); sb_s(&b, "&us="); sb_i(&b, unit_spd); sb_s(&b, "&ud="); sb_i(&b, unit_dist);
@@ -92,6 +92,7 @@ static void settings_load(const char *s) {
     }
     if (dk >= 0 && (ver >= 2 || dk)) dark_map = !!dk;
     if (ver < 3) map_layers |= ML_NEW_V3;   /* layers added since: on */
+    if (ver < 4) cluster_on = 0;   /* grouping was on by default in v3; now off unless chosen */
 }
 
 /* ---- columns -------------------------------------------------------------- */

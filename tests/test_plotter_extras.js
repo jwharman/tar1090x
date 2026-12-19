@@ -68,7 +68,7 @@ async function run() {
             else deliver(id, null, 404);
         }
     };
-    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nsettings=v=2&dk=0&ls=0&al=7&cl=0\n');
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nsettings=v=3&dk=0&ls=0&al=7&cl=1\n');
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(W, H, 1);
@@ -167,6 +167,7 @@ async function run() {
     X.key(79, 0); X.frame(t += 16);
     click(...opt(2, 18)); click(...opt(2, 20)); click(...opt(2, 23)); X.key(27, 0); X.frame(t += 16);
     assert.ok(/ua=0&us=0&ud=0/.test(stored.at(-1)), 'back to feet, knots and nm');
+    assert.ok(/&cl=0/.test(stored.at(-1)), 'grouping turned off for settings saved before v4: ' + stored.at(-1));
 
     // traffic replay: R shows the map in the past from the history and live positions
     assert.ok(+sv('rp_total') > 20, 'positions kept: ' + state());

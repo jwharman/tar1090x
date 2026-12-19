@@ -77,7 +77,7 @@ async function run() {
             else deliver(id, null, 404);
         }
     };
-    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nobstacles=obstacles.bin\nsettings=v=3&dk=0&ls=0&ov=127&cl=1&hi=1\n');
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nobstacles=obstacles.bin\nsettings=v=4&dk=0&ls=0&ov=127&cl=1&hi=1\n');
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(W, H, 1);
@@ -171,7 +171,7 @@ async function run() {
     X.key(82, 0); X.frame(t += 16);
 
     // saved settings carry the new options
-    assert.ok(/&v=3/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
+    assert.ok(/&v=4/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
     const used = X.memory.buffer.byteLength / 1048576;
     console.log(`plotter insights tests passed (${sv('ev')} airport events, ${sv('obst')} obstacles, memory ${used.toFixed(1)} MB)`);
 }

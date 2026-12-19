@@ -285,11 +285,11 @@ without it, this visit.
 
 ## Grouping when zoomed out
 
-Options > **Show aircraft** > **Group aircraft when zoomed out** (on by
+Options > **Show aircraft** > **Group aircraft when zoomed out** (off by
 default): below zoom 6.5, three or more aircraft within 30 pixels of each
 other are drawn as one circle with their number, in the colour of the highest.
 The selected aircraft and alerting aircraft are never grouped. Click a group to
-zoom in on it. At every zoom, aircraft labels that would overlap one already
+zoom in on it. Whether it is on or not, aircraft labels that would overlap one already
 drawn are left out (the selected aircraft's label always shows), which keeps
 busy areas readable and drawing fast on large screens.
 

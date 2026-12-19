@@ -60,7 +60,7 @@ let databaseFolder = "db2";
     try { saved = (localStorage.getItem('wasm1090') || '').replace(/[^\w=&-]/g, ''); } catch (e) { /* private mode */ }
     // a shared link's layers (and dark map) win over this browser's saved settings
     const shared = ['ov', 'fw', 'dk', 'rr', 'ld'].filter((k) => /^[0-9]+$/.test(q.get(k) || '')).map((k) => `&${k}=${q.get(k)}`).join('');
-    if (shared) saved += `${shared}&v=3`;
+    if (shared) saved += `${shared}&v=4`;
     const select = /^[0-9a-fA-F]{6}$/.test(q.get('icao') || '') ? `select=${q.get('icao').toLowerCase()}\n` : '';
     // FIS-B weather from the readsbee bridge's stream, as the classic map uses it (FISB.md)
     const fisbUrl = typeof FisbEnabled !== 'undefined' && FisbEnabled && typeof FisbEventsUrl === 'string' ? FisbEventsUrl : '';

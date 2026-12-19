@@ -28,7 +28,7 @@ statistics panel, the receiver's coverage outline (also by altitude band), US
 class B/C/D airspace, runways, FAA obstacles and terrain shading, an
 arrivals and departures board with the runways in use, an altitude profile
 for the selected aircraft, interesting-aircraft marks and a "Seen today"
-list, aircraft grouped when zoomed out, and a phone layout with tap previews.
+list, optional grouping of aircraft when zoomed out, and a phone layout with tap previews.
 It can be installed as an app and opens offline. It can be served at
 `/wasm1090/` with `wasm/wasm1090-lighttpd.sh`. The optional server service in
 [extras/README.md](extras/README.md) adds seven days of range by altitude, the
