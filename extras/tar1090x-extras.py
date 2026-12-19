@@ -363,9 +363,12 @@ class Extras:
             alt_ft = 0 if alt == "ground" else alt if isinstance(alt, (int, float)) else None
             gs = a.get("gs")
             dyn = []
-            if alt_ft is not None and alt_ft >= 50000:
+            if info.get("flight", "").strip("0") == "":
+                info["flight"] = flight   # replace a blank transponder callsign kept from before
+            known = bool(info.get("type") or info.get("flight"))   # junk decodes have neither
+            if known and alt_ft is not None and alt_ft >= 50000:
                 dyn.append("high")
-            if isinstance(gs, (int, float)) and gs >= 650:
+            if known and isinstance(gs, (int, float)) and gs >= 650:
                 dyn.append("fast")
             self.flag(hexid, info, dyn, now)
             lat, lon = a.get("lat"), a.get("lon")
