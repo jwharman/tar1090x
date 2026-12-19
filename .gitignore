@@ -363,3 +363,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# downloads cached by wasm/pack-aero.js
+wasm/aero-cache/

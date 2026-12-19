@@ -60,6 +60,7 @@ async function main() {
         log(p, n) { console.log('[wasm]', str(p, n)); },
         cursor() {},
         open(p, n) { console.log('[open]', str(p, n)); },
+        page(k, p, n) { console.log('[page]', k, str(p, n)); },
         post(id) { setTimeout(() => deliver(id, null, 0)); },   /* no route lookups from here */
         store(p, n) { console.log('[store]', str(p, n)); },
     };

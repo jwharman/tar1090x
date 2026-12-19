@@ -4,7 +4,7 @@
 /* ---- saved settings ------------------------------------------------------- */
 /* one line "k=v&k=v" kept by the loader in localStorage, given back as config settings= */
 static void settings_save(void) {
-    char t[160]; sb_t b; sb_init(&b, t, sizeof(t));
+    char t[600]; sb_t b; sb_init(&b, t, sizeof(t));
     sb_s(&b, "lf="); sb_i(&b, label_fields);
     sb_s(&b, "&lb="); sb_i(&b, show_labels);
     sb_s(&b, "&tr="); sb_i(&b, show_all_trails);
@@ -20,6 +20,12 @@ static void settings_save(void) {
     sb_s(&b, "&rr="); sb_i(&b, ring_step);
     sb_s(&b, "&v=2");
     sb_s(&b, "&ld="); sb_i(&b, lead_s);
+    sb_s(&b, "&ov="); sb_i(&b, map_layers);
+    sb_s(&b, "&ua="); sb_i(&b, unit_alt); sb_s(&b, "&us="); sb_i(&b, unit_spd); sb_s(&b, "&ud="); sb_i(&b, unit_dist);
+    sb_s(&b, "&fl="); sb_i(&b, flt_alt); sb_s(&b, "&fs="); sb_i(&b, flt_src); sb_s(&b, "&fm="); sb_i(&b, flt_mil);
+    sb_s(&b, "&al="); sb_i(&b, alert_flags);
+    if (show_stats) sb_s(&b, "&st=1");
+    if (nwatch) { sb_s(&b, "&wl="); for (int i = 0; i < nwatch; i++) { if (i) sb_c(&b, '_'); sb_s(&b, watch[i]); } }
     js_store(t, b.n);
 }
 
@@ -31,6 +37,19 @@ static void settings_load(const char *s) {
         char k[4] = ""; int n = 0;
         while (*s && *s != '=' && *s != '&') { if (n < 3) k[n++] = *s; s++; }
         k[n] = 0;
+        if (seq(k, "wl") && *s == '=') {   /* watch list: entries joined by _ */
+            s++;
+            nwatch = 0;
+            while (*s && *s != '&') {
+                char e[12]; u32 m = 0;
+                while (*s && *s != '&' && *s != '_') { if (m + 1 < sizeof(e)) e[m++] = *s; s++; }
+                e[m] = 0;
+                watch_add(e);
+                if (*s == '_') s++;
+            }
+            if (*s == '&') s++;
+            continue;
+        }
         double v = 0; int neg = 0, has = 0;
         if (*s == '=') {
             s++;
@@ -56,6 +75,15 @@ static void settings_load(const char *s) {
         else if (seq(k, "v")) ver = (int)i;
         else if (seq(k, "rr")) { if (i == 0 || i == 10 || i == 25 || i == 50 || i == 100) ring_step = (int)i; }
         else if (seq(k, "ld")) { if (i == 0 || i == 30 || i == 60 || i == 120 || i == 180) lead_s = i; }
+        else if (seq(k, "ov")) map_layers = (u32)i & ML_ALL;
+        else if (seq(k, "ua")) unit_alt = CLAMP(i, 0, 1);
+        else if (seq(k, "us")) unit_spd = CLAMP(i, 0, 2);
+        else if (seq(k, "ud")) unit_dist = CLAMP(i, 0, 2);
+        else if (seq(k, "fl")) flt_alt = CLAMP(i, 0, FA_GROUND);
+        else if (seq(k, "fs")) flt_src = (u32)i & FS_ALL;
+        else if (seq(k, "fm")) flt_mil = !!i;
+        else if (seq(k, "al")) alert_flags = (u32)i & 7;
+        else if (seq(k, "st")) show_stats = !!i;
     }
     if (dk >= 0 && (ver >= 2 || dk)) dark_map = !!dk;
 }
@@ -66,7 +94,7 @@ typedef struct { const char *title; u8 w, right, drop; } col_t;
 /* drop: the order columns are left out in when the sidebar is narrow (higher first) */
 static const col_t cols[NCOL] = {
     { "Callsign", 76, 0, 0 }, { "Reg", 66, 0, 7 }, { "Type", 42, 0, 2 }, { "Route", 104, 0, 3 },
-    { "Alt ft", 54, 1, 1 }, { "Spd", 38, 1, 4 }, { "Hdg", 42, 1, 5 }, { "V/S", 54, 1, 6 },
+    { "Alt", 54, 1, 1 }, { "Spd", 38, 1, 4 }, { "Hdg", 42, 1, 5 }, { "V/S", 54, 1, 6 },
     { "Dist", 48, 1, 8 }, { "Sqk", 40, 0, 9 }, { "Seen", 44, 1, 10 },
 };
 static u8 col_on[NCOL];
@@ -82,15 +110,19 @@ static int sb_inside(float x, float y) { return show_list && x >= sb_x0 && x < s
 
 static void sidebar_layout(void) {
     float u = V.dpr;
-    float top = 48 * u, bottom = V.H - 40 * u;
+    float top = toolbar_y1 + 10 * u, bottom = V.H - 40 * u;
     float want = 0;
     for (int c = 0; c < NCOL; c++) { col_on[c] = 1; want += cols[c].w; }
-    float maxw = MIN(V.W * 0.55f, V.W - 300 * u) / u - 24;
+    float maxw = (compact ? V.W - 20 * u : MIN(V.W * 0.55f, V.W - 300 * u)) / u - 24;
     for (int d = 10; d >= 1 && want > maxw; d--)
         for (int c = 0; c < NCOL; c++) if (cols[c].drop == d && col_on[c]) { col_on[c] = 0; want -= cols[c].w; }
     float w = (want + 24) * u;
     sb_x1 = V.W - 10 * u; sb_x0 = sb_x1 - w;
     sb_y0 = top; sb_y1 = MAX(top + 80 * u, bottom);
+    if (compact) {   /* phone: the list is the lower half of the screen, full width */
+        sb_x0 = 10 * u; sb_y0 = MAX(toolbar_y1 + 8 * u, V.H * 0.52f); sb_y1 = V.H - 40 * u;
+        if (sb_y1 < sb_y0 + 80 * u) sb_y1 = sb_y0 + 80 * u;
+    }
     sb_row_h = 17 * u;
     sb_head_y1 = sb_y0 + 30 * u + sb_row_h;
     sb_visible_rows = MAX(1, (int)((sb_y1 - sb_head_y1 - 6 * u) / sb_row_h));
@@ -99,8 +131,7 @@ static void sidebar_layout(void) {
 }
 
 static int ac_listed(const ac_t *a, double now) {
-    return now - a->present_ms < 30000 && now - a->seen_ms < 60000
-        && !(hide_tisb && ac_is_tisb(a) && a->addr != selected_addr);
+    return now - a->present_ms < 30000 && now - a->seen_ms < 60000 && ac_shown(a);
 }
 
 /* sort keys: numbers, or names compared as text; missing values go last */
@@ -168,11 +199,16 @@ static void list_build(double now) {
 static void cell_text(sb_t *b, const ac_t *a, int c, double now) {
     switch (c) {
     case C_CS: sb_s(b, a->flight[0] ? a->flight : a->hex); break;
-    case C_ALT: if (a->ground) sb_s(b, "ground"); else if (a->has_alt) sb_thou(b, (s64)a->alt); break;
-    case C_SPD: if (a->has_gs) sb_i(b, (s64)(a->gs + 0.5f)); break;
+    case C_ALT: if (a->ground) sb_s(b, "ground"); else if (a->has_alt) fmt_altv(b, a->alt); break;
+    case C_SPD: if (a->has_gs) fmt_spd(b, a->gs); break;
     case C_HDG: if (a->has_track) { sb_i(b, (s64)(a->track + 0.5f) % 360); sb_c(b, (char)0xb0); } break;
-    case C_VS: if (a->has_rate && !a->ground) { if (a->rate > 0) sb_c(b, '+'); sb_thou(b, (s64)a->rate); } break;
-    case C_DIST: if (a->has_pos && have_rx) sb_f(b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 1); break;
+    case C_VS:
+        if (a->has_rate && !a->ground) {
+            if (a->rate > 0) sb_c(b, '+');
+            if (unit_alt) sb_f(b, a->rate * 0.3048 / 60, 1); else sb_thou(b, (s64)a->rate);
+        }
+        break;
+    case C_DIST: if (a->has_pos && have_rx) fmt_dist(b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 1); break;
     case C_SEEN: sb_i(b, (s64)MAX(0, (now - a->seen_ms) / 1000)); break;
     default: { const char *t = col_text(a, c); if (t) sb_s(b, t); }
     }
@@ -213,6 +249,7 @@ static void draw_sidebar(double now) {
         if (!col_on[c]) continue;
         float w = cols[c].w * u - 4 * u;
         sb_init(&b, t, sizeof(t)); sb_s(&b, cols[c].title);
+        if (c == C_ALT) { sb_c(&b, ' '); sb_s(&b, alt_unit()); }
         if (c == list_sort) sb_s(&b, list_desc ? " v" : " ^");
         draw_cell(fh, col_x[c], hy + 12.5f * u, w, cols[c].right, t, c == list_sort ? RGB(20, 60, 160) : RGB(40, 45, 70));
     }
@@ -273,8 +310,9 @@ static void center_on(const ac_t *a) {
     if (V.z < 8) V.z = 8;
     view_update();
     /* centre in the part of the map the list does not cover */
-    double sx = show_list > 0 ? sb_x0 / 2 : V.W / 2.0;
-    V.cx = a->mx + (V.W / 2.0 - sx) / V.scale; V.cy = a->my;
+    double sx = show_list > 0 && !compact ? sb_x0 / 2 : V.W / 2.0;
+    double sy = show_list > 0 && compact ? sb_y0 / 2 : V.H / 2.0;
+    V.cx = a->mx + (V.W / 2.0 - sx) / V.scale; V.cy = a->my + (V.H / 2.0 - sy) / V.scale;
     view_update();
     base_dirty = 1;
 }
@@ -318,6 +356,7 @@ static const opt_t opts[] = {
     { "Off", 3, 0, 0 }, { "30 minutes", 3, 0, 30 }, { "1 hour", 3, 0, 60 }, { "2 hours", 3, 0, 120 },
     { "Map", 0, 1, 0 },
     { "Dark map", 7, 1, 0 },
+    { "Coverage outline (24 h)", 18, 1, ML_OUTLINE }, { "Airspace (class B, C, D)", 18, 1, ML_AIRSPACE }, { "Runways", 18, 1, ML_RUNWAYS },
     { "Range rings", 0, 1, 0 },
     { "Off", 9, 1, 0 }, { "Every 10 nm", 9, 1, 10 }, { "Every 25 nm", 9, 1, 25 }, { "Every 50 nm", 9, 1, 50 }, { "Every 100 nm", 9, 1, 100 },
     { "Lead lines (dotted)", 0, 1, 0 },
@@ -330,18 +369,39 @@ static const opt_t opts[] = {
     { "Ground stations", 5, 1, FL_STATIONS },
     { "Icing / turbulence level", 0, 1, 0 },
     { "", 6, 1, 0 },
+    { "Show aircraft", 0, 2, 0 },
+    { "All altitudes", 10, 2, FA_ALL }, { "Below 10,000 ft", 10, 2, FA_LOW }, { "10,000 to 30,000 ft", 10, 2, FA_MID },
+    { "Above 30,000 ft", 10, 2, FA_HIGH }, { "On the ground", 10, 2, FA_GROUND },
+    { "ADS-B", 11, 2, FS_ADSB }, { "MLAT", 11, 2, FS_MLAT }, { "Mode S and other", 11, 2, FS_OTHER },
+    { "Military only", 12, 2, 0 },
+    { "Alerts", 0, 2, 0 },
+    { "Emergency squawks", 13, 2, AL_EMERG }, { "Watch list", 13, 2, AL_WATCH }, { "Browser notifications", 13, 2, AL_NOTIFY },
+    { "", 14, 2, 0 },
+    { "Units", 0, 2, 0 },
+    { "Feet", 15, 2, 0 }, { "Metres", 15, 2, 1 },
+    { "Knots", 16, 2, 0 }, { "km/h", 16, 2, 1 }, { "mph", 16, 2, 2 },
+    { "Nautical miles", 17, 2, 0 }, { "Kilometres", 17, 2, 1 }, { "Statute miles", 17, 2, 2 },
 };
 #define NOPTS (int)(sizeof(opts) / sizeof(opts[0]))
-static float op_x0, op_y0, op_x1, op_y1, op_row_h, op_col_w;
+static float op_x0, op_y0, op_x1, op_y1, op_row_h, op_col_w, op_scroll, op_scroll_max;
 static int hover_opt = -1;
-static int op_cols(void) { return 2; }
-/* rows from the "FIS-B weather" heading (just before the first layer row) on show only with FIS-B */
-static int opt_shown(int i) {
-    static int first = -1;
-    if (first < 0) { first = NOPTS; for (int k = 0; k < NOPTS; k++) if (opts[k].kind == 5) { first = k - 1; break; } }
-    return fisb_on || i < first;
+/* three columns when they fit, else the third goes under the first; one on a phone */
+static int op_cols(void) {
+    float u = V.dpr;
+    if (compact) return 1;
+    return V.W >= (3 * 240 + 30) * u ? 3 : 2;
 }
-static int opt_row(int i) { int r = 0; for (int k = 0; k < i; k++) r += opts[k].col == opts[i].col && opt_shown(k); return r; }
+static int opt_col(int i) { int c = op_cols(); return c == 3 ? opts[i].col : c == 2 ? (opts[i].col == 2 ? 0 : opts[i].col) : 0; }
+/* rows from the "FIS-B weather" heading (just before the first layer row) to the level row show only with FIS-B */
+static int opt_shown(int i) {
+    static int first = -1, last = -1;   /* the FIS-B rows: its heading to the level row */
+    if (first < 0) {
+        first = NOPTS;
+        for (int k = 0; k < NOPTS; k++) { if (opts[k].kind == 5 && first == NOPTS) first = k - 1; if (opts[k].kind == 6) last = k; }
+    }
+    return fisb_on || i < first || i > last;
+}
+static int opt_row(int i) { int r = 0, c = opt_col(i); for (int k = 0; k < i; k++) r += opt_col(k) == c && opt_shown(k); return r; }
 
 static int opt_on(const opt_t *o) {
     switch (o->kind) {
@@ -353,6 +413,14 @@ static int opt_on(const opt_t *o) {
     case 7: return dark_map;
     case 8: return lead_s == (int)o->val;
     case 9: return ring_step == (int)o->val;
+    case 10: return flt_alt == (int)o->val;
+    case 11: return (flt_src & o->val) != 0;
+    case 12: return flt_mil;
+    case 13: return (alert_flags & o->val) != 0;
+    case 15: return unit_alt == (int)o->val;
+    case 16: return unit_spd == (int)o->val;
+    case 17: return unit_dist == (int)o->val;
+    case 18: return (map_layers & o->val) != 0;
     }
     return 0;
 }
@@ -362,11 +430,16 @@ static void options_layout(void) {
     op_row_h = 21 * u;
     op_col_w = 240 * u;
     int rows = 0;
-    for (int i = 0; i < NOPTS; i++) if (opts[i].col < op_cols() && opt_shown(i)) rows = MAX(rows, opt_row(i) + 1);
+    for (int i = 0; i < NOPTS; i++) if (opt_shown(i)) rows = MAX(rows, opt_row(i) + 1);
+    if (compact) op_col_w = MIN(300 * u, V.W - 20 * u);
     float w = op_col_w * op_cols(), h = rows * op_row_h + 16 * u;
     op_x1 = V.W - 10 * u; op_x0 = op_x1 - w;
-    if (show_list > 0 && sb_x0 - 8 * u > w + 10 * u) { op_x1 = sb_x0 - 8 * u; op_x0 = op_x1 - w; }
-    op_y0 = 48 * u; op_y1 = op_y0 + h;
+    if (show_list > 0 && !compact && sb_x0 - 8 * u > w + 10 * u) { op_x1 = sb_x0 - 8 * u; op_x0 = op_x1 - w; }
+    op_y0 = toolbar_y1 + 10 * u;
+    float avail = V.H - 40 * u - op_y0;
+    op_scroll_max = MAX(0, h - avail);
+    op_scroll = CLAMP(op_scroll, 0, op_scroll_max);
+    op_y1 = op_y0 + MIN(h, avail);
 }
 
 static void draw_options(void) {
@@ -377,8 +450,9 @@ static void draw_options(void) {
     panel(op_x0, op_y0, op_x1, op_y1);
     for (int i = 0; i < NOPTS; i++) {
         const opt_t *o = &opts[i];
-        if (o->col >= op_cols() || !opt_shown(i)) continue;
-        float x0 = op_x0 + o->col * op_col_w, y = op_y0 + 8 * u + opt_row(i) * op_row_h;
+        if (!opt_shown(i)) continue;
+        float x0 = op_x0 + opt_col(i) * op_col_w, y = op_y0 + 8 * u + opt_row(i) * op_row_h - op_scroll;
+        if (y < op_y0 || y + op_row_h > op_y1) continue;
         float ty = y + op_row_h / 2 + fonts[fn].ascent / 2.0f - u;
         if (o->kind == 0) {
             draw_text(FB, V.W, V.H, fb, x0 + 12 * u, ty + 2 * u, o->name, RGB(25, 35, 70), 1);
@@ -394,7 +468,15 @@ static void draw_options(void) {
             draw_text(FB, V.W, V.H, fb, bx + 140 * u, ty, ">", RGB(40, 80, 170), 1);
             continue;
         }
-        int on = opt_on(o), radio = o->kind == 3 || o->kind == 4 || o->kind == 8 || o->kind == 9;
+        if (o->kind == 14) {   /* the watch list and its Clear action */
+            char t[64]; sb_t b; sb_init(&b, t, sizeof(t));
+            sb_s(&b, "Watching "); sb_i(&b, nwatch);
+            if (nwatch) { sb_s(&b, ": "); for (int k = 0; k < nwatch && b.n < 40; k++) { if (k) sb_s(&b, ", "); sb_s(&b, watch[k]); } }
+            draw_text(FB, V.W, V.H, fn, x0 + 16 * u, ty, t, RGB(60, 65, 85), 1);
+            if (nwatch) { float cw = text_width(fb, "Clear"); draw_text(FB, V.W, V.H, fb, x0 + op_col_w - cw - 12 * u, ty, "Clear", RGB(40, 80, 170), 1); }
+            continue;
+        }
+        int on = opt_on(o), radio = o->kind == 3 || o->kind == 4 || o->kind == 8 || o->kind == 9 || o->kind == 10 || (o->kind >= 15 && o->kind <= 17);
         float bx = x0 + 16 * u, by = y + op_row_h / 2, r = 6 * u;
         if (radio) {
             acc_disc(&ACC, bx + r, by, r, 24); acc_fill(&ACC, FB, RGB(120, 130, 160), 1);
@@ -409,14 +491,19 @@ static void draw_options(void) {
                 acc_fill(&ACC, FB, RGB(255, 255, 255), 1);
             }
         }
-        draw_text(FB, V.W, V.H, fn, bx + 2 * r + 8 * u, ty, o->name, o->kind == 2 && !routes_url[0] ? RGB(150, 150, 160) : RGB(30, 35, 55), 1);
+        const char *name = o->name;
+        char nt[32];
+        if (o->kind == 9 && o->val) {   /* ring spacing in the distance unit */
+            sb_t b; sb_init(&b, nt, sizeof(nt)); sb_s(&b, "Every "); sb_i(&b, o->val); sb_c(&b, ' '); sb_s(&b, dist_unit()); name = nt;
+        }
+        draw_text(FB, V.W, V.H, fn, bx + 2 * r + 8 * u, ty, name, o->kind == 2 && !routes_url[0] ? RGB(150, 150, 160) : RGB(30, 35, 55), 1);
     }
 }
 
 static int options_inside(float x, float y) { return show_options && x >= op_x0 && x < op_x1 && y >= op_y0 && y < op_y1; }
 static int options_row_at(float x, float y) {
-    int col = (int)((x - op_x0) / op_col_w), row = (int)((y - op_y0 - 8 * V.dpr) / op_row_h);
-    for (int i = 0; i < NOPTS; i++) if (opts[i].col == col && col < op_cols() && opt_shown(i) && opt_row(i) == row) return opts[i].kind ? i : -1;
+    int col = (int)((x - op_x0) / op_col_w), row = (int)((y - op_y0 - 8 * V.dpr + op_scroll) / op_row_h);
+    for (int i = 0; i < NOPTS; i++) if (opt_col(i) == col && opt_shown(i) && opt_row(i) == row) return opts[i].kind ? i : -1;
     return -1;
 }
 
@@ -434,7 +521,7 @@ static void options_click(float x, float y) {
     case 4: show_labels = (int)o->val; break;
     case 5: fisb_layers ^= o->val; base_dirty = 1; frames_update(); break;
     case 6: {
-        float mid = op_x0 + op_col_w * o->col + 16 * V.dpr + 75 * V.dpr;
+        float mid = op_x0 + op_col_w * opt_col(i) + 16 * V.dpr + 75 * V.dpr;
         fisb_alt = CLAMP(fisb_alt + (x < mid ? -2000 : 2000), 2000, 24000);
         if (fisb_layers & (FL_ICING | FL_TURB)) base_dirty = 1;
         break;
@@ -444,6 +531,20 @@ static void options_click(float x, float y) {
     case 9:
         if (ring_step != (int)o->val) { ring_step = (int)o->val; if (have_rx && ring_step) rings_build(); base_dirty = 1; }
         break;
+    case 10: flt_alt = (int)o->val; break;
+    case 11: flt_src ^= o->val; break;
+    case 12: flt_mil = !flt_mil; break;
+    case 13:
+        alert_flags ^= o->val;
+        if ((o->val & AL_NOTIFY) && (alert_flags & AL_NOTIFY)) js_page(2, "", 0);   /* the browser asks to allow them */
+        break;
+    case 14: if (nwatch && x > op_x0 + opt_col(i) * op_col_w + op_col_w - 70 * V.dpr) nwatch = 0; break;
+    case 15: unit_alt = (int)o->val; break;
+    case 16: unit_spd = (int)o->val; break;
+    case 17:
+        if (unit_dist != (int)o->val) { unit_dist = (int)o->val; if (have_rx && ring_step) rings_build(); base_dirty = 1; }
+        break;
+    case 18: map_layers ^= o->val; base_dirty = 1; break;
     }
     settings_save();
     overlay_dirty = 1;

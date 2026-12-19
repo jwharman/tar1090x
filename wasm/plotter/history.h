@@ -18,6 +18,7 @@ static int hist_state;             /* 0 not started, 1 list requested, 2 loading
 static char hist_names[HIST_MAX][28];
 static int hist_n, hist_next, hist_inflight;
 static u32 hist_points;
+static int hist_snap_rows;   /* aircraft with positions in the snapshot being read (statistics) */
 
 static void hist_stage(ac_t *a, double mx, double my, float alt, float track, double t_ms) {
     if (a->hn && !trail_keep(t_ms - a->hl_ms, track, a->hl_track, alt, a->hl_alt)) return;
@@ -66,7 +67,7 @@ static void hist_merge(ac_t *a) {
 }
 
 static void hist_row(js_t *j, double snap_now) {
-    char hex[12] = "", g[12];
+    char hex[12] = "", g[12], flight[10] = "";   /* [7] is the message source, not the aircraft type */
     double alt = 0, track = -1, lat = 0, lon = 0, seen_pos = 0;
     int ground = 0, has_alt = 0, has_lat = 0, has_lon = 0, idx = 0, f = 1;
     j->p++;   /* '[' */
@@ -83,6 +84,7 @@ static void hist_row(js_t *j, double snap_now) {
         case 4: lat = js_num(j); has_lat = 1; break;
         case 5: lon = js_num(j); has_lon = 1; break;
         case 6: seen_pos = js_num(j); break;
+        case 8: if (c == '"') js_str(j, flight, sizeof(flight)); else js_skip(j); break;
         default: js_skip(j);
         }
         idx++;
@@ -90,11 +92,14 @@ static void hist_row(js_t *j, double snap_now) {
     if (!hex[0] || !has_lat || !has_lon || seen_pos > 30) return;
     int non;
     u32 addr = parse_hex(hex, &non) | (non ? NONICAO : 0);
+    double t = snap_now - seen_pos;
+    float altk = ground ? -1 : has_alt ? (float)alt : -2;
+    trim_right(flight);
+    rp_add(addr, hex, flight, 0, t, lat, lon, altk);   /* replay.h: every aircraft, not only the ones here now */
+    hist_snap_rows++;
     ac_t *a = ac_find(addr);
     if (!a) return;
-    double t = snap_now - seen_pos;
     if (a->trail_first_unix > 0 && t >= a->trail_first_unix - 0.5) return;
-    float altk = ground ? -1 : has_alt ? (float)alt : -2;
     hist_stage(a, merc_x(lon), merc_y(lat), altk, track == track ? (float)track : -1, t * 1000);
 }
 
@@ -115,10 +120,12 @@ static void hist_chunk(const char *buf, u32 len) {
                 else if (seq(k2, "aircraft") && js_peek(&j) == '[' && snap_now > 0) {
                     int f3 = 1;
                     j.p++;
+                    hist_snap_rows = 0;
                     while (js_elem(&j, &f3)) {
                         if (js_peek(&j) == '[') hist_row(&j, snap_now);
                         else js_skip(&j);
                     }
+                    st_put(snap_now, (float)hist_snap_rows, -1);
                 } else js_skip(&j);
             }
         }

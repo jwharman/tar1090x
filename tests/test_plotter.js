@@ -36,7 +36,7 @@ async function main() {
     const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
     const env = {
         fetch(id, p, n) { requests.push(str(p, n)); queue.push([id, str(p, n)]); },
-        log() {}, cursor() {}, open(p, n) { requests.push('open:' + str(p, n)); }, post() {}, store() {},
+        log() {}, cursor() {}, page() {}, open(p, n) { requests.push('open:' + str(p, n)); }, post() {}, store() {},
     };
     const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env });
     X = instance.exports;
@@ -160,10 +160,10 @@ async function main() {
     {
         const shot = () => new Uint32Array(X.memory.buffer, X.fb(), W * H).slice();
         const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
-        const rowY = (i) => 48 + 8 + i * 21 + 10, colX = W - 10 - 240 + 60;
-        const ring = (row) => { X.key(79); X.frame(t); X.pointer(0, 1, colX, rowY(row)); X.pointer(2, 1, colX, rowY(row)); X.key(27); X.frame(t); return shot(); };   /* same time: aircraft stay put */
+        const opt = (c, r) => { const g = new Float32Array(X.memory.buffer, X.layout_debug(), 8); return [g[0] + c * g[2] + 60, g[1] + 8 + r * g[3] + g[3] / 2]; };
+        const ring = (row) => { X.key(79); X.frame(t); const [x, y] = opt(1, row); X.pointer(0, 1, x, y); X.pointer(2, 1, x, y); X.key(27); X.frame(t); return shot(); };   /* same time: aircraft stay put */
         X.frame(t += 16);
-        const r50 = ring(6), r10 = ring(4), off = ring(3), again50 = ring(6);
+        const r50 = ring(9), r10 = ring(7), off = ring(6), again50 = ring(9);
         assert.ok(diff(r50, r10) > 400, 'ring spacing changes the rings: ' + diff(r50, r10));
         assert.ok(diff(r50, off) > 400, 'rings off removes them: ' + diff(r50, off));
         assert.ok(diff(r50, again50) < 50, 'back to 50 nm');
@@ -242,7 +242,7 @@ async function osmTest() {
     const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
     const env = {
         fetch(id, p, n) { requests.push(str(p, n)); queue.push([id, str(p, n)]); },
-        log(p, n) { const m = str(p, n); if (/OSM/.test(m)) throw new Error(m); }, cursor() {}, open() {}, post() {}, store() {},
+        log(p, n) { const m = str(p, n); if (/OSM/.test(m)) throw new Error(m); }, cursor() {}, page() {}, open() {}, post() {}, store() {},
     };
     const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env });
     X = instance.exports;
@@ -325,7 +325,7 @@ async function featuresTest() {
         fetch(id, p, n) { queue.push([id, str(p, n)]); },
         post(id, p, n, b, bn) { posts.push({ id, url: str(p, n), body: JSON.parse(str(b, bn)) }); },
         store(p, n) { stored.push(str(p, n)); },
-        log(p, n) { logs.push(str(p, n)); }, cursor() {}, open() {},
+        log(p, n) { logs.push(str(p, n)); }, cursor() {}, page() {}, open() {},
     };
     const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env });
     X = instance.exports;
@@ -385,11 +385,14 @@ async function featuresTest() {
         return n;
     };
     const sat = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) > 90;
-    // the history line is north-west of the centre (the list covers the right side); trails are on (tr=1)
+    // the history line is north-west of the receiver; Home puts the receiver in the middle of
+    // the map left of the list (the list covers the right side); trails are on (tr=1)
     X.key(72); X.frame(t += 16);
-    for (let i = 0; i < 3; i++) X.wheel(W / 2, H / 2, -300);
+    const lay = new Float32Array(X.memory.buffer, X.layout_debug(), 8), RXS = lay[6] / 2;
+    assert.ok(lay[6] > W * 0.4 && lay[6] < W, 'list open on the right: ' + lay[6]);
+    for (let i = 0; i < 3; i++) X.wheel(RXS, H / 2, -300);
     X.frame(t += 16);
-    const HR = [W / 2 - 200, H / 2 - 120, W / 2 - 15, H / 2 - 15];   /* where the history line is */
+    const HR = [RXS - 200, H / 2 - 120, RXS - 15, H / 2 - 15];   /* where the history line is */
     const histPx = count(...HR, sat);
     X.key(84); X.frame(t += 16);   /* trails off */
     const noTrail = count(...HR, sat);
@@ -427,10 +430,11 @@ async function featuresTest() {
     assert.strictEqual(routeTxt(), 0, 'no route text before it is chosen');
     X.key(79); X.frame(t += 16);   /* O: options */
     stored.length = 0;
-    const rowY = (i) => 48 + 8 + i * 21 + 10;
-    X.pointer(0, 1, 200, rowY(8)); X.pointer(2, 1, 200, rowY(8)); X.frame(t += 16);   /* "Route" */
+    const opt = (c, r) => { const g = new Float32Array(X.memory.buffer, X.layout_debug(), 8); return [g[0] + c * g[2] + 60, g[1] + 8 + r * g[3] + g[3] / 2]; };
+    const click = ([x, y]) => { X.pointer(0, 1, x, y); X.pointer(2, 1, x, y); };
+    click(opt(0, 8)); X.frame(t += 16);   /* "Route" */
     assert.ok(/lf=25/.test(stored.at(-1)), 'route label field saved: ' + stored.at(-1));
-    X.pointer(0, 1, 200, rowY(2)); X.pointer(2, 1, 200, rowY(2)); X.frame(t += 16);   /* labels "Always" */
+    click(opt(0, 2)); X.frame(t += 16);   /* labels "Always" */
     assert.ok(/lb=1/.test(stored.at(-1)), 'labels always saved: ' + stored.at(-1));
     X.key(27); X.frame(t += 16);
     assert.ok(routeTxt() > 30, 'routes drawn in labels: ' + routeTxt());
@@ -440,12 +444,12 @@ async function featuresTest() {
     // lead lines: 3 minutes on draws dots ahead of the aircraft, Off removes them
     const shot = () => new Uint32Array(X.memory.buffer, X.fb(), W * H).slice();
     X.key(79); X.frame(t += 16);
-    X.pointer(0, 1, 440, rowY(13)); X.pointer(2, 1, 440, rowY(13));   /* column 2: "3 minutes" */
+    click(opt(1, 16));   /* second column: "3 minutes" */
     assert.ok(/ld=180/.test(stored.at(-1)), 'lead lines saved: ' + stored.at(-1));
     X.key(27); X.frame(t += 16);
     const withLead = shot();
     X.key(79);
-    X.pointer(0, 1, 440, rowY(9)); X.pointer(2, 1, 440, rowY(9));   /* "Off" */
+    X.frame(t); click(opt(1, 12));   /* "Off" */
     assert.ok(/ld=0/.test(stored.at(-1)), 'lead lines off saved');
     X.key(27); X.frame(t);
     const noLead = shot();

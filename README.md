@@ -21,8 +21,11 @@ WebAssembly, with the OpenLayers interface kept at `classic.html`. See
 tile cache service installed once on the web server:
 [osm-cache/README.md](osm-cache/README.md). It has an aircraft list, label
 options, flight routes, trail history at page load, FIS-B weather (METAR,
-TAF, PIREP, NOTAM/TFR/AIRMET/SIGMET, radar with a time loop), dotted lead
-lines and a dark map, and can be served at
+TAF, PIREP, NOTAM/TFR/AIRMET/SIGMET, radar with a time loop) tied to each
+aircraft, dotted lead lines, a dark map, a traffic replay, emergency and
+watch-list alerts, a Find box and filters, units, shareable links, a
+statistics panel, the receiver's coverage outline, US class B/C/D airspace
+and runways, and a phone layout with tap previews, and can be served at
 `/wasm1090/` with `wasm/wasm1090-lighttpd.sh`.
 
 ## NO WARRANTY

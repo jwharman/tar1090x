@@ -30,17 +30,19 @@ typedef struct {
     /* last drawn screen position */
     float sx, sy, sr;
     u8 drawn;
+    u8 alerted;                   /* alert shown (and notified) for this aircraft */
 } ac_t;
 
 static ac_t *acs;
 static int nac;
-static s32 ac_hash[MAX_AC * 2];   /* addr -> index + 1, open addressing */
+static s32 ac_hash_live[MAX_AC * 2];   /* addr -> index + 1, open addressing */
+static s32 *ac_hash = ac_hash_live;    /* the replay swaps in its own (replay.h) */
 static u32 selected_addr;
 static int show_labels = -1;      /* -1 automatic by zoom */
 static int show_all_trails;
 static int hide_tisb;             /* B key / TIS-B button */
 static int dark_map = 1;   /* dark by default; Options turns it off */
-static int lead_s;   /* lead lines: seconds ahead along the track, 0 off */              /* dark mode: map and panels */
+static int lead_s;   /* lead lines: seconds ahead along the track, 0 off */
 #define INK (dark_map ? RGB(230, 233, 240) : RGB(30, 35, 55))
 #define HALO (dark_map ? RGB(20, 22, 30) : RGB(255, 255, 255))
 /* aircraft label fields (Options panel) */
@@ -165,6 +167,87 @@ static int ac_is_tisb(const ac_t *a) {
 
 static float ac_alt_key(const ac_t *a) { return a->ground ? -1 : a->has_alt ? a->alt : -2; }
 
+/* ---- filters, search and the watch list ------------------------------------ */
+enum { FA_ALL, FA_LOW, FA_MID, FA_HIGH, FA_GROUND };
+enum { FS_ADSB = 1, FS_MLAT = 2, FS_OTHER = 4, FS_ALL = 7 };
+static int flt_alt;               /* altitude band shown (Options) */
+static u32 flt_src = FS_ALL;      /* sources shown; TIS-B has its own button */
+static int flt_mil;               /* military only */
+static char search_q[24];         /* Find box text; filters map and list while not empty */
+static int search_open;
+#define MAX_WATCH 24
+static char watch[MAX_WATCH][12];  /* callsigns, registrations or hex codes, upper case */
+static int nwatch;
+enum { AL_EMERG = 1, AL_WATCH = 2, AL_NOTIFY = 4 };
+static u32 alert_flags = AL_EMERG | AL_WATCH;
+
+static int ieq(const char *a, const char *b) {
+    while (*a && upper(*a) == upper(*b)) { a++; b++; }
+    return !*a && !*b;
+}
+static int icontains(const char *h, const char *n) {
+    if (!n[0]) return 1;
+    for (; *h; h++) {
+        u32 i = 0;
+        while (n[i] && h[i] && upper(h[i]) == upper(n[i])) i++;
+        if (!n[i]) return 1;
+    }
+    return 0;
+}
+static int ac_emergency(const ac_t *a) {
+    return seq(a->squawk, "7700") || seq(a->squawk, "7600") || seq(a->squawk, "7500")
+        || (a->emergency[0] && !seq(a->emergency, "none"));
+}
+static int watch_index(const ac_t *a) {
+    const char *hx = a->hex[0] == '~' ? a->hex + 1 : a->hex;
+    for (int i = 0; i < nwatch; i++)
+        if ((a->flight[0] && ieq(watch[i], a->flight)) || (a->reg[0] && ieq(watch[i], a->reg)) || ieq(watch[i], hx)) return i;
+    return -1;
+}
+/* 1 emergency, 2 watched, 0 neither (with the alerts switched on) */
+static int ac_alert(const ac_t *a) {
+    if ((alert_flags & AL_EMERG) && ac_emergency(a)) return 1;
+    if ((alert_flags & AL_WATCH) && nwatch && watch_index(a) >= 0) return 2;
+    return 0;
+}
+static void watch_add(const char *s) {
+    char t[12]; u32 n = 0;
+    for (; *s && n + 1 < sizeof(t); s++) {
+        char c = upper(*s);
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') t[n++] = c;
+    }
+    t[n] = 0;
+    if (!n || nwatch >= MAX_WATCH) return;
+    for (int i = 0; i < nwatch; i++) if (seq(watch[i], t)) return;
+    scpy(watch[nwatch++], t, sizeof(watch[0]));
+}
+static void watch_remove(int i) {
+    if (i < 0 || i >= nwatch) return;
+    for (int k = i + 1; k < nwatch; k++) scpy(watch[k - 1], watch[k], sizeof(watch[0]));
+    nwatch--;
+}
+static int ac_matches(const ac_t *a) {
+    const char *q = search_q;
+    return icontains(a->flight, q) || icontains(a->reg, q) || icontains(a->hex, q) || icontains(a->type, q)
+        || icontains(a->squawk, q) || icontains(a->type_long, q) || icontains(route_of(a), q);
+}
+/* shown on the map and in the list: the selected aircraft always is */
+static int ac_shown(const ac_t *a) {
+    if (a->addr == selected_addr) return 1;
+    if (hide_tisb && ac_is_tisb(a)) return 0;
+    if (flt_mil && !a->military) return 0;
+    if (flt_src != FS_ALL && !ac_is_tisb(a)) {
+        u32 s = a->mlat ? FS_MLAT : a->src[0] == 'a' && a->src[1] == 'd' && a->src[2] == 's' && a->src[3] == 'b' ? FS_ADSB : FS_OTHER;
+        if (!(flt_src & s)) return 0;
+    }
+    if (flt_alt) {
+        float alt = ac_alt_key(a);
+        if (flt_alt == FA_GROUND) { if (alt != -1) return 0; }
+        else if (alt < 0 || (flt_alt == FA_LOW && alt >= 10000) || (flt_alt == FA_MID && (alt < 10000 || alt > 30000)) || (flt_alt == FA_HIGH && alt <= 30000)) return 0;
+    }
+    return !search_q[0] || ac_matches(a);
+}
+
 static u32 ac_color(const ac_t *a, int selected) {
     float h, s, l;
     float alt = ac_alt_key(a);
@@ -226,7 +309,7 @@ static dbfile_t types_db;
 static char db_folder[64] = "db2";
 static int types_requested;
 
-enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS };
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS, F_OUTLINE, F_AERO, F_STATS };
 #define NOSTORE 0x80000000u
 static void request(u32 kind, u32 idx, const char *url, int nostore) {
     js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));
@@ -617,7 +700,7 @@ static void draw_trail(const ac_t *a, double now) {
 
 static void fmt_alt(sb_t *b, const ac_t *a) {
     if (a->ground) sb_s(b, "ground");
-    else if (a->has_alt) sb_thou(b, (s64)a->alt);
+    else if (a->has_alt) fmt_altv(b, a->alt);
     else sb_s(b, "?");
 }
 
@@ -656,7 +739,7 @@ static void draw_aircraft(double now) {
     for (int i = 0; i < nac; i++) {
         acs[i].drawn = 0;
         if (acs[i].has_pos && now - acs[i].pos_ms < 60000 && now - acs[i].present_ms < 30000
-            && !(hide_tisb && ac_is_tisb(&acs[i]) && acs[i].addr != selected_addr)) order[n++] = (u16)i;
+            && ac_shown(&acs[i])) order[n++] = (u16)i;
     }
     /* insertion sort by altitude so higher aircraft draw on top */
     for (int i = 1; i < n; i++) {
@@ -668,7 +751,7 @@ static void draw_aircraft(double now) {
     }
     for (int i = 0; i < nac; i++)
         if ((show_all_trails || acs[i].addr == selected_addr) && acs[i].has_pos
-            && now - acs[i].pos_ms < 60000 && !(hide_tisb && ac_is_tisb(&acs[i]) && acs[i].addr != selected_addr))
+            && now - acs[i].pos_ms < 60000 && ac_shown(&acs[i]))
             draw_trail(&acs[i], now);
     if (lead_s) for (int oi = 0; oi < n; oi++) draw_lead(&acs[order[oi]], now);
     int lab = labels_on();
@@ -690,8 +773,16 @@ static void draw_aircraft(double now) {
             acc_stroke(&ACC, pts, 48, 1, 1.6f * V.dpr, 0);
             acc_fill(&ACC, FB, RGB(20, 60, 160), 1);
         }
-        int tisb = ac_is_tisb(a);
-        u32 outline = seq(a->squawk, "7700") || seq(a->squawk, "7600") || seq(a->squawk, "7500") ? RGB(230, 0, 0)
+        int tisb = ac_is_tisb(a), al = ac_alert(a);
+        if (al) {   /* pulsing ring: red for an emergency, orange for the watch list */
+            double ph = now / 600.0; ph -= floor_(ph);
+            float r = MAX(icon_shapes[a->shape].w, icon_shapes[a->shape].h) * 0.5f * icon_scale(a) + (8 + 8 * (float)ph) * V.dpr;
+            float pts[2 * 48];
+            for (int k = 0; k < 48; k++) { double s, c; sincos_(2 * PI * k / 48, &s, &c); pts[2 * k] = x + r * (float)c; pts[2 * k + 1] = y + r * (float)s; }
+            acc_stroke(&ACC, pts, 48, 1, 2.4f * V.dpr, 0);
+            acc_fill(&ACC, FB, al == 1 ? RGB(235, 20, 20) : RGB(255, 150, 0), 0.95f - 0.6f * (float)ph);
+        }
+        u32 outline = ac_emergency(a) ? RGB(230, 0, 0)
             : tisb ? C_TISB : RGB(0, 0, 0);
         draw_icon(a, x, y, ac_color(a, sel), outline, tisb ? 1.8f : 1.0f);
         if (lab || sel) {
@@ -705,11 +796,10 @@ static void draw_aircraft(double now) {
             /* line 2: flight data */
             sb_init(&b, l2, sizeof(l2));
             if (lfm & LF_ALT) fmt_alt(&b, a);
-            if ((lfm & LF_SPEED) && a->has_gs && !a->ground) { if (b.n) sb_s(&b, "  "); sb_i(&b, (s64)(a->gs + 0.5f)); sb_s(&b, " kt"); }
+            if ((lfm & LF_SPEED) && a->has_gs && !a->ground) { if (b.n) sb_s(&b, "  "); fmt_spd(&b, a->gs); sb_c(&b, ' '); sb_s(&b, spd_unit()); }
             if ((lfm & LF_VS) && a->has_rate && !a->ground && (a->rate >= 100 || a->rate <= -100)) {
                 if (b.n) sb_s(&b, "  ");
-                if (a->rate > 0) sb_c(&b, '+');
-                sb_thou(&b, (s64)a->rate); sb_s(&b, " fpm");
+                fmt_vs(&b, a->rate, 1);
             }
             if ((lfm & LF_HDG) && a->has_track) { if (b.n) sb_s(&b, "  "); sb_i(&b, (s64)(a->track + 0.5f)); sb_c(&b, (char)0xb0); }
             if ((lfm & LF_SQUAWK) && a->squawk[0]) { if (b.n) sb_s(&b, "  "); sb_s(&b, a->squawk); }

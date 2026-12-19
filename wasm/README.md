@@ -76,12 +76,19 @@ What runs in WebAssembly:
 | Flight routes from the route API the classic map uses | `plotter/routes.h` |
 | FIS-B weather and notices from 978 MHz UAT: decoder (a C port of `html/fisb.js`) and map layer | `plotter/fisb.h`, `plotter/fisb_draw.h` |
 | Dark map and panels | `plotter/plotter.c` (`dark_rect`) |
+| Coverage outline, class B/C/D airspace and runways | `plotter/aero.h`, data in `html/aero.bin` |
+| Display units | `plotter/units.h` |
+| Filters, Find box, watch list and alerts | `plotter/aircraft.h`, `plotter/ui_extra.h` |
+| Traffic replay and the statistics series | `plotter/replay.h`, `plotter/ui_extra.h` |
+| Weather tied to aircraft (destination METAR, advisories, nearby PIREPs) | `plotter/wxlink.h` |
 
 The JavaScript in `index.html` is only the loader that browsers require: it
 instantiates the module, forwards pointer, wheel and key events, copies the
 framebuffer to the canvas, and performs the fetches the module asks for. The
-module imports six functions: `fetch`, `post` (route lookups), `log`, `cursor`,
-`open` and `store` (keeps the settings line in `localStorage` under `wasm1090`).
+module imports seven functions: `fetch`, `post` (route lookups), `log`, `cursor`,
+`open`, `store` (keeps the settings line in `localStorage` under `wasm1090`) and
+`page` (writes the view into the page URL, shows a browser notification, or asks
+to allow them).
 The loader also reads `defaults.js` and `config.js`, as the classic map does,
 for the route and FIS-B settings, and hands each FIS-B uplink to the module's
 `fisb_buf` and `fisb` exports.
@@ -90,9 +97,131 @@ The page takes the classic map's position parameters, for example
 `index.html?lat=35.4676&lon=-97.5164&zoom=15`. Zoom runs from 2 to 18.
 
 Keys: `+`/`-` zoom, arrows pan, `L` labels, `T` all trails, `B` show/hide TIS-B, `H` home,
-`A` aircraft list, `O` options, `Page Up`/`Page Down` scroll the list,
-`N` select the aircraft nearest the centre, `P` play or pause the weather loop, `Esc` close
-options or deselect (aircraft or FIS-B item), `F2` icon test sheet.
+`A` aircraft list, `O` options, `F` or `/` find, `R` traffic replay, `S` statistics,
+`W` watch the selected aircraft (again to stop), `Page Up`/`Page Down` scroll the list,
+`N` select the aircraft nearest the centre, `P` play or pause the weather loop (or the
+replay while it is on), `Esc` close the Find box or options, leave the replay, or
+deselect (aircraft or FIS-B item), `F2` icon test sheet.
+
+**Home** (and the first view) puts the receiver in the middle of the part of the
+map the aircraft list leaves free: left of the list on a wide window, above it on
+a phone.
+
+## Shareable links
+
+The address bar follows the map: about a second after the view settles it reads
+like `index.html?lat=36.1680&lon=-97.0652&zoom=7.0&icao=a1b2c3&ov=7&fw=481&dk=1&rr=50`,
+so a copied link opens the same place, the same selected aircraft (`icao`, selected
+and centred once it is received) and the same layers: `ov` coverage outline,
+airspace and runways, `fw` the FIS-B layers, `dk` dark map, `rr` range ring
+spacing (`ld`, lead lines, is read too). A link's layers win over the settings
+saved in that browser for that visit, and are then saved like any change.
+
+## Alerts and watch list
+
+Aircraft squawking 7500 (hijack), 7600 (radio failure) or 7700 (emergency), or
+reporting an emergency, get a pulsing red ring on the map and a row in the
+**Alerts** panel under the info panel. Aircraft on the watch list get an orange
+ring and a row too. Click a row to select and centre it.
+
+To watch an aircraft, select it and press `W` or click **[ Watch ]** in the info
+panel: its registration is added (its callsign, or its hex code, when there is
+no registration). Typing in the Find box and clicking **+ Watch** adds that text
+instead (a callsign, registration or hex code; matched exactly, case ignored).
+Options > Alerts shows the list with a **Clear** action, and switches each alert
+on or off. **Browser notifications** asks the browser for permission and then
+shows a notification once when an alert starts. The list (up to 24 entries) is
+kept in the browser.
+
+## Find and filters
+
+**Find** (or `F`, `/`) opens a box under the toolbar. What is typed filters the
+map and the list to aircraft whose callsign, registration, hex code, type, type
+name, squawk or route contains it, and shows how many match; `Enter` selects and
+centres the nearest match, `Backspace` deletes, `Esc` or the x closes the box and
+clears the filter. While the box is open, keys type into it rather than acting as
+shortcuts.
+
+Options > **Show aircraft** filters by altitude band (all, below 10,000 ft,
+10,000 to 30,000 ft, above 30,000 ft, on the ground), by source (ADS-B, MLAT,
+Mode S and other; TIS-B keeps its own button) and to military aircraft only (from
+the aircraft database). The info panel says **Filtered** while a filter is on.
+The selected aircraft is always shown.
+
+## Units
+
+Options > **Units** switches altitude between feet and metres (vertical rate then
+in m/s), speed between knots, km/h and mph, and distance between nautical miles,
+kilometres and statute miles. Labels, the list, the info panel, tooltips, alerts,
+statistics, the scale bar and the range rings (10, 25, 50 or 100 of the chosen
+unit) follow. Data stays in feet, knots and nautical miles inside; this is display
+only.
+
+## Traffic replay
+
+**Replay** (or `R`) shows the map at an earlier time. Every position from the
+trail history loaded at page load (all aircraft in the chunks, also those no
+longer received) and from each `aircraft.json` update since is kept, at most one
+point every 4 s per aircraft, for as long as the trail history setting reaches
+back (at least an hour). The replay starts 15 minutes back. The bar at the bottom
+has play/pause (or `P`), a track to click or drag along, the time shown and how
+far back it is, the speed (x1, x5, x15, x30, x60, x120; click to change) and
+**Live** to leave (or `R`, `Esc`). Aircraft positions are interpolated between
+the kept points, with track and speed worked out from them; the selected
+aircraft's trail runs up to the replay time. The list, labels, tooltips and
+clicks work on the replayed aircraft, which get registration and type from the
+aircraft database. With FIS-B on, the radar and other gridded weather show the
+loop frame for the replay time. Live data keeps arriving underneath.
+
+## Weather tied to aircraft
+
+With FIS-B on, the info panel and the tooltip of an aircraft add:
+
+- **Destination** and its flight category (and the METAR, in the info panel),
+  when the route lookup gives a destination with a METAR on the uplink;
+- **Inside** the SIGMET, AIRMET, G-AIRMET, CWA, TFR or NOTAM areas that contain
+  the aircraft, at its altitude where the area gives one;
+- **PIREP** rows for pilot reports within 60 nm and 4,000 ft: distance, aircraft
+  type, altitude, turbulence and icing (or sky).
+
+## Statistics
+
+**Stats** (or `S`) opens a panel at the bottom left: aircraft and message rate
+now; from `data/stats.json` (asked for once a minute while the panel is open) the
+positions in the last minute by source, the furthest position in the last minute,
+15 minutes and since the decoder started, and how long it has run; the furthest
+aircraft seen in this visit; FIS-B uplinks and their rate; how much the replay
+holds; and charts of aircraft with positions (from the trail history and live,
+up to about the last 8 hours) and messages a second (live, since the page opened).
+
+## Coverage outline, airspace and runways
+
+Options > **Map** has three overlays, all on by default:
+
+- **Coverage outline (24 h)**: readsb's `data/outline.json` (the furthest
+  position heard in each direction over the last day), drawn in orange with a
+  light fill; asked for again every 10 minutes.
+- **Airspace (class B, C, D)**: US class B (solid blue), C (magenta) and D
+  (dashed blue) areas from zoom 7, with ceiling/floor labels in hundreds of feet
+  ("C 53/SFC") from zoom 8.5.
+- **Runways**: runway pavement at its true width from zoom 10 (hard surfaces
+  dark, others tan), with the runway numbers at each end from zoom 12.5.
+
+Airspace and runways come from `html/aero.bin` (about 800 KB, fetched the first
+time they are needed), built by `wasm/pack-aero.js` from the FAA's Class
+Airspace data (FAA Aeronautical Information Services open data) and the
+OurAirports runway list (public domain). It is a snapshot: rerun the script
+after an FAA airspace update (every 56 days) to refresh it.
+
+## Phones and touch screens
+
+On a window narrower than 700 CSS pixels the toolbar wraps onto more rows, the
+info panel sits under it and shortens, the aircraft list runs along the lower half
+of the screen at full width, and Options is one column that scrolls (drag or
+wheel). Touch screens have no hover, so the first tap on an aircraft, a METAR
+station, a PIREP or a ground station shows its tooltip (it follows the aircraft),
+and a second tap selects it and opens the details. Drag pans, two fingers pinch
+zoom, and the list and Options scroll by dragging.
 
 ## Aircraft list, labels and options
 
@@ -186,14 +315,14 @@ report (location, time, altitude, aircraft type, sky, weather, temperature,
 wind, turbulence, icing, remarks); on a FIS-B ground station its uplinks.
 Longer text is cut at 14 lines; a click opens the whole of it (and winds aloft
 for a station, the raw report for a PIREP). The selected aircraft or item gets
-no tooltip, since the panel shows it already. Touch screens have no hover: tap
-instead.
+no tooltip, since the panel shows it already. On touch screens the first tap
+shows the tooltip (see Phones and touch screens).
 
 ## Range rings
 
 **Range rings** in Options sets the distance between the five rings around the
-receiver: every 10, 25, 50 (the default) or 100 nm, or off. The choice is kept
-in the browser.
+receiver: every 10, 25, 50 (the default) or 100 nm (or km or miles, with that
+distance unit), or off. The choice is kept in the browser.
 
 ## Dark map
 
@@ -290,7 +419,13 @@ To regenerate them:
 node wasm/pack-icons.js                       # html/markers.js -> plotter/icons_data.h
 python wasm/pack-font.py DejaVuSans.ttf DejaVuSans-Bold.ttf   # Pillow -> plotter/font_data.h
 node wasm/pack-basemap.js <natural-earth-geojson-dir>          # -> html/basemap.bin
+node wasm/pack-aero.js [cache-dir]                              # -> html/aero.bin (downloads, Node 18+)
 ```
+
+`pack-aero.js` downloads class B, C and D airspace from the FAA's Class_Airspace
+service and `runways.csv` from https://ourairports.com/data/ and keeps the
+downloads in `wasm/aero-cache/` (or the folder given) so a rerun is offline;
+delete that folder to fetch fresh data.
 
 `pack-basemap.js` reads these files from
 https://github.com/nvkelso/natural-earth-vector/tree/master/geojson (public
@@ -303,7 +438,8 @@ domain): `ne_110m_land`, `ne_50m_land`, `ne_50m_lakes`,
 
 ```sh
 node tests/test_plotter.js                                   # synthetic data, no network
-node tests/test_fisb_wasm.js                                 # FIS-B decoder against fisb.js, layers, dark map
+node tests/test_fisb_wasm.js                                 # FIS-B decoder against fisb.js, layers, dark map, weather tied to aircraft
+node tests/test_plotter_extras.js                            # outline, statistics, alerts, Find, filters, units, URL, replay, runways, touch, phone
 node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG
 ```
 
@@ -322,5 +458,4 @@ untouched runs, so line layers cost their length rather than the screen.
 
 Known limits: the Natural Earth map is drawn once, so a view that crosses the
 antimeridian shows ocean on one side; labels are not drawn on the strips
-uncovered during a drag (they return when it ends); there is no aircraft table or settings
-page yet (use the classic map for those).
+uncovered during a drag (they return when it ends); airspace covers the US only.

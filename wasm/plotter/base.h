@@ -18,13 +18,14 @@ typedef unsigned long size_t;
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define CLAMP(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 
-/* ---- the whole JavaScript surface: six calls out ------------------------ */
+/* ---- the whole JavaScript surface: seven calls out ------------------------ */
 IMPORT(fetch) void js_fetch(u32 id, const char *url, u32 len);
 IMPORT(log) void js_log(const char *msg, u32 len);
 IMPORT(cursor) void js_cursor(u32 kind);
 IMPORT(open) void js_open(const char *url, u32 len);
 IMPORT(post) void js_post(u32 id, const char *url, u32 len, const char *body, u32 blen);   /* JSON POST, answer via fetched */
 IMPORT(store) void js_store(const char *s, u32 len);   /* keep the settings line for the next visit */
+IMPORT(page) void js_page(u32 kind, const char *s, u32 len);   /* 0 page URL query, 1 notification, 2 ask to allow notifications */
 
 /* clang may emit calls to these for struct copies and zeroing */
 void *memcpy(void *d, const void *s, size_t n) {

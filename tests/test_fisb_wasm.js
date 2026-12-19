@@ -97,9 +97,10 @@ async function main() {
     const stored = [];
     const str = (p) => { const m = new Uint8Array(X.memory.buffer); let e = p; while (m[e]) e++; return Buffer.from(m.subarray(p, e)).toString('latin1'); };
     const requests = [];
-    const env = { fetch(id, p, n) { requests.push([id, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, post() {}, store(p, n) { stored.push(Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()); }, log() {}, cursor() {}, open() {} };
+    const posts = [];
+    const env = { fetch(id, p, n) { requests.push([id, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, post(id, p, n) { posts.push(id); }, store(p, n) { stored.push(Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()); }, log() {}, cursor() {}, page() {}, open() {} };
     ({ instance: { exports: X } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env }));
-    const cfg = Buffer.from(`fisb=1\nfisb_stations=fisb_stations.js\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0&v=2&dk=0\n`);
+    const cfg = Buffer.from(`fisb=1\nroutes=http://routes.test/routeset\nroutes_on=1\nfisb_stations=fisb_stations.js\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0&v=2&dk=0\n`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length); X.resize(W, H, 1);
     let t = 1000;
@@ -138,18 +139,19 @@ async function main() {
 
     // Options: METAR / TAF stations off hides the dots, and is saved
     X.key(79); X.frame(t += 16);
-    const opX = W - 10 - 2 * 240 + 240 + 60, rowY = (r) => 48 + 8 + r * 21 + 10;
-    X.pointer(0, 1, opX, rowY(15)); X.pointer(2, 1, opX, rowY(15));
+    const opt = (c, r) => { const g = new Float32Array(X.memory.buffer, X.layout_debug(), 8); return [g[0] + c * g[2] + 60, g[1] + 8 + r * g[3] + g[3] / 2]; };
+    const click = ([x, y]) => { X.pointer(0, 1, x, y); X.pointer(2, 1, x, y); };
+    click(opt(1, 18));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
     assert.ok(/fw=\d+/.test(stored.at(-1)) && !(+stored.at(-1).match(/fw=(\d+)/)[1] & 32), 'METAR layer off saved: ' + stored.at(-1));
     assert.ok(count(34, 170, 34, 12) < vfr / 4, 'METAR dots hidden');
     X.key(79); X.frame(t += 16);
-    X.pointer(0, 1, opX, rowY(15)); X.pointer(2, 1, opX, rowY(15));
+    click(opt(1, 18));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
 
     // dark map: water and land go dark, the weather colours stay
     X.key(79); X.frame(t += 16);
-    X.pointer(0, 1, opX, rowY(1)); X.pointer(2, 1, opX, rowY(1));
+    click(opt(1, 1));
     X.key(27); X.frame(t += 16);
     assert.ok(/dk=1/.test(stored.at(-1)), 'dark map saved');
     let dark = 0; for (const v of fb()) if (((v & 255) + ((v >> 8) & 255) + ((v >> 16) & 255)) < 330) dark++;
@@ -194,6 +196,25 @@ async function main() {
     X.frame(t += 700); X.frame(t += 16);
     assert.ok(reddish(eastX, eastX + 20) > 50, 'loop moved on to the newest frame');
     X.key(80); X.frame(t += 16);
+
+    // weather tied to an aircraft: WX1 is 20 nm east of OKC at 8,500 ft, inside the AIRMET, flying OKC to TUL
+    {
+        const cstr = (p) => { const m = new Uint8Array(X.memory.buffer); let e = p; while (m[e]) e++; return Buffer.from(m.subarray(p, e)).toString('latin1'); };
+        const give = (id, body) => { const b = Buffer.from(body); const q = X.alloc(b.length); new Uint8Array(X.memory.buffer, q, b.length).set(b); X.fetched(id, q, b.length, 200); };
+        const ac = { now: NOW / 1000, messages: 1, aircraft: [{ hex: 'c0ffee', flight: 'WX1     ', alt_baro: 8500, gs: 120, track: 90, lat: 35.37, lon: -97.2, seen_pos: 0.2, seen: 0.1, type: 'adsb_icao', mlat: [], tisb: [] }] };
+        const acReq = requests.filter(([, u]) => u === 'data/aircraft.json').at(-1);
+        give(acReq[0], JSON.stringify(ac));
+        X.frame(t += 16);
+        assert.ok(posts.length >= 1, 'route asked for');
+        give(posts.at(-1), JSON.stringify([{ callsign: 'WX1', _airports: [{ icao: 'KOKC' }, { icao: 'KTUL' }] }]));
+        X.key(78, 0); X.frame(t += 16);   /* N: the nearest aircraft */
+        const info = cstr(X.info_text());
+        assert.ok(/Destination KTUL IFR: METAR KTUL/.test(info), 'destination METAR in the info panel:\n' + info);
+        assert.ok(/Inside AIRMET/.test(info), 'inside the AIRMET:\n' + info);
+        assert.ok(/PIREP \d+ nm C172 FL080\s+TB MOD/.test(info), 'PIREP near it at its altitude:\n' + info);
+        assert.ok(!/B738/.test(info), 'the PIREP at 12,000 ft near Tulsa is not near it');
+        X.key(27, 0); X.frame(t += 16);
+    }
 
     // memory stays flat with uplinks repeating
     const mem0 = X.memory.buffer.byteLength;

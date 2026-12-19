@@ -16,7 +16,7 @@ echo "html/tar1090.wasm: $(stat -c %s ../html/tar1090.wasm) bytes"
 # all three outputs are committed.
 "$CLANG" --target=wasm32 -O3 -nostdlib -ffreestanding -fno-builtin -mbulk-memory -mnontrapping-fptoint \
     -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare \
-    -Wl,--no-entry -Wl,--strip-all -Wl,--initial-memory=1048576 \
+    -Wl,--no-entry -Wl,--strip-all -Wl,--initial-memory=2097152 \
     -Wl,-z,stack-size=262144 \
     -o ../html/plotter.wasm plotter/plotter.c
 echo "html/plotter.wasm: $(stat -c %s ../html/plotter.wasm) bytes"
