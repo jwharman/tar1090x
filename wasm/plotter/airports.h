@@ -363,9 +363,9 @@ static void draw_board(void) {
             sb_i(&b, narr[k]); sb_s(&b, " arrivals, "); sb_i(&b, ndep[k]); sb_s(&b, " departures");
             { u16 tmp[16]; int ne = swim_expected(aps[k], t1, tmp, 16); if (ne) { sb_s(&b, ", "); sb_i(&b, ne); sb_s(&b, ne >= 16 ? "+ due" : " due"); } }
             if (ra[0] || rd[0]) {
-                sb_s(&b, "   Runways in use:");
-                if (ra[0]) { sb_s(&b, " landing "); sb_s(&b, ra); }
-                if (rd[0]) { sb_s(&b, ra[0] ? ", taking off " : " taking off "); sb_s(&b, rd); }
+                sb_s(&b, "   ");
+                if (ra[0]) { sb_s(&b, "Landing "); sb_s(&b, ra); }
+                if (rd[0]) { sb_s(&b, ra[0] ? ", taking off " : "Taking off "); sb_s(&b, rd); }
             }
             draw_text(FB, V.W, V.H, fs, x, y + 27 * u, t, RGB(70, 75, 95), 1);
         }

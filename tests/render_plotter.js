@@ -6,7 +6,7 @@
 // base-url serves data/ and the aircraft database (default: html/ on disk, which
 // has no live data). basemap.bin always comes from html/. Actions run in order
 // after the first data load: zoom:<dz>, pan:<dx>,<dy>, click:<x>,<y>, bench[:<frames>], select-nearest,
-// key:<code>, wait:<ms>.
+// key:<code> or key:<code>,<char code>, wait:<ms>.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -109,7 +109,7 @@ async function main() {
         if (k === 'zoom') X.wheel(w / 2, h / 2, -p * 300);
         else if (k === 'pan') { X.pointer(0, 1, w / 2, h / 2); X.pointer(1, 1, w / 2 + p, h / 2 + q); X.pointer(2, 1, w / 2 + p, h / 2 + q); }
         else if (k === 'click') { X.pointer(0, 1, p, q); X.pointer(2, 1, p, q); }
-        else if (k === 'key') X.key(p);
+        else if (k === 'key') X.key(p, q || 0);   /* key:code or key:code,char (typing) */
         else if (k === 'wait') await settle(p);
         else if (k === 'bench') {   /* bench: time full redraws while dragging the map */
             const n = p || 20, t0 = process.hrtime.bigint();
