@@ -84,7 +84,18 @@ static void ap_check(rp_id *r, u32 k) {
     double gs = vlen / (dt / 3600.0);
     if (gs < 40 || gs > 400) return;
     vx /= vlen; vy /= vlen;
-    float rate = p->alt >= 0 && q->alt >= 0 ? (p->alt - q->alt) / dt * 60 : 0;   /* ft/min */
+    /* climb or descent rate over at least 20 s: altitudes come in 25 ft steps, so
+     * neighbouring points 4 s apart would make a level aircraft look like it
+     * climbs at 375 ft/min */
+    float rate = 0;
+    if (p->alt >= 0) {
+        u32 m = k - 1;
+        while (m > 0 && p->t - r->p[m].t < 20 && k - m < 30) m--;
+        const rp_pt *o = &r->p[m];
+        float dt2 = p->t - o->t;
+        if (o->alt >= 0 && dt2 >= 12 && dt2 <= 90) rate = (p->alt - o->alt) / dt2 * 60;
+        else if (q->alt >= 0 && fabs_(p->alt - q->alt) > 60) rate = (p->alt - q->alt) / dt * 60;
+    }
     int landing = q->alt >= 0 && p->alt == -1, liftoff = q->alt == -1 && p->alt >= 0;
     int cx0 = (int)((lon - ap_glon0) / AP_CELL), cy0 = (int)((lat - ap_glat0) / AP_CELL);
     for (int cy = cy0 - 1; cy <= cy0 + 1; cy++)
@@ -95,9 +106,9 @@ static void ap_check(rp_id *r, u32 k) {
                 u32 ai = ap_cell[ap_grid0[c] + m];
                 airport_t *a = &airports[ai];
                 double ax = (lon - a->lon) * 60 * cl, ay = (lat - a->lat) * 60;
-                if (ax * ax + ay * ay > 7.0 * 7.0) continue;
+                if (ax * ax + ay * ay > 13.0 * 13.0) continue;
                 float agl = p->alt < 0 ? 0 : p->alt - a->elev;
-                if (agl > 2200 || agl < -300) continue;
+                if (agl > 4500 || agl < -300) continue;
                 for (u32 w = 0; w < a->nr; w++) {
                     rwy_t *rw = &rwys[ap_rwys[a->r0 + w]];
                     double ex = (rw->lon2 - rw->lon1) * 60 * cl, ey = (rw->lat2 - rw->lat1) * 60, len = sqrt_(ex * ex + ey * ey);
@@ -105,13 +116,28 @@ static void ap_check(rp_id *r, u32 k) {
                     ex /= len; ey /= len;
                     for (int end = 0; end < 2; end++) {   /* end 0: threshold 1, heading towards end 2 */
                         double ux = end ? -ex : ex, uy = end ? -ey : ey;
-                        if (vx * ux + vy * uy < 0.906) continue;   /* track within 25 degrees */
+                        double align = vx * ux + vy * uy;
+                        if (align < 0.906) continue;   /* track within 25 degrees */
                         double tx = (lon - (end ? rw->lon2 : rw->lon1)) * 60 * cl, ty = (lat - (end ? rw->lat2 : rw->lat1)) * 60;
                         double along = tx * ux + ty * uy, lat_off = fabs_(tx * uy - ty * ux);
-                        if (lat_off > 0.6) continue;
-                        if ((rate < -150 || landing) && along > -3.5 && along < len && agl < 1100)
+                        /* Arrivals: on the extended centreline out to 10 nm, at or below a
+                         * generous 3-degree glide path (318 ft/nm) plus 800 ft.
+                         * Departures: off the runway out to 8 nm past its end, below a
+                         * climb of 1,000 ft/nm plus 1,200 ft; aircraft start turning
+                         * after a few miles, so the lateral limit widens with distance. */
+                        double before = -along, past = along - len;
+                        /* the wider limits only at runways of 4,000 ft and longer: small strips
+                         * keep close-in limits, so low flying near them is not taken for traffic */
+                        int big = len >= 0.66;
+                        double arr_out = big ? 10 : 3.5, dep_out = big ? 8 : 3;
+                        if ((rate < -250 || landing) && along > -arr_out && along < len
+                            && lat_off < 0.6 + MAX(0, before - 2) * 0.08
+                            && agl < (big ? 800 + MAX(0, before) * 318 : 1100))
                             apev_add(r, (u16)ai, (u16)ap_rwys[a->r0 + w], (u8)end, 1, rp_base + p->t);
-                        else if ((rate > 150 || liftoff) && along > -0.3 && along < len + 3 && agl < 1600)
+                        else if ((rate > 250 || liftoff) && along > -0.3 && past < dep_out
+                            && lat_off < 0.6 + MAX(0, past - 1) * 0.15
+                            && agl < (big ? 1200 + MAX(0, past) * 1000 : 1600)
+                            && (past < 3 || align > 0.94))   /* beyond 3 nm: within 20 degrees */
                             apev_add(r, (u16)ai, (u16)ap_rwys[a->r0 + w], (u8)end, 2, rp_base + p->t);
                     }
                 }

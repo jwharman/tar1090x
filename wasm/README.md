@@ -263,14 +263,28 @@ digit keys type into this search instead of acting as shortcuts (use the
 Airports button or Esc to close it).
 
 Movements are found in the positions the page holds (the trail history at page
-load, then live): an aircraft within 7 nm of an airport and under 2,200 ft
-above it, tracking within 25 degrees of a runway and within 0.6 nm of its
-centre line, is an arrival when it descends or touches down on the approach
-or the runway, and a departure when it climbs or lifts off from the runway or
-up to 3 nm beyond it. The info panel of an aircraft that landed or took off in
-the last 20 minutes says where and on which runway ("Landed at KOKC runway
-35R, 4 min ago"). Small airports without runway ends in the OurAirports data,
-or traffic below the receiver's coverage, will be missed.
+load, then live). An aircraft tracking within 25 degrees of a runway counts as:
+
+- an **arrival** when it is descending or touches down, on the extended centre
+  line out to 10 nm (the allowed offset widens slowly beyond 2 nm), and no
+  higher than a generous 3-degree glide path: 800 ft above the field plus
+  318 ft for each mile out;
+- a **departure** when it is climbing or lifts off, from the runway to 8 nm
+  past its end, below 1,200 ft plus 1,000 ft for each mile past the end, and
+  within 20 degrees of the runway heading beyond 3 nm (the allowed offset
+  widens as aircraft start turning).
+
+Climb and descent rates are measured over at least 20 seconds, because
+altitudes come in 25 ft steps and a level aircraft would otherwise look like
+it climbs. These wider limits apply to runways of 4,000 ft and longer, so a
+receiver tens of miles away, which first hears aircraft a few miles out and
+some thousands of feet up, still sees their movements. At shorter runways an
+aircraft must be within 3.5 nm and 1,100 ft (arrivals) or 3 nm and 1,600 ft
+(departures), so low flying near private strips is not taken for traffic. The
+info panel of an aircraft that landed or took off in the last 20 minutes says
+where and on which runway ("Landed at KOKC runway 35R, 4 min ago"). Airports
+without runway ends in the OurAirports data, or traffic the receiver cannot
+hear low enough, will be missed.
 
 ## Altitude profile
 

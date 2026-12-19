@@ -133,5 +133,6 @@ async function main() {
     const counts = {};
     for (const u of stats.requests) { const k = u.replace(/\/[0-9A-F]+\.js$/, '/<prefix>.js'); counts[k] = (counts[k] || 0) + 1; }
     console.log(JSON.stringify(counts));
+    if (process.env.PLOTTER_STATE && X.state_debug) { const m = new Uint8Array(X.memory.buffer); let p = X.state_debug(), e = p; while (m[e]) e++; console.log('[state]', Buffer.from(m.subarray(p, e)).toString('latin1')); }
 }
 main().catch((e) => { console.error(e); process.exit(1); });

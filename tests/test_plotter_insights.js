@@ -36,6 +36,14 @@ const snap = (k) => {
         const j = k - 40;
         ac.push(['b00002', j < 3 ? 'ground' : 1000 + j * 100, 140, 180, 36.1723 - j * 0.00324, -97.0869, 0.5, 'B738', 'DEP1', 10]);
     }
+    if (k >= 75 && k < 95) {   /* DEP2: first heard 2.5 nm past the runway 17 end, 2,600 ft up, climbing 1,500 ft/min */
+        const j = k - 75;
+        ac.push(['b00003', 964 + 2600 + j * 125, 150, 180, 36.152 - 0.0417 - j * 0.00347, -97.0866, 0.5, 'E75L', 'DEP2', 10]);
+    }
+    if (k >= 20 && k < 40) {   /* LVL1: level 1,000 ft above the field on the runway 35 centre line, altitude jittering 25 ft */
+        const j = k - 20;
+        ac.push(['b00004', 1975 + (j % 2) * 25, 120, 0, 36.152 - 0.08 + j * 0.00278, -97.0866, 0.5, 'C172', 'LVL1', 10]);
+    }
     return { now: NOW - 600 + k * 5, aircraft: ac };
 };
 const ring = (r) => Array.from({ length: 180 }, (_, i) => i % 3 ? null : [RX.lat + r * Math.cos(i / 90 * Math.PI), RX.lon + r * 1.2 * Math.sin(i / 90 * Math.PI)]);
@@ -102,6 +110,8 @@ async function run() {
     assert.ok(+sv('ev') >= 2, 'arrival and departure found: ' + state());
     const evs = sv('evs').split(',');
     assert.ok(evs.includes('ARR1:A35@KSWO') && evs.includes('DEP1:D17@KSWO'), 'ARR1 landed on 35, DEP1 left from 17: ' + sv('evs'));
+    assert.ok(evs.includes('DEP2:D17@KSWO'), 'a departure first heard 2.5 nm out and 2,600 ft up: ' + sv('evs'));
+    assert.ok(!evs.some((e) => e.startsWith('LVL1')), 'a level aircraft with 25 ft jitter is not an arrival: ' + sv('evs'));
     X.key(68, 0); X.frame(t += 16);   /* D: the board */
     assert.strictEqual(sv('board').split('/')[0], '1', 'board open');
     assert.ok(+sv('board').split('/')[1] >= 2, 'board rows: ' + sv('board'));
