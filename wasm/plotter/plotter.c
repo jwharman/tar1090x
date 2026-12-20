@@ -911,8 +911,8 @@ static void click(double x, double y) {
     }
     selected_addr = a ? a->addr : 0;
     fsel = 0; faa_sel = 0;
-    if (!a) fisb_hit((float)x, (float)y, 1);
-    if (!a && !fsel) faa_click(x, y);   /* a TFR or a delay badge (faa.h) */
+    /* a FIS-B point first, then a TFR or a delay badge (faa.h), then FIS-B areas: as the tooltip */
+    if (!a && (fisb_hit((float)x, (float)y, 0) == 1 || !faa_click(x, y))) fisb_hit((float)x, (float)y, 1);
     overlay_dirty = 1;
 }
 
