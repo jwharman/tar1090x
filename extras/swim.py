@@ -137,6 +137,7 @@ class Swim:
         self.events = {}      # (airport, kind, callsign) -> dict
         self.counts = {}
         self.connected = {}
+        self.near_cache = {}   # airport -> within NEAR_NM
         self.tracon_near = {}  # approach control -> near the receiver (TAIS)
         self.tais_ac = {}      # hex -> what the approach control has on it (TAIS)
         self.stats_logged = {}
@@ -150,13 +151,23 @@ class Swim:
         rx = self.rx()
         if not rx or lat is None:
             return False
+        # most positions in a nationwide feed are far: a box first, the great circle only inside it
+        if abs(lat - rx[0]) > NEAR_NM / 60 + 0.1 or abs((lon - rx[1] + 180) % 360 - 180) * max(0.2, math.cos(math.radians(rx[0]) + 0.1)) > NEAR_NM / 60 + 0.1:
+            return False
         p1, p2 = math.radians(rx[0]), math.radians(lat)
         a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon - rx[1]) / 2) ** 2
         return 3440.065 * 2 * math.asin(min(1, math.sqrt(a))) <= NEAR_NM
 
     def near_airport(self, ident):
-        ap = self.airports.get(ident)
-        return bool(ap) and self.near(ap[0], ap[1])
+        rx = self.rx()
+        c = self.near_cache
+        if c.get(None) != rx:      # the receiver moved (or is known now): look again
+            c.clear()
+            c[None] = rx
+        if ident not in c:
+            ap = self.airports.get(ident)
+            c[ident] = bool(ap) and self.near(ap[0], ap[1])
+        return c[ident]
 
     def add_event(self, ap, kind, cs, hexid, typ, rwy, t, other, src):
         if not cs or not t or not self.near_airport(ap):
