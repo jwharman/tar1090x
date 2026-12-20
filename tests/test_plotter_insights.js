@@ -31,6 +31,7 @@ function aircraftJson(t) {
             live('e00003', 'TFR3    ', RX.lat + 0.9, RX.lon - 0.28, 9000, 90, 200));
         /* OFF1 filed KOKC - KTUL but 70 nm south of that line; LOW1 a jet descending at 3,000 ft 43 nm from a long runway;
            EMG1 squawking 7700 next to the receiver */
+        list.push(live('e00006', 'ONR1    ', 34.6, -96.4, 33000, 90, 450));   /* as far off the great circle, but on its filed route */
         list.push(live('e00004', 'OFF1    ', 34.6, -96.5, 33000, 90, 450), Object.assign(live('e00005', 'LOW1    ', 37.2, -99.4, 3000, 180, 200), { category: 'A3', baro_rate: -1200 }),
             Object.assign(live('f00009', 'EMG1    ', RX.lat + 0.005, RX.lon + 0.005, 8000, 200, 250), { squawk: '7700', category: 'A3',
                 ias: 250, tas: 400, mach: 0.62, wd: 270, ws: 40, oat: -20, tat: 2, roll: 3.5, mag_heading: 198, true_heading: 202,
@@ -85,6 +86,7 @@ const seen = { day: '2023-11-14', aircraft: 321, types: [['B738', 40], ['A320', 
 /* the FAA (tar1090x-extras' SWIM bridge): TEST3's flight plan, ARR1 confirmed by the tower, and a departure the receiver never heard */
 const flights = { t: NOW, src: 'FAA SWIM',
     flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['OFF1', 'e00004', 'B738', 'KOKC', 'KTUL', NOW - 1800, 1, NOW + 600, 0, '', '', ''],
+        ['ONR1', 'e00006', 'B738', 'KOKC', 'KTUL', NOW - 1800, 1, NOW + 600, 0, '', '', '', 0, 6],
         ['EMG1', 'f00009', 'A320', 'KDFW', 'KMCI', NOW - 1800, 1, NOW + 3000, 0, '', '', ''],
         ['EXP1', 'b00011', 'PC12', 'KAMA', 'KSWO', NOW - 3600, 1, NOW + 900, 0, '', '', ''], ['EXP2', '', 'C182', 'KICT', 'KSWO', NOW - 600, 1, NOW + 1500, 2, '', '', ''],
         ['SWD1', 'd00001', 'C172', 'KSWO', 'KOKC', NOW - 120, 1, NOW + 1800, 0, '', '', ''],
@@ -167,7 +169,7 @@ async function run() {
     assert.ok(+sv('ev') >= 2, 'arrival and departure found: ' + state());
     const evs = sv('evs').split(',');
     assert.ok(served.includes('extras/flights.json'), 'asks for the FAA data');
-    assert.ok(/^2\/8$/.test(sv('swim')), 'eight FAA flight plans: ' + sv('swim'));
+    assert.ok(/^2\/9$/.test(sv('swim')), 'nine FAA flight plans: ' + sv('swim'));
     assert.ok(sv('div') === 'TEST3', 'TEST3 is diverting: ' + sv('div'));
     assert.ok(evs.includes('ARR1:A35@KSWO*'), 'ARR1 landed on 35 (confirmed by the FAA): ' + sv('evs'));
     assert.ok(evs.includes('DEP9:D17@KSWO*'), 'a departure only the FAA reported: ' + sv('evs'));
@@ -311,7 +313,7 @@ async function run() {
     assert.ok(served.includes('extras/faa.json'), 'asks for faa.json');
     assert.strictEqual(sv('faa'), '2/3/2', 'three delays and two TFRs: ' + sv('faa'));
     assert.strictEqual(sv('tfr'), 'TFR1:2,TFR2:1', 'TFR1 inside, TFR2 heading in, TFR3 above it: ' + sv('tfr'));
-    assert.strictEqual(sv('odd'), 'OFF1:o,LOW1:l', 'OFF1 off its filed route, LOW1 low far from a long runway: ' + sv('odd'));
+    assert.strictEqual(sv('odd'), 'OFF1:o,LOW1:l', 'OFF1 off its filed route, ONR1 6 nm from its filed route line (the service), LOW1 low far from a long runway: ' + sv('odd'));
     assert.strictEqual(sv('em'), 'EMG1>KSWO', 'EMG1 pointed at the nearest long runway: ' + sv('em'));
 
     // clicking a TFR opens its details in the side panel; Esc closes them

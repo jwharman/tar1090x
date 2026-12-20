@@ -198,6 +198,16 @@ x.write_routes(); x.write_routes()
 rt = json.load(open(os.path.join(out, "routes", "ae.json")))
 assert rt["aircraft"]["ae1234"][3] == [["KDOV", 39.13, -75.47], ["KTIK", 35.41, -97.39]], rt
 assert FakeNasr.calls == 1, "placed once, then kept"
+# how far each aircraft is from its filed route's line: KOKC - a dogleg through BAMBI - KTUL
+x.route_hex = {"a1": [["KOKC", 35.39, -97.60], ["BAMBI", 34.20, -96.60], ["KTUL", 36.20, -95.89]],
+               "a2": [["KOKC", 35.39, -97.60], ["BAMBI", 34.20, -96.60], ["KTUL", 36.20, -95.89]],
+               "a3": [["KOKC", 35.39, -97.60], ["KTUL", 36.20, -95.89]]}
+x.positions = {"a1": (34.25, -96.62, False),   # on the dogleg: far from the great circle, but on its route
+               "a2": (34.20, -95.60, False),   # 49 nm east of BAMBI
+               "a3": (35.42, -97.55, False)}   # near KOKC: not judged
+off = x.route_offsets()
+assert off["a1"] <= 4 and 45 < off["a2"] < 55 and off["a3"] == 0, off
+x.route_hex, x.positions = {}, {}
 x.nasr = None
 x.swim = None
 # state survives a restart

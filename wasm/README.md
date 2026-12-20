@@ -405,10 +405,14 @@ Two kinds get a ring around the icon instead of a star:
   aircraft is in a temporary flight restriction in force and between its
   floor and ceiling. Not during replay.
 - **Went around** (magenta), for 10 minutes after a go-around.
-- **Off its filed route** (yellow): with FAA SWIM, more than 60 nm (or 15% of
-  the route's length, if more) to the side of the great circle from its
-  origin to its destination, or over 40 nm beyond either end, while more than
-  40 nm from both airports. The info panel says by how much.
+- **Off its filed route** (yellow): with FAA SWIM, more than 40 nm from the
+  line of the route it filed, through its fixes, airways and procedures (the
+  service works this out for every aircraft from the route placed on the map),
+  while more than 40 nm from both ends of it. An airway dogleg is not "off
+  route". For a flight whose route could not be placed: more than 60 nm (or
+  15% of the route's length, if more) to the side of the great circle from its
+  origin to its destination, or over 40 nm beyond either end. The info panel
+  says by how much.
 - **Low, far from an airport** (yellow): a large aircraft (category A3 to A5,
   or medium or heavy wake class) below 5,000 ft descending at 500 ft/min or
   more, with no airport with a runway of 5,000 ft or longer within 20 nm.
@@ -635,7 +639,8 @@ refuses, the Route column stays empty and nothing else changes.
 
 With FAA SWIM set up in tar1090x-extras (extras/README.md), the origin and
 destination in the FAA's flight plan are shown first, and the route API is
-only the fallback. A flight the FAA has given a new destination while in the
+only the fallback, in the list, labels and tooltips. The Airports board
+shows the FAA's routes only. A flight the FAA has given a new destination while in the
 air is ringed in orange, marked "diverting" and shown as, for example,
 `KBNA - KTUL (diverted from KOKC)`.
 

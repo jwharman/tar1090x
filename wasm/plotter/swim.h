@@ -21,7 +21,7 @@
  * off yet are its "Departing next" list.
  * Without the service the file is a 404 and nothing changes. */
 
-typedef struct { char cs[9], type[6], from[5], to[5], div[5], route[40]; u32 hex; double arr_t, edct; u8 used, dep_act, arr_act; int fa, ta; } swf_t;   /* edct: TFMS controlled departure time, 0 if none */   /* fa, ta: airports, or -1 */
+typedef struct { char cs[9], type[6], from[5], to[5], div[5], route[40]; u32 hex; double arr_t, edct; float off; u8 used, dep_act, arr_act; int fa, ta; } swf_t;   /* edct: TFMS controlled departure time, 0 if none */   /* fa, ta: airports, or -1 */
 #define SWF_N 8192
 static swf_t swf[SWF_N];
 static int swf_count, swim_state;   /* swim_state: 0 not asked, 1 asked, 2 have it, 3 none */
@@ -216,7 +216,7 @@ static void swim_loaded(const char *buf, u32 len) {
             zero_bytes(s, sizeof(s));
             /* flights: 5 strings, 4 numbers, 2 strings; events: 6 strings, 1 number, 2 strings */
             int idx = 0;
-            char tail[3][12]; zero_bytes(tail, sizeof(tail)); int nt = 0; double edct = 0;
+            char tail[3][12]; zero_bytes(tail, sizeof(tail)); int nt = 0; double edct = 0, off = -1;
             while (js_elem(&j, &f3)) {
                 char c = js_peek(&j);
                 int str_slots = flights ? 5 : 6, num_slots = flights ? 4 : 1;
@@ -224,6 +224,7 @@ static void swim_loaded(const char *buf, u32 len) {
                 else if (idx < str_slots + num_slots) { if (c != 'n' && c != '"') num[nn] = js_num(&j); else js_skip(&j); nn++; }
                 else if (nt < 3) { if (c == '"') js_str(&j, tail[nt], sizeof(tail[0])); else js_skip(&j); nt++; }
                 else if (flights && idx == 12 && c != 'n' && c != '"') edct = js_num(&j);
+                else if (flights && idx == 13 && c != 'n' && c != '"') off = js_num(&j);
                 else js_skip(&j);
                 idx++;
             }
@@ -235,7 +236,7 @@ static void swim_loaded(const char *buf, u32 len) {
                 scpy(f->type, s[2], sizeof(f->type)); scpy(f->from, s[3], sizeof(f->from)); scpy(f->to, s[4], sizeof(f->to));
                 sb_t b; sb_init(&b, f->route, sizeof(f->route));
                 scpy(f->div, tail[2], sizeof(f->div));
-                f->dep_act = (u8)num[1]; f->arr_t = num[2]; f->arr_act = (u8)num[3]; f->edct = edct;
+                f->dep_act = (u8)num[1]; f->arr_t = num[2]; f->arr_act = (u8)num[3]; f->edct = edct; f->off = (float)off;
                 if (f->from[0] && f->to[0]) { sb_s(&b, f->from); sb_s(&b, " - "); sb_s(&b, f->to); }
                 if (f->route[0] && f->div[0]) { sb_s(&b, " (diverted from "); sb_s(&b, f->div); sb_c(&b, ')'); }
                 /* flight-plan actual times at airports the board covers */

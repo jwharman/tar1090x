@@ -607,7 +607,8 @@ static void draw_board(void) {
                 draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
                 if (e->src) draw_text(FB, V.W, V.H, font_pick(1, 9 * u), x + 299 * u, y + 11 * u, "FAA", RGB(150, 110, 20), 1);   /* reported by the FAA */
                 {
-                    const char *rt = ac ? route_of(ac) : swim_route(e->flight);   /* not heard here: the FAA flight plan's */
+                    /* the FAA flight plan's route only: the route lookup's guesses are not shown on the board */
+                    const char *rt = swim_route(ac && ac->flight[0] ? ac->flight : e->flight);
                     if (rt[0]) bd_draw(fs, x + 330 * u, y + 12 * u, rt, RGB(60, 90, 150));
                 }
                 if (e->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);

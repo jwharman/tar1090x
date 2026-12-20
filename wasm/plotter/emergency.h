@@ -1,10 +1,13 @@
 /* Unusual flying, and help for an aircraft in an emergency.
  *
- * Off its route: with an FAA flight plan (swim.h), an aircraft more than 60 nm
- * (or 15% of the route's length, if more) to the side of the great circle from
- * its origin to its destination, or more than 40 nm beyond its destination,
- * and more than 40 nm from both airports (vectors and approaches are not
- * flagged). Diversions are shown as such instead.
+ * Off its route: with an FAA flight plan (swim.h), an aircraft more than 40 nm
+ * from the line of its filed route (worked out by the tar1090x-extras service
+ * from the route placed on the map: flights.json gives the distance), and more
+ * than 40 nm from both ends of it (vectors and approaches are not flagged).
+ * Without a placed route: more than 60 nm (or 15% of the route's length, if
+ * more) to the side of the great circle from its origin to its destination, or
+ * more than 40 nm beyond its destination, and more than 40 nm from both
+ * airports. Diversions are shown as such instead.
  *
  * Low, far from an airport: a large aircraft (category A3 to A5, or medium or
  * heavy wake class) below 5,000 ft descending at 500 ft/min or more, with no
@@ -43,7 +46,9 @@ static void cross_track(double lat, double lon, double alat, double alon, double
 static double off_route_nm(const ac_t *a) {
     if (!swf_count || !a->flight[0] || !a->has_pos || a->ground || rp_on) return 0;
     const swf_t *f = swf_find(a->flight, 0);
-    if (!f || f->fa < 0 || f->ta < 0 || f->fa == f->ta || f->div[0] || f->arr_act) return 0;
+    if (!f || f->div[0] || f->arr_act) return 0;
+    if (f->off >= 0) return f->off > 40 ? f->off : 0;   /* from the filed route itself (the service) */
+    if (f->fa < 0 || f->ta < 0 || f->fa == f->ta) return 0;
     const airport_t *o = &airports[f->fa], *d = &airports[f->ta];
     double len = gc_dist_nm(o->lat, o->lon, d->lat, d->lon);
     if (len < 60 || gc_dist_nm(a->lat, a->lon, o->lat, o->lon) < 40 || gc_dist_nm(a->lat, a->lon, d->lat, d->lon) < 40) return 0;

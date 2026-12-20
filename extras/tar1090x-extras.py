@@ -379,12 +379,37 @@ class Extras:
             write_json(os.path.join("history", k + ".json"), {"days": HISTORY_DAYS, "aircraft": v})
         self.hist_written = time.time()
 
+    def route_offsets(self):
+        """{hex: nm} how far each aircraft is from the line of its filed route (the route
+        placed on the map, nasr.py), for flights at least 40 nm from both ends of it (near
+        airports, vectors and approaches are normal); flights without a placed route are left out"""
+        out = {}
+        pos = getattr(self, "positions", {})
+        for h, pts in getattr(self, "route_hex", {}).items():
+            p = pos.get(h)
+            if not p or p[2] or len(pts) < 2:
+                continue
+            lat, lon = p[0], p[1]
+            k = math.cos(math.radians(lat))
+            xy = [((q[2] - lon) * 60 * k, (q[1] - lat) * 60) for q in pts]   # nm, flat around the aircraft
+            if math.hypot(*xy[0]) < 40 or math.hypot(*xy[-1]) < 40:
+                out[h] = 0
+                continue
+            best = 1e9
+            for (ax, ay), (bx, by) in zip(xy, xy[1:]):
+                dx, dy = bx - ax, by - ay
+                l2 = dx * dx + dy * dy
+                t = max(0.0, min(1.0, -(ax * dx + ay * dy) / l2)) if l2 else 0.0
+                best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+            out[h] = round(best)
+        return out
+
     def write_routes(self):
         """routes/<xx>.json: the FAA's filed route and next fixes for each aircraft, by the
         first two hex digits; only the files that changed are written"""
         shards = {}
         nasr_ = getattr(self, "nasr", None)
-        cache, used = getattr(self, "route_pts", {}), {}
+        cache, used, route_hex = getattr(self, "route_pts", {}), {}, {}
         for h, v in self.swim.routes().items():
             if nasr_ and v[1]:   # the route as points on the map, from the FAA's fixes, airways and procedures
                 if v[1] not in cache:
@@ -402,6 +427,9 @@ class Extras:
             if tais:
                 v.append(tais)
             shards.setdefault(h[:2], {})[h] = v
+            if len(pts) >= 2:
+                route_hex[h] = pts
+        self.route_hex = route_hex
         self.route_pts = used if nasr_ and nasr_.points else {}
         os.makedirs(os.path.join(OUT, "routes"), exist_ok=True)
         old = getattr(self, "routes_written", {})
@@ -586,10 +614,13 @@ class Extras:
         first_ok = (time.time() - time.mktime(time.strptime(self.known_since, "%Y-%m-%d"))) > 2 * 86400
         live = set()
         by_flight = {}
+        self.positions = {}   # hex -> (lat, lon, on the ground): for the off-route check
         for a in data.get("aircraft", []):
             hexid = a.get("hex", "")
             if not hexid:
                 continue
+            if a.get("lat") is not None and a.get("lon") is not None:
+                self.positions[hexid] = (a["lat"], a["lon"], a.get("alt_baro") == "ground")
             flight = (a.get("flight") or "").strip()
             if flight.strip("0") == "" or flight.strip("@") == "":
                 flight = ""   # a blank transponder callsign
@@ -862,7 +893,11 @@ class Extras:
             if self.swim and (t - last_swim >= 30 or once):
                 last_swim = t
                 try:
-                    write_json("flights.json", self.swim.snapshot())
+                    snap = self.swim.snapshot()
+                    off = self.route_offsets()
+                    for row in snap["flights"]:   # nm from the filed route's line, -1 when not known
+                        row.append(off.get(row[1], -1) if row[1] else -1)
+                    write_json("flights.json", snap)
                 except Exception as e:
                     log("flights.json:", e)
                 try:
