@@ -78,3 +78,10 @@ SWIM_FDPS_VPN=
 SWIM_FDPS_USER=
 SWIM_FDPS_QUEUE=
 SWIM_FDPS_PASSWORD=
+# TFMS: R14 Flight Data and Flow Data (Status too), for gate times, estimates
+# and traffic management programs. The URL is tcps://ems4.swim.faa.gov:55443, VPN TFMS.
+SWIM_TFMS_URL=
+SWIM_TFMS_VPN=
+SWIM_TFMS_USER=
+SWIM_TFMS_QUEUE=
+SWIM_TFMS_PASSWORD=

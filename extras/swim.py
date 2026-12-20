@@ -36,7 +36,7 @@ from calendar import timegm
 import glob
 import struct
 
-FEEDS = ("FDPS", "STDDS")
+FEEDS = ("FDPS", "STDDS", "TFMS")
 KEEP_FLIGHT_S = 3 * 3600      # a flight plan not updated for this long is dropped
 KEEP_EVENT_S = 2 * 3600
 NEAR_NM = 330                 # airports and aircraft this close to the receiver are kept
@@ -137,6 +137,7 @@ class Swim:
         self.events = {}      # (airport, kind, callsign) -> dict
         self.counts = {}
         self.connected = {}
+        self.tfms_kinds, self.tfms_logged = {}, 0
 
     # ---- what is kept -----------------------------------------------------------------------
     def near(self, lat, lon):
@@ -291,6 +292,25 @@ class Swim:
             if f["arr_act"] and f["arr_t"]:
                 self.add_event(f["to"], "A", cs, f["hex"], f["type"], "", f["arr_t"], f["from"], "FDPS")
 
+    # ---- TFMS: flight data (times, estimates) and flow data (programs) ----------------------
+    def tfms(self, body, props):
+        """for now: examples of each kind of message, kept in the samples folder, and a
+        count of the kinds in the log, to write the reader against"""
+        kind = ""
+        m = re.search(r'msgType="([A-Za-z_]+)"', body[:4000])
+        if m:
+            kind = m.group(1)
+        else:
+            m = re.search(r"<(?:[A-Za-z0-9_]+:)?([A-Za-z_]+)[ >]", body[body.find("<", body.find("?>") + 2 if "?>" in body else 0):][:400])
+            kind = m.group(1) if m else "unknown"
+        kind = "tfms_" + kind[:40]
+        self.tfms_kinds[kind] = self.tfms_kinds.get(kind, 0) + 1
+        self.keep_sample(kind, body)
+        now = time.time()
+        if now - self.tfms_logged > 600:
+            self.tfms_logged = now
+            self.log("SWIM TFMS: " + ", ".join(f"{k[5:]} {v}" for k, v in sorted(self.tfms_kinds.items(), key=lambda x: -x[1])[:20]))
+
     # ---- STDDS -------------------------------------------------------------------------------
     def stdds(self, body, props):
         mex = props.get("mex", "")
@@ -401,7 +421,7 @@ class Swim:
         from solace.messaging.config.transport_security_strategy import TLS
         from solace.messaging.messaging_service import MessagingService
         from solace.messaging.resources.queue import Queue
-        handler = self.fdps if name == "FDPS" else self.stdds
+        handler = {"FDPS": self.fdps, "STDDS": self.stdds, "TFMS": self.tfms}[name]
         while True:
             s = feed_settings(name)
             svc = rx = None
@@ -432,7 +452,11 @@ class Swim:
                         continue   # terminal tracks, surface positions: not used
                     body = m.get_payload_as_string()
                     if body is None:
-                        body = (m.get_payload_as_bytes() or b"").decode("utf-8", "replace")
+                        raw = m.get_payload_as_bytes() or b""
+                        if raw[:2] == b"\x1f\x8b":   # TFMS may send it gzipped
+                            import gzip
+                            raw = gzip.decompress(raw)
+                        body = raw.decode("utf-8", "replace")
                     self.counts[name] = self.counts.get(name, 0) + 1
                     try:
                         handler(body, props)
