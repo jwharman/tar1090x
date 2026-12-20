@@ -610,7 +610,30 @@ class Extras:
         if self.rx and a.get("lat") is not None:
             d = dist_nm(self.rx[0], self.rx[1], a["lat"], a["lon"])
             parts.append(f"{d:.0f} nm from the receiver at {bearing(self.rx[0], self.rx[1], a['lat'], a['lon']):.0f}\u00b0")
-        send_alert(f"wasm1090: {name}", ", ".join(parts), hexid.lstrip("~"))
+        text = ", ".join(parts)
+        if reason.startswith(("squawking", "emergency")):
+            text += self.emergency_help(a, flight)
+        send_alert(f"wasm1090: {name}", text, hexid.lstrip("~"))
+
+    def emergency_help(self, a, flight):
+        """for an emergency alert: the nearest airports it could use, and its FAA flight plan"""
+        out = ""
+        try:
+            if a.get("lat") is not None:
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import approach
+                if getattr(self, "long_rwys", None) is None:
+                    self.long_rwys = approach.long_runways(HTML)
+                large = (a.get("category") or "") in ("A3", "A4", "A5")
+                near = approach.nearest(self.long_rwys, a["lat"], a["lon"], 5000 if large else 3000) if self.long_rwys else []
+                if near:
+                    out += ". Nearest: " + "; ".join(f"{i} {d:.0f} nm at {b:.0f}\u00b0 ({ft:,} ft)" for i, d, b, ft in near)
+            f = self.swim.flights.get(flight) if self.swim and flight else None
+            if f and (f.get("from") or f.get("to")):
+                out += f". Filed with the FAA: {f.get('from') or '?'} - {f.get('to') or '?'}"
+        except Exception as e:
+            log("emergency details:", e)
+        return out
 
     def write_range(self):
         best = [[None] * BINS for _ in BANDS]

@@ -132,6 +132,15 @@ x.hist_note("a00001", "N1", t0 + 1600)
 assert [s_[0] for s_ in x.hist_today["a00001"]] == [x.hist_today["a00001"][0][0], round(t0 + 1500)], x.hist_today["a00001"]
 x.write_history()
 assert len(json.load(open(os.path.join(out, "history", "a0.json")))["aircraft"]["a00001"]) == 2
+# an emergency alert names the nearest airports it could use and its FAA flight plan
+x.long_rwys = [("KOKC", 35.393, -97.601, 9802), ("KTIK", 35.415, -97.387, 11600), ("KPWA", 35.534, -97.647, 7199), ("KXYZ", 36.0, -97.0, 2500)]
+class FakeSwim:
+    flights = {"RCH123": {"from": "KDOV", "to": "KTIK"}}
+x.swim = FakeSwim()
+h = x.emergency_help({"lat": 36.0, "lon": -97.0, "category": "A5"}, "RCH123")
+assert h.startswith(". Nearest: KTIK ") and "(11,600 ft)" in h and "KXYZ" not in h, h
+assert h.endswith(". Filed with the FAA: KDOV - KTIK"), h
+x.swim = None
 # state survives a restart
 x.save_state()
 y = ex.Extras()

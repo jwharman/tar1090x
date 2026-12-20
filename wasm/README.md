@@ -358,6 +358,21 @@ Two kinds get a ring around the icon instead of a star:
   aircraft is in a temporary flight restriction in force and between its
   floor and ceiling. Not during replay.
 - **Went around** (magenta), for 10 minutes after a go-around.
+- **Off its filed route** (yellow): with FAA SWIM, more than 60 nm (or 15% of
+  the route's length, if more) to the side of the great circle from its
+  origin to its destination, or over 40 nm beyond either end, while more than
+  40 nm from both airports. The info panel says by how much.
+- **Low, far from an airport** (yellow): a large aircraft (category A3 to A5,
+  or medium or heavy wake class) below 5,000 ft descending at 500 ft/min or
+  more, with no airport with a runway of 5,000 ft or longer within 20 nm.
+
+## Emergencies
+
+An aircraft squawking 7500, 7600 or 7700, or with an emergency status, gets a
+dashed red line on the map to the nearest airport it could use (a runway of
+5,000 ft or longer for a large aircraft, 3,000 ft for others), labelled with
+the distance. Its details list the three nearest with distance, bearing and
+longest runway, and, with FAA SWIM, the route filed with the FAA.
 
 ## FAA TFRs and airport delays
 
@@ -368,7 +383,8 @@ their type ("TFR VIP") from zoom 6.5. Airports with a ground stop, ground delay
 program, delays or a closure get a red or amber badge from zoom 5 (labelled
 "GROUND STOP", "GROUND DELAY", "DELAYS" or "CLOSED" from zoom 7). Hovering a
 TFR or a badge shows the details: the TFR's altitudes, times and NOTAM text,
-or the airport's delays. The page fetches `extras/faa.json` every 5 minutes.
+or the airport's delays; clicking opens them in full in the panel under the
+info panel (Esc closes it). The page fetches `extras/faa.json` every 5 minutes.
 
 ## Flight history
 

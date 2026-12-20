@@ -23,6 +23,10 @@ function aircraftJson(t) {
         /* TFR1 inside the TFR, TFR2 4 nm south of it flying north at 180 kt, TFR3 over it above the ceiling */
         list.push(live('e00001', 'TFR1    ', RX.lat + 0.9, RX.lon - 0.3, 3000, 90, 100), live('e00002', 'TFR2    ', RX.lat + 0.9 - 0.05 - 4 / 60, RX.lon - 0.3, 3000, 0, 180),
             live('e00003', 'TFR3    ', RX.lat + 0.9, RX.lon - 0.28, 9000, 90, 200));
+        /* OFF1 filed KOKC - KTUL but 70 nm south of that line; LOW1 a jet descending at 3,000 ft 43 nm from a long runway;
+           EMG1 squawking 7700 next to the receiver */
+        list.push(live('e00004', 'OFF1    ', 34.6, -96.5, 33000, 90, 450), Object.assign(live('e00005', 'LOW1    ', 37.2, -99.4, 3000, 180, 200), { category: 'A3', baro_rate: -1200 }),
+            Object.assign(live('f00009', 'EMG1    ', RX.lat + 0.005, RX.lon + 0.005, 8000, 200, 250), { squawk: '7700', category: 'A3' }));
     }
     for (let i = 0; i < 12; i++) {
         list.push({
@@ -71,7 +75,8 @@ const seen = { day: '2023-11-14', aircraft: 321, types: [['B738', 40], ['A320', 
         { hex: 'c0ffee', flight: 'RARE1', type: 'AN2', t: NOW - 3000, live: false, why: ['rare', 'first'] }] };
 /* the FAA (tar1090x-extras' SWIM bridge): TEST3's flight plan, ARR1 confirmed by the tower, and a departure the receiver never heard */
 const flights = { t: NOW, src: 'FAA SWIM',
-    flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'],
+    flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['OFF1', 'e00004', 'B738', 'KOKC', 'KTUL', NOW - 1800, 1, NOW + 600, 0, '', '', ''],
+        ['EMG1', 'f00009', 'A320', 'KDFW', 'KMCI', NOW - 1800, 1, NOW + 3000, 0, '', '', ''],
         ['EXP1', 'b00011', 'PC12', 'KAMA', 'KSWO', NOW - 3600, 1, NOW + 900, 0, '', '', ''], ['EXP2', '', 'C182', 'KICT', 'KSWO', NOW - 600, 1, NOW + 1500, 2, '', '', ''],
         ['EXP3', '', 'SR22', 'KADM', 'KSWO', 0, 0, NOW + 1500, 0, '', '', ''], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
     airports: [['KSWO', 'C', NOW - 600, 'SWO ATIS INFO C 0553Z. 17008KT 3SM BR OVC008 A3001. RWY 17 IN USE.', '17 1800']],
@@ -84,7 +89,7 @@ const faaJson = { t: NOW,
     delays: [['KSWO', 'G', 'Ground delay program, average 45 minutes: low ceilings'], ['KSWO', 'N', 'AD AP CLSD TO NON SKED TRANSIENT GA ACFT'], ['KOKC', 'S', 'Ground stop until 5:30 pm CST: thunderstorms']],
     tfrs: [['6/1111', 'VIP', 'Near Stillwater, OK', NOW - 3600, NOW + 3600, 0, 4999, 1, 'TEMPORARY FLIGHT RESTRICTIONS', box(RX.lat + 0.9, RX.lon - 0.3, 0.05)],
         ['6/2222', 'SECURITY', 'Later, OK', NOW + 7200, NOW + 9000, 0, 3000, 0, '', box(RX.lat - 0.9, RX.lon, 0.05)]] };
-const histFile = (pre) => ({ days: 30, aircraft: Object.fromEntries(['a00000', 'a00001', 'a00002', 'a00003', 'a00004', 'a00005', 'a00006', 'a00007', 'a00008', 'a00009', 'a0000a', 'a0000b', 'f00001', 'f00002']
+const histFile = (pre) => ({ days: 30, aircraft: Object.fromEntries(['a00000', 'a00001', 'a00002', 'a00003', 'a00004', 'a00005', 'a00006', 'a00007', 'a00008', 'a00009', 'a0000a', 'a0000b', 'f00001', 'f00002', 'f00009']
     .filter((h) => h.startsWith(pre)).map((h) => [h, [[NOW - 60, NOW, 'TEST', '', ''], [NOW - 86400, NOW - 82800, 'TEST', 'KOKC', 'KSWO']]])) });
 const compare = { source: 'TestAgg', t: NOW, radius_nm: 100, aggregator: 15, here: 12, only_here: 0,
     missing: [['d00001', 'GONE1', RX.lat + 0.3, RX.lon - 0.3, 9000, 90, 200], ['d00002', 'GONE2', RX.lat - 0.3, RX.lon + 0.2, 4000, 270, 180], ['d00003', '', RX.lat + 0.1, RX.lon + 0.4, 12000, 45, 300]] };
@@ -148,7 +153,7 @@ async function run() {
     assert.ok(+sv('ev') >= 2, 'arrival and departure found: ' + state());
     const evs = sv('evs').split(',');
     assert.ok(served.includes('extras/flights.json'), 'asks for the FAA data');
-    assert.ok(/^2\/5$/.test(sv('swim')), 'five FAA flight plans: ' + sv('swim'));
+    assert.ok(/^2\/7$/.test(sv('swim')), 'seven FAA flight plans: ' + sv('swim'));
     assert.ok(sv('div') === 'TEST3', 'TEST3 is diverting: ' + sv('div'));
     assert.ok(evs.includes('ARR1:A35@KSWO*'), 'ARR1 landed on 35 (confirmed by the FAA): ' + sv('evs'));
     assert.ok(evs.includes('DEP9:D17@KSWO*'), 'a departure only the FAA reported: ' + sv('evs'));
@@ -277,6 +282,20 @@ async function run() {
     assert.ok(served.includes('extras/faa.json'), 'asks for faa.json');
     assert.strictEqual(sv('faa'), '2/3/2', 'three delays and two TFRs: ' + sv('faa'));
     assert.strictEqual(sv('tfr'), 'TFR1:2,TFR2:1', 'TFR1 inside, TFR2 heading in, TFR3 above it: ' + sv('tfr'));
+    assert.strictEqual(sv('odd'), 'OFF1:o,LOW1:l', 'OFF1 off its filed route, LOW1 low far from a long runway: ' + sv('odd'));
+    assert.strictEqual(sv('em'), 'EMG1>KSWO', 'EMG1 pointed at the nearest long runway: ' + sv('em'));
+
+    // clicking a TFR opens its details in the side panel; Esc closes them
+    {
+        const xy = (lat, lon) => Array.from(new Float32Array(X.memory.buffer, X.screen_xy(lat, lon), 2));
+        { const [zx, zy] = xy(RX.lat + 0.9, RX.lon - 0.3); for (let i = 0; i < 4; i++) X.wheel(zx, zy, -300); X.frame(t += 16); }   /* zoom in on it */
+        const [cx, cy] = xy(RX.lat + 0.9 + 0.035, RX.lon - 0.3 - 0.04);   /* inside the TFR, away from its aircraft */
+        assert.ok(cx > 0 && cx < W && cy > 0 && cy < H, 'TFR on screen: ' + cx + ',' + cy);
+        click(cx, cy); X.frame(t += 16);
+        assert.strictEqual(sv('fp'), '2:6/1111', 'the TFR clicked: ' + state());
+        X.key(27, 0); X.frame(t += 16);
+        assert.strictEqual(sv('fp'), '0:-', 'Esc closes it');
+    }
 
     // a pinned airport: its delays, who is cleared to depart, and who is on final
     X.key(68, 0); X.frame(t += 16);
@@ -287,8 +306,11 @@ async function run() {
     assert.ok(/^35:FIN1,FIN2$/.test(sv('fin')), 'FIN1 then FIN2 on final for 35: ' + sv('fin'));
     X.key(27, 0); X.key(27, 0); X.frame(t += 16);
 
-    // an aircraft's earlier flights here, in the info panel
+    // an aircraft's earlier flights here, in the info panel; EMG1 is nearest the centre, and its panel helps
+    X.key(72, 0); X.frame(t += 16);   /* home: centred on the receiver */
     X.key(78, 0); X.frame(t += 16); step(1);
+    assert.strictEqual(sv('sel'), 'f00009', 'EMG1 selected: ' + sv('sel'));
+    assert.ok(/Nearest:\s+KSWO\s+\d+ nm at \d+\u00b0, 7,401 ft runway/.test(info()) && /Filed with the FAA:\s+KDFW - KMCI/.test(info()), 'emergency help:\n' + info());
     assert.ok(served.some((u) => u.startsWith('extras/history/')), 'asks for its history: ' + served.filter((u) => u.startsWith('extras/h')));
     assert.ok(/Seen here: 2 flights in 30 days/.test(info()) && /KOKC - KSWO/.test(info()), 'history in the info panel:\n' + info());
     console.log(`plotter insights tests passed (${sv('ev')} airport events, ${sv('obst')} obstacles, memory ${used.toFixed(1)} MB)`);

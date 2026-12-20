@@ -320,9 +320,10 @@ static int button_at(float x, float y) {
 #include "swim.h"
 #include "faa.h"
 #include "logbook.h"
+#include "emergency.h"
 
 /* text lines for the info panel */
-#define MAXL 30
+#define MAXL 40
 static char lines[MAXL][72];
 static u8 line_font[MAXL];   /* 0 normal, 1 bold, 2 title */
 static u32 line_color[MAXL];
@@ -389,6 +390,15 @@ static void draw_info(double now) {
         sb_s(b, "Squawk  "); sb_s(b, a->squawk[0] ? a->squawk : "n/a");
         if (a->cat[0]) { sb_s(b, "   Category  "); sb_s(b, a->cat); }
         if (a->emergency[0] && !seq(a->emergency, "none")) { b = line_new(1, RGB(200, 0, 0)); sb_s(b, "Emergency: "); sb_s(b, a->emergency); }
+        {   /* in an emergency: the nearest airports it could use, and its filed route (emergency.h) */
+            char el[72]; sb_t eb;
+            for (int i = 0; i < 4; i++) {
+                sb_init(&eb, el, sizeof(el));
+                if (!emerg_text(a, i, &eb)) break;
+                b = line_new(0, RGB(170, 20, 20)); sb_s(b, el);
+            }
+        }
+        { double off = off_route_nm(a); if (off > 0) { b = line_new(0, RGB(150, 110, 0)); sb_s(b, "Off its filed route by "); sb_f(b, off, 0); sb_s(b, " nm ("); sb_s(b, swim_route(a->flight)); sb_c(b, ')'); } }
         if (a->has_pos) {
             if (!compact) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Position  "); sb_f(b, a->lat, 4); sb_s(b, ", "); sb_f(b, a->lon, 4); }
             if (have_rx) {
@@ -499,11 +509,12 @@ static int wrap_text(const char *p, float tw, int fn, int fb) {
 
 /* details of the FIS-B item clicked, word-wrapped under the info panel */
 static void draw_fisb_panel(void) {
-    if (!fsel) return;
+    if (!fsel && !faa_sel) return;
     static dstr_t s;
     s.n = 0;
     if (s.p) s.p[0] = 0;
-    if (!fisb_details(&s) || !s.p) { fsel = 0; return; }
+    if (fsel ? !fisb_details(&s) : !faa_text(&s, faa_sel, faa_sel_idx)) { fsel = 0; faa_sel = 0; return; }
+    if (!s.p) return;
     float u = V.dpr, pad = 10 * u, w = MIN(460 * u, compact ? V.W - 2 * pad : V.W * 0.6f), x0 = pad, y0 = info_y1 + 8 * u;
     float maxh = MIN(V.H - 44 * u, MIN(stats_y0, profile_y0) - 8 * u) - y0;
     if (maxh < 80 * u) return;
@@ -758,6 +769,7 @@ static void render_overlay(void) {
     if (icon_sheet) { draw_icon_sheet(); last_overlay_ms = now_ms; return; }
     view_begin();   /* the replay's aircraft while it is on */
     faa_draw();
+    emerg_draw();
     draw_aggregator(now_ms);
     draw_aircraft(now_ms);
     nui = 0;
@@ -898,8 +910,9 @@ static void click(double x, double y) {
         fhov_kind = 0;
     }
     selected_addr = a ? a->addr : 0;
-    fsel = 0;
+    fsel = 0; faa_sel = 0;
     if (!a) fisb_hit((float)x, (float)y, 1);
+    if (!a && !fsel) faa_click(x, y);   /* a TFR or a delay badge (faa.h) */
     overlay_dirty = 1;
 }
 
@@ -1072,7 +1085,7 @@ static int key_(int code, int ch) {
     }
     case 33: sidebar_scroll(-sb_visible_rows); break;   /* Page Up / Down: the list */
     case 34: sidebar_scroll(sb_visible_rows); break;
-    case 27: if (show_options) show_options = 0; else if (show_board) show_board = 0; else if (rp_on) { rp_on = 0; rp_playing = 0; } else { selected_addr = 0; fsel = 0; } break;   /* Esc */
+    case 27: if (show_options) show_options = 0; else if (show_board) show_board = 0; else if (rp_on) { rp_on = 0; rp_playing = 0; } else { selected_addr = 0; fsel = 0; faa_sel = 0; } break;   /* Esc */
     case 113: icon_sheet = !icon_sheet; break;  /* F2 */
     case 78: {                                  /* N: nearest to the centre */
         ac_t *best = 0; float bd = 1e30f;
@@ -1409,6 +1422,14 @@ float *layout_debug(void) {
     return g;
 }
 
+/* for the tests: where a position is on the screen */
+EXPORT(screen_xy)
+float *screen_xy(double lat, double lon) {
+    static float g[2];
+    g[0] = (float)((merc_x(lon) - V.vx0) * V.scale); g[1] = (float)((merc_y(lat) - V.vy0) * V.scale);
+    return g;
+}
+
 /* for the tests: a line of state, and the info panel's text as last drawn */
 EXPORT(state_debug)
 const char *state_debug(void) {
@@ -1451,6 +1472,11 @@ const char *state_debug(void) {
     sb_s(&b, " faa="); sb_i(&b, faa_state); sb_c(&b, '/'); sb_i(&b, fdl_n); sb_c(&b, '/'); sb_i(&b, tfr_n);
     sb_s(&b, " tfr=");
     { int nt = 0; for (int i = 0; i < nac; i++) { int st = faa_tfr_state(&acs[i]); if (st) { if (nt++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, ':'); sb_i(&b, st); } } }
+    sb_s(&b, " fp="); sb_i(&b, faa_sel); sb_c(&b, ':'); sb_s(&b, faa_sel == 2 ? tfrs[faa_sel_idx].id : faa_sel == 1 ? airports[faa_sel_idx].id : "-");
+    sb_s(&b, " odd=");
+    { int no = 0; for (int i = 0; i < nac; i++) { int o = off_route_nm(&acs[i]) > 0, l = low_far(&acs[i]); if (o || l) { if (no++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, ':'); if (o) sb_c(&b, 'o'); if (l) sb_c(&b, 'l'); } } }
+    sb_s(&b, " em=");
+    { int ne = 0; for (int i = 0; i < nac; i++) if (ac_emergency(&acs[i]) && emerg_nearest(&acs[i])) { if (ne++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, '>'); sb_s(&b, airports[em_ai[0]].id); } }
     sb_s(&b, " ga=");
     { int ng = 0; for (int i = 0; i < nac; i++) if (ga_recent(acs[i].addr)) { if (ng++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
     if (bd_pin >= 0 && ap_ready) {

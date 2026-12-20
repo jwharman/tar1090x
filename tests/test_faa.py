@@ -100,4 +100,11 @@ for k, (d_, h) in enumerate([(4, 1250), (2, 650), (0.5, 150)]):
 at(-0.5, 0, 0, 2100, "b22222", ground=True)
 at(-1.5, elev + 800, 1500, 2160, "b22222")
 assert len(seen) == 1, seen
+
+# ---- the nearest long runways (emergency alerts) ---------------------------------------------
+L = approach.long_runways(os.path.join(HERE, "..", "html"))
+near = approach.nearest(L, 36.17, -97.08, 5000)
+assert [n[0] for n in near] == ["KSWO", "KF22", "KCUH"] and near[0][3] == 7401, near
+assert 200 < near[0][2] < 220 and near[0][1] < 1, "bearing and distance: " + repr(near[0])
+assert all(n[3] >= 3000 for n in approach.nearest(L, 36.17, -97.08, 3000, 10))
 print(f"faa tests passed ({len(rows)} TFR shapes, {len(d)} delays, {len(rws)} runway ends)")

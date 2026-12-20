@@ -21,7 +21,7 @@
  * off yet are its "Departing next" list.
  * Without the service the file is a 404 and nothing changes. */
 
-typedef struct { char cs[9], type[6], from[5], to[5], div[5], route[40]; u32 hex; double arr_t; u8 used, dep_act, arr_act; } swf_t;
+typedef struct { char cs[9], type[6], from[5], to[5], div[5], route[40]; u32 hex; double arr_t; u8 used, dep_act, arr_act; int fa, ta; } swf_t;   /* fa, ta: airports, or -1 */
 #define SWF_N 4096
 static swf_t swf[SWF_N];
 static int swf_count, swim_state;   /* swim_state: 0 not asked, 1 asked, 2 have it, 3 none */
@@ -200,8 +200,10 @@ static void swim_loaded(const char *buf, u32 len) {
                 if (f->from[0] && f->to[0]) { sb_s(&b, f->from); sb_s(&b, " - "); sb_s(&b, f->to); }
                 if (f->route[0] && f->div[0]) { sb_s(&b, " (diverted from "); sb_s(&b, f->div); sb_c(&b, ')'); }
                 /* flight-plan actual times at airports the board covers */
+                f->fa = f->ta = -1;
                 if (ap_ready) {
                     int da = airport_by_id(f->from), aa = airport_by_id(f->to);
+                    f->fa = da; f->ta = aa;
                     if (num[1] == 1 && num[0] > 0 && swim_near(da)) swim_event((u32)da, 2, f->cs, f->hex, f->type, tail[0], num[0]);
                     if (num[3] == 1 && num[2] > 0 && swim_near(aa)) swim_event((u32)aa, 1, f->cs, f->hex, f->type, tail[1], num[2]);
                 }

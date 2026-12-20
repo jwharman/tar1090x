@@ -15,7 +15,11 @@ fetches as `extras/<file>`:
 
 It can also send **alerts** for emergency squawks (7500, 7600, 7700), a watch
 list, go-arounds and FAA diversions to ntfy, a Discord or Slack webhook, or
-email.
+email. An emergency alert also names the three nearest airports the aircraft
+could use (a runway of 5,000 ft or longer for large aircraft, 3,000 ft for
+others) and, with FAA SWIM, its filed route: "RCH123 squawking 7700
+(emergency), C17, 30,000 ft, 60 nm from the receiver at 0°. Nearest: KTIK
+12 nm at 210° (11,600 ft); ... Filed with the FAA: KDOV - KTIK".
 
 Without the service the page still works: those features fall back to what the
 page has seen itself, and the requests for these files get a 404.

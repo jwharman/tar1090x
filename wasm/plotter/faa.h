@@ -21,7 +21,7 @@ typedef struct { int ap; char id[8]; u8 kind; char text[200]; } fdl_t;
 static fdl_t fdl[FDL_N];
 static int fdl_n, fdl_resolved;
 typedef struct {
-    char id[12], type[24], name[96], text[520];
+    char id[12], type[24], name[96], text[1520];
     double from, to; s32 lo, hi; u8 agl; s16 gnd; u8 gnd_set;
     u32 p0, np; float bx0, by0, bx1, by1;   /* mercator */
 } tfr_t;
@@ -222,43 +222,64 @@ static void faa_draw(void) {
     }
 }
 
-/* the hover tooltip over a delay badge or a TFR */
-static int faa_tip(dstr_t *s) {
-    if (!faa_on() || cursor_x < 0) return 0;
+/* what is under a point of the map: 1 a delay badge (idx: airport), 2 a TFR (idx: index), 0 nothing */
+static int faa_hit(double px, double py, int *idx) {
+    if (!faa_on() || px < 0) return 0;
     float u = V.dpr;
-    char line[200]; sb_t b;
     if (V.z >= 5 && !rp_on)
         for (int i = 0; i < fdl_n; i++) {
             const fdl_t *d = &fdl[i];
             if (d->ap < 0 || d->kind == 'N') continue;
             const airport_t *a = &airports[d->ap];
             float x = (float)((merc_x(a->lon) - V.vx0) * V.scale) + 9 * u, y = (float)((merc_y(a->lat) - V.vy0) * V.scale) - 9 * u;
-            if (fabs_(cursor_x - x) > 8 * u || fabs_(cursor_y - y) > 8 * u) continue;
-            sb_init(&b, line, sizeof(line)); sb_s(&b, a->id); sb_s(&b, "  "); sb_s(&b, a->name);
-            ds_line(s, line, "");
-            s->n--; s->p[s->n] = 0;
-            for (int k = 0; k < fdl_n; k++) if (fdl[k].ap == d->ap) ds_line(s, 0, fdl[k].text);
-            ds_line(s, 0, "FAA airport status");
-            return 1;
+            if (fabs_(px - x) <= 8 * u && fabs_(py - y) <= 8 * u) { *idx = d->ap; return 1; }
         }
     double now = rp_on ? rp_t : json_now;
-    float mx = (float)(V.vx0 + cursor_x / V.scale), my = (float)(V.vy0 + cursor_y / V.scale);
-    for (int i = 0; i < tfr_n; i++) {
-        const tfr_t *t = &tfrs[i];
-        int w = tfr_when(t, now);
-        if (!w || !tfr_inside_xy(t, mx, my)) continue;
-        sb_init(&b, line, sizeof(line)); sb_s(&b, "TFR "); sb_s(&b, t->id); sb_s(&b, "  "); sb_s(&b, t->type);
-        ds_line(s, line, t->name);
-        sb_init(&b, line, sizeof(line)); tfr_alts(&b, t); ds_line(s, 0, line);
-        sb_init(&b, line, sizeof(line));
-        if (t->from > 0) { sb_s(&b, w == 2 ? "Since " : "From "); fmt_utc(&b, t->from * 1000, 1); }
-        if (t->to > 0) { sb_s(&b, b.n ? " until " : "Until "); fmt_utc(&b, t->to * 1000, 1); }
-        if (!b.n) sb_s(&b, "Until further notice");
-        ds_line(s, 0, line);
-        if (t->text[0]) ds_line(s, 0, t->text);
+    float mx = (float)(V.vx0 + px / V.scale), my = (float)(V.vy0 + py / V.scale);
+    for (int i = 0; i < tfr_n; i++)
+        if (tfr_when(&tfrs[i], now) && tfr_inside_xy(&tfrs[i], mx, my)) { *idx = i; return 2; }
+    return 0;
+}
+
+/* the details of a badge or a TFR, for the tooltip and the panel a click opens */
+static int faa_text(dstr_t *s, int kind, int idx) {
+    char line[200]; sb_t b;
+    if (kind == 1) {
+        const airport_t *a = &airports[idx];
+        sb_init(&b, line, sizeof(line)); sb_s(&b, a->id); sb_s(&b, "  "); sb_s(&b, a->name);
+        ds_line(s, line, "");
+        s->n--; s->p[s->n] = 0;
+        for (int k = 0; k < fdl_n; k++) if (fdl[k].ap == idx) ds_line(s, 0, fdl[k].text);
+        ds_line(s, 0, "FAA airport status");
         return 1;
     }
-    return 0;
+    if (kind != 2 || idx >= tfr_n) return 0;
+    const tfr_t *t = &tfrs[idx];
+    int w = tfr_when(t, rp_on ? rp_t : json_now);
+    sb_init(&b, line, sizeof(line)); sb_s(&b, "TFR "); sb_s(&b, t->id); sb_s(&b, "  "); sb_s(&b, t->type);
+    ds_line(s, line, t->name);
+    sb_init(&b, line, sizeof(line)); tfr_alts(&b, t); ds_line(s, 0, line);
+    sb_init(&b, line, sizeof(line));
+    if (t->from > 0) { sb_s(&b, w == 2 ? "Since " : "From "); fmt_utc(&b, t->from * 1000, 1); }
+    if (t->to > 0) { sb_s(&b, b.n ? " until " : "Until "); fmt_utc(&b, t->to * 1000, 1); }
+    if (!b.n) sb_s(&b, "Until further notice");
+    ds_line(s, 0, line);
+    if (t->text[0]) ds_line(s, 0, t->text);
+    return 1;
+}
+
+/* the hover tooltip over a delay badge or a TFR (not the one whose details are open) */
+static int faa_sel, faa_sel_idx;   /* clicked: kind as faa_hit, and which */
+static int faa_tip(dstr_t *s) {
+    int idx, k = faa_hit(cursor_x, cursor_y, &idx);
+    if (!k || (k == faa_sel && idx == faa_sel_idx)) return 0;
+    return faa_text(s, k, idx);
+}
+
+/* a click on the map: open the details of what is under it */
+static int faa_click(double x, double y) {
+    faa_sel = faa_hit(x, y, &faa_sel_idx);
+    return faa_sel;
 }
 
 /* the board: the airport's delays, one line each, under its heading */

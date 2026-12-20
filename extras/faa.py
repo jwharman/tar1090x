@@ -131,7 +131,8 @@ def parse_detail(xml):
         lo = dn if lo is None else min(lo, dn)
     text = re.sub(r"^!FDC \S+ \w+ \w\w\.\.", "", txt(root, "txtDescrUSNS") or txt(root, "txtDescrTraditional"))
     return {"name": txt(root, "txtLocalName"), "from": min(eff) if eff else 0,
-            "to": max(exp) if exp else 0, "lo": round(lo or 0), "hi": round(hi), "agl": agl, "text": text[:500]}
+            "to": max(exp) if exp else 0, "lo": round(lo or 0), "hi": round(hi), "agl": agl,
+            "text": text if len(text) <= 1500 else text[:1497].rsplit(" ", 1)[0] + "..."}
 
 
 class Faa:

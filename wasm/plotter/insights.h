@@ -9,7 +9,9 @@ static float stats_y0, info_y1;   /* ui_extra.h, plotter.c */
 static int stats_tab;
 
 /* ---- interesting aircraft ------------------------------------------------------- */
-enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128, IN_DIVERT = 256, IN_HOLD = 512, IN_TFR = 1024, IN_TFRNEAR = 2048, IN_GOAROUND = 4096 };
+enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128, IN_DIVERT = 256, IN_HOLD = 512, IN_TFR = 1024, IN_TFRNEAR = 2048, IN_GOAROUND = 4096, IN_OFFROUTE = 8192, IN_LOWFAR = 16384 };
+static double off_route_nm(const ac_t *a);   /* emergency.h */
+static int low_far(const ac_t *a);
 static int faa_tfr_state(const ac_t *a);   /* faa.h */
 static int ga_recent(u32 addr);          /* airports.h */
 static const char *swim_diverted(const ac_t *a);   /* swim.h */
@@ -30,14 +32,16 @@ static u32 interest_bits(const ac_t *a) {
     if (a->holding && !rp_on) v |= IN_HOLD;
     { int ts = faa_tfr_state(a); if (ts == 2) v |= IN_TFR; else if (ts == 1) v |= IN_TFRNEAR; }
     if (ga_recent(a->addr)) v |= IN_GOAROUND;
+    if (off_route_nm(a) > 0) v |= IN_OFFROUTE;
+    if (low_far(a)) v |= IN_LOWFAR;
     return v;
 }
 
 static void interest_text(sb_t *b, u32 v) {
-    static const char *nm[13] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address", "diverting", "holding or circling",
-                                  "inside a TFR", "heading into a TFR", "went around" };
+    static const char *nm[15] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address", "diverting", "holding or circling",
+                                  "inside a TFR", "heading into a TFR", "went around", "off its filed route", "low, far from an airport" };
     int any = 0;
-    for (int i = 0; i < 13; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
+    for (int i = 0; i < 15; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
 }
 
 /* a small gold star at the icon's top right (called by draw_aircraft) */
@@ -45,11 +49,12 @@ static void interest_mark(const ac_t *a, float x, float y) {
     if (!interest_on) return;
     u32 bits = interest_bits(a);
     if (!bits) return;
-    /* rings: orange diverting, sky blue holding, red in or heading into a TFR, magenta went around */
-    static const u32 ring_bit[4] = { IN_DIVERT, IN_HOLD, IN_TFR | IN_TFRNEAR, IN_GOAROUND };
-    static const u32 ring_col[4] = { RGB(255, 120, 0), RGB(40, 170, 255), RGB(225, 20, 20), RGB(220, 40, 200) };
+    /* rings: orange diverting, sky blue holding, red in or heading into a TFR, magenta went around,
+     * yellow off its filed route or low far from an airport */
+    static const u32 ring_bit[5] = { IN_DIVERT, IN_HOLD, IN_TFR | IN_TFRNEAR, IN_GOAROUND, IN_OFFROUTE | IN_LOWFAR };
+    static const u32 ring_col[5] = { RGB(255, 120, 0), RGB(40, 170, 255), RGB(225, 20, 20), RGB(220, 40, 200), RGB(240, 210, 0) };
     int nr = 0;
-    for (int ring = 0; ring < 4; ring++) {
+    for (int ring = 0; ring < 5; ring++) {
         if (!(bits & ring_bit[ring])) continue;
         float u = V.dpr, r = a->sr + (5 + nr++ * 4) * u, pts[64];
         for (int k = 0; k < 32; k++) { double s, c; sincos_(k * PI / 16, &s, &c); pts[2 * k] = x + r * (float)c; pts[2 * k + 1] = y + r * (float)s; }
@@ -57,7 +62,7 @@ static void interest_mark(const ac_t *a, float x, float y) {
         else acc_stroke(&ACC, pts, 32, 1, 2.2f * u, 0);
         acc_fill(&ACC, FB, ring_col[ring], 1);
     }
-    if (!(bits & ~(u32)(IN_DIVERT | IN_HOLD | IN_TFR | IN_TFRNEAR | IN_GOAROUND))) return;
+    if (!(bits & ~(u32)(IN_DIVERT | IN_HOLD | IN_TFR | IN_TFRNEAR | IN_GOAROUND | IN_OFFROUTE | IN_LOWFAR))) return;
     float u = V.dpr, cx = x + a->sr * 0.8f + 2 * u, cy = y - a->sr * 0.8f - 2 * u, ro = 5.2f * u, ri = 2.2f * u;
     float pts[20];
     for (int k = 0; k < 10; k++) {

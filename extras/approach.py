@@ -19,16 +19,16 @@ import struct
 NEAR_NM = 330
 
 
-def load_runways(html, rx):
-    """[(airport, end ident, threshold lat, lon, unit east, unit north, elevation ft)]
-    for both ends of every runway of 4,000 ft or longer within NEAR_NM of rx"""
+def read_aero(html):
+    """(runways, airports) from aero.bin: runways as (lat1, lon1, lat2, lon2, length ft,
+    end 1, end 2, airport index), airports as (ident, lat, lon, elevation ft)"""
     files = sorted(glob.glob(os.path.join(html, "aero_*.bin")) + glob.glob(os.path.join(html, "aero.bin")), key=os.path.getmtime)
-    if not files or not rx:
-        return []
+    if not files:
+        return [], []
     with open(files[-1], "rb") as f:
         b = f.read()
     if b[:4] != b"AER2":
-        return []
+        return [], []
     n_as, n_rw, n_ap = struct.unpack_from("<III", b, 4)
     o = 16
     for _ in range(n_as):
@@ -52,6 +52,42 @@ def load_runways(html, rx):
         n = b[o]; ident = b[o + 1:o + 1 + n].decode("latin1"); o += 1 + n
         o += 1 + b[o]
         aps.append((ident, lat / 1e5, lon / 1e5, elev))
+    return rws, aps
+
+
+def long_runways(html, min_ft=3000):
+    """[(airport, lat, lon, longest runway ft)] for airports with a runway of min_ft or longer"""
+    rws, aps = read_aero(html)
+    longest = {}
+    for r in rws:
+        if r[7] < len(aps) and r[4] >= min_ft:
+            longest[r[7]] = max(longest.get(r[7], 0), r[4])
+    return [(aps[i][0], aps[i][1], aps[i][2], ft) for i, ft in longest.items()]
+
+
+def nearest(airports, lat, lon, min_ft, n=3):
+    """the n nearest of long_runways() with a runway of min_ft or longer: [(airport, nm, bearing, ft)]"""
+    out = []
+    cl = math.cos(math.radians(lat))
+    for ident, alat, alon, ft in airports:
+        if ft < min_ft or abs(alat - lat) > 4:
+            continue
+        d = math.hypot((alon - lon) * 60 * cl, (alat - lat) * 60)
+        out.append((d, ident, alat, alon, ft))
+    out.sort()
+    res = []
+    for d, ident, alat, alon, ft in out[:n]:
+        brg = math.degrees(math.atan2((alon - lon) * cl, alat - lat)) % 360
+        res.append((ident, d, brg, ft))
+    return res
+
+
+def load_runways(html, rx):
+    """[(airport, end ident, threshold lat, lon, unit east, unit north, elevation ft)]
+    for both ends of every runway of 4,000 ft or longer within NEAR_NM of rx"""
+    rws, aps = read_aero(html)
+    if not rx:
+        return []
     out = []
     for lat1, lon1, lat2, lon2, length, e1, e2, ap in rws:
         if length < 4000 or ap >= len(aps):
