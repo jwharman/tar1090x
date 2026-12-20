@@ -199,6 +199,15 @@ sends:
 On a phone the accuracy figures, turn rate and QNH are left out, and the
 filed route takes at most two lines.
 
+With FAA SWIM, the selected aircraft's **filed route is drawn on the map**: a
+gray dashed line from the departure airport to the destination, through the
+fixes, airways and procedures of the flight plan, with a small gray triangle at
+each fix. From zoom 6.5 the fixes carry their names, and the ones ahead the
+FAA's estimated time. The part behind the aircraft is dimmer. Only the selected
+aircraft's route is drawn; it goes when you close its details. Controllers'
+vectors are not in a flight plan, so near airports the aircraft is often off
+the line.
+
 ## Weather tied to aircraft
 
 With FIS-B on, the info panel and the tooltip of an aircraft add:

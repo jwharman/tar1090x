@@ -133,7 +133,8 @@ async function run() {
             else if (url === 'extras/flights.json') deliver(id, JSON.stringify(flights));
             else if (url === 'extras/faa.json') deliver(id, JSON.stringify(faaJson));
             else if (url === 'extras/routes/f0.json') deliver(id, JSON.stringify({ aircraft: { f00009: ['EMG1', 'KDFW.AKUNA7.BYP..OKM..KMCI',
-                [['OLDFX', NOW - 3600], ['BYP', NOW + 600], ['OKM', NOW + 1500]]] } }));
+                [['OLDFX', NOW - 3600], ['BYP', NOW + 600], ['OKM', NOW + 1500]],
+                [['KDFW', 32.8968, -97.038], ['BYP', 33.9, -97.0], ['OKM', 35.67, -97.1], ['XYZ', 37.0, -96.0], ['KMCI', 39.2976, -94.7139]]] } }));
             else if (url.startsWith('extras/routes/')) deliver(id, null, 404);
             else if (url.startsWith('extras/history/')) deliver(id, JSON.stringify(histFile(url.slice(15, 17))));
             else deliver(id, null, 404);
@@ -331,6 +332,7 @@ async function run() {
                           /ADS-B v2/, /NIC 8  NACp 10  SIL 3/, /By TIS-B: gs track/])
             assert.ok(re.test(it), re + ' in the info panel:\n' + it);
         assert.ok(!/OLDFX/.test(it), 'passed fixes are left out');
+        assert.ok(/ frp=5@2 /.test(state()), 'its route on the map, on the leg after OKM: ' + state().match(/frp=\S+/));
     }
     assert.ok(/Nearest:\s+KSWO\s+\d+ nm at \d+\u00b0, 7,401 ft runway/.test(info()) && /Filed with the FAA:\s+KDFW - KMCI/.test(info()), 'emergency help:\n' + info());
     assert.ok(served.some((u) => u.startsWith('extras/history/')), 'asks for its history: ' + served.filter((u) => u.startsWith('extras/h')));

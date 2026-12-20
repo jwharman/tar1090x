@@ -13,8 +13,9 @@ as <instance>/extras/<file>:
                 seen here for the first time
   compare.json  only when COMPARE_URL is set: what an aggregator sees around the
                 receiver against what this receiver hears
-  routes/xx.json  with FAA SWIM: each aircraft's filed route and the fixes ahead
-                with estimated times, by the first two hex digits
+  routes/xx.json  with FAA SWIM: each aircraft's filed route, the fixes ahead and the route as
+                  points on the map (nasr.py, from the FAA's fixes, airways and procedures),
+                  by the first two hex digits
   flights.json  only when FAA SWIM is set up (swim.py): FAA flight plans,
                 reported arrivals and departures, ATIS, departure clearances
   faa.json      FAA airport delays and temporary flight restrictions (faa.py),
@@ -380,8 +381,21 @@ class Extras:
         """routes/<xx>.json: the FAA's filed route and next fixes for each aircraft, by the
         first two hex digits; only the files that changed are written"""
         shards = {}
+        nasr_ = getattr(self, "nasr", None)
+        cache, used = getattr(self, "route_pts", {}), {}
         for h, v in self.swim.routes().items():
+            if nasr_ and v[1]:   # the route as points on the map, from the FAA's fixes, airways and procedures
+                if v[1] not in cache:
+                    try:
+                        cache[v[1]] = nasr_.resolve(v[1])
+                    except Exception as e:
+                        log("route", v[1], "not placed:", e)
+                        cache[v[1]] = []
+                used[v[1]] = cache[v[1]]
+                if len(used[v[1]]) >= 2:
+                    v = v + [used[v[1]]]
             shards.setdefault(h[:2], {})[h] = v
+        self.route_pts = used if nasr_ and nasr_.points else {}
         os.makedirs(os.path.join(OUT, "routes"), exist_ok=True)
         old = getattr(self, "routes_written", {})
         for k, v in shards.items():
@@ -417,6 +431,12 @@ class Extras:
             log(f"SWIM: {n} flight plans kept from before the restart")
         self.swim.start()
         log("SWIM:", ", ".join(feeds))
+        try:   # the FAA's fixes, airways and procedures, to draw filed routes (nasr.py)
+            import nasr
+            self.nasr = nasr.Nasr(os.path.join(STATE, "nasr"), airports, log, USER_AGENT)
+            threading.Thread(target=self.nasr.run, daemon=True).start()
+        except Exception as e:
+            log("FAA route data:", e)
 
     # state: range per day, the day's counts, type history, aircraft seen before
     def load_state(self):

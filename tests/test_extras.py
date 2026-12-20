@@ -187,6 +187,18 @@ rt = json.load(open(os.path.join(out, "routes", "ae.json")))
 assert rt == {"aircraft": {"ae1234": ["RCH123", "KDOV..J6..KTIK", [["SBY", 1700000000]]]}}, rt
 m = os.path.getmtime(os.path.join(out, "routes", "ae.json")); time.sleep(0.05); x.write_routes()
 assert os.path.getmtime(os.path.join(out, "routes", "ae.json")) == m, "unchanged: not written again"
+class FakeNasr:   # the route placed on the map (nasr.py), once per route text
+    points = {"SBY": 1}
+    calls = 0
+    def resolve(self, text):
+        FakeNasr.calls += 1
+        return [["KDOV", 39.13, -75.47], ["KTIK", 35.41, -97.39]]
+x.nasr = FakeNasr()
+x.write_routes(); x.write_routes()
+rt = json.load(open(os.path.join(out, "routes", "ae.json")))
+assert rt["aircraft"]["ae1234"][3] == [["KDOV", 39.13, -75.47], ["KTIK", 35.41, -97.39]], rt
+assert FakeNasr.calls == 1, "placed once, then kept"
+x.nasr = None
 x.swim = None
 # state survives a restart
 x.save_state()

@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 install -d /usr/local/share/tar1090/extras
 install -m 0755 tar1090x-extras.py /usr/local/share/tar1090/extras/
-install -m 0644 swim.py faa.py approach.py /usr/local/share/tar1090/extras/
+install -m 0644 swim.py faa.py approach.py nasr.py /usr/local/share/tar1090/extras/
 install -m 0755 swim-capture.py /usr/local/share/tar1090/extras/
 # a Python of its own, with the Solace client the FAA SWIM feeds need
 if [[ ! -x /opt/tar1090x-extras-venv/bin/python ]]; then

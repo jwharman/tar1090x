@@ -846,6 +846,7 @@ static void render_overlay(void) {
     if (icon_sheet) { draw_icon_sheet(); last_overlay_ms = now_ms; return; }
     view_begin();   /* the replay's aircraft while it is on */
     faa_draw();
+    filed_draw();
     emerg_draw();
     draw_aggregator(now_ms);
     draw_aircraft(now_ms);
@@ -1562,6 +1563,9 @@ const char *state_debug(void) {
     { int no = 0; for (int i = 0; i < nac; i++) { int o = off_route_nm(&acs[i]) > 0, l = low_far(&acs[i]); if (o || l) { if (no++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, ':'); if (o) sb_c(&b, 'o'); if (l) sb_c(&b, 'l'); } } }
     sb_s(&b, " loit=");
     { int nl = 0; for (int i = 0; i < nac; i++) if (acs[i].loiter_min) { if (nl++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, ':'); sb_i(&b, acs[i].loiter_min); } }
+    sb_s(&b, " frp=");
+    { const ac_t *fa = selected_addr ? ac_find(selected_addr) : 0; int sg = fa ? filed_on_segment(fa) : -1;
+      if (sg >= 0) { sb_i(&b, fr_npt); sb_c(&b, '@'); sb_i(&b, sg); } else sb_c(&b, '-'); }
     sb_s(&b, " em=");
     { int ne = 0; for (int i = 0; i < nac; i++) if (ac_emergency(&acs[i]) && emerg_nearest(&acs[i])) { if (ne++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, '>'); sb_s(&b, airports[em_ai[0]].id); } }
     sb_s(&b, " ga=");

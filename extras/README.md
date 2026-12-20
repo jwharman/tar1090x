@@ -11,7 +11,7 @@ fetches as `extras/<file>`:
 | `compare.json` | **Aircraft only the aggregator sees**, and an aggregator line in the statistics panel (only when the comparison is turned on) |
 | `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, arrivals and departures the FAA reported, the ATIS and departure clearances on the Airports board (only when SWIM is set up) |
 | `faa.json` | **FAA airport delays and TFRs**: ground stops, ground delay programs and delays on the board and as map badges; temporary flight restrictions drawn on the map (public FAA data, no account) |
-| `routes/<xx>.json` | **Filed route and next fixes**: the FAA's filed route and the fixes ahead with estimated times, in the aircraft's details (only when SWIM is set up) |
+| `routes/<xx>.json` | **Filed route and next fixes**: the FAA's filed route and the fixes ahead with estimated times, in the aircraft's details, and the route drawn on the map for the selected aircraft (only when SWIM is set up) |
 | `history/<xx>.json` | **Seen here**: each aircraft's flights at this receiver over the last 30 days, in its details panel |
 
 It can also send **alerts** for emergency squawks (7500, 7600, 7700), a watch
@@ -202,6 +202,25 @@ sudo bash -c 'set -a; . /etc/default/tar1090x-extras; /opt/tar1090x-extras-venv/
 
 (stop the service first, or it shares the messages with the capture).
 
+#### Filed routes on the map
+
+The FAA sends a flight plan's route as text (`KBNA.KRSTA4.OLSIE..IIU..KORD`)
+and its fixes by name. To draw it, the service (`nasr.py`) downloads the FAA's
+own fixes, navaids, airways, departure procedures (SIDs) and arrivals (STARs):
+the public NASR files, about 7 MB, from
+`https://nfdc.faa.gov/webContent/28DaySub/extra/` (no account), once every
+28 days when a new edition takes effect. They are kept in
+`/var/lib/tar1090x-extras/nasr/<edition>/`; older editions are deleted.
+
+It places each part of the route: airports, fixes and navaids by name (where a
+name is used twice, the one near the route), airways between where the flight
+joins and leaves them, procedures along the named transition and the part all
+runways share, navaid radial and distance points (`SSO222025`: 25 nm on the
+222 degree radial of SSO) and latitude/longitude points. A part it cannot place
+(a private waypoint, say) is left out and the line goes straight past it. The
+points go in `routes/<xx>.json`; the page draws them only for the aircraft you
+select.
+
 ### FAA airport status and TFRs
 
 Public FAA data, fetched without an account (`FAA_STATUS`, `FAA_TFR`):
@@ -281,7 +300,8 @@ once per reason per day.
 
 `/var/lib/tar1090x-extras/state.json` (the range history, the day's aircraft,
 30 days of type counts), `known.txt` (every address seen), `swim.json` (FAA
-SWIM data, when set up) and `history/` (each day's flights), saved every
+SWIM data, when set up), `nasr/` (the FAA's fixes, airways and procedures, with
+SWIM) and `history/` (each day's flights), saved every
 5 minutes and when the service stops. `/run/tar1090x-extras/` holds the output
 files.
 
@@ -298,6 +318,7 @@ sudo systemctl restart lighttpd
 
 ```sh
 python3 tests/test_extras.py
+python3 tests/test_nasr.py
 python3 tests/test_swim.py
 python3 tests/test_faa.py
 ```
