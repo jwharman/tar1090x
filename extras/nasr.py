@@ -34,6 +34,7 @@ URL = "https://nfdc.faa.gov/webContent/28DaySub/extra/{date}_{kind}_CSV.zip"
 CYCLE0 = datetime.date(2026, 11, 26)   # an effective date; editions follow every 28 days
 
 RADIAL = re.compile(r"^([A-Z]{2,3})(\d{3})(\d{3})$")
+LATLON_SLASH = re.compile(r"\b(\d{2}(?:\d{2})?[NS])/(\d{3}(?:\d{2})?[EW])\b")
 LATLON = re.compile(r"^(\d{2})(\d{2})?([NS])(\d{3})(\d{2})?([EW])$")
 
 
@@ -240,12 +241,16 @@ class Nasr:
         with self.lock:
             if not self.points:
                 return []
-            toks = [t.split("/")[0] for t in text.strip().split(".")]
+            text = LATLON_SLASH.sub(r"\1\2", text.strip())      # "3705N/10222W" is one point
+            toks = [t.split("/")[0] for t in text.split(".")]
             toks = [t for t in toks if t]                     # ".." (direct) and "/" (vectors) leave no token
-            out = []
+            out, unsure = [], set()   # unsure: indexes of names found in more than one place
 
             def add(p):
                 if p and (not out or out[-1][0] != p[0]):
+                    base = RADIAL.match(p[0])
+                    if len(self.points.get(base.group(1) if base and p[0] not in self.points else p[0], ())) > 1:
+                        unsure.add(len(out))
                     out.append([p[0], round(p[1], 4), round(p[2], 4)])
 
             near = None
@@ -271,10 +276,11 @@ class Nasr:
                 add(self.point(tok, last))
             if dest and dest in self.airports and (not out or out[-1][0] != dest):
                 add([dest, self.airports[dest][0], self.airports[dest][1]])
-            # drop points that jump far off the line (a name placed wrongly)
+            # drop points that jump far off the line: a name found in several places, placed wrongly
+            # (a name found once is where it is: an out-and-back route turns at it)
             keep = []
             for i, p in enumerate(out):
-                if 0 < i < len(out) - 1:
+                if 0 < i < len(out) - 1 and i in unsure:
                     a, b = keep[-1] if keep else out[i - 1], out[i + 1]
                     if nm_between(a[1:], p[1:]) + nm_between(p[1:], b[1:]) > 3 * nm_between(a[1:], b[1:]) + 150:
                         continue

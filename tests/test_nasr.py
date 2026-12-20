@@ -91,6 +91,15 @@ def main():
         assert 85 < brg < 95, ("090 true from 080 magnetic", brg)
         assert pts[2][0] == "3510N09712W" and abs(pts[2][1] - 35.1667) < 1e-3 and abs(pts[2][2] + 97.2) < 1e-3, pts[2]
 
+        # a latitude/longitude written with a slash, after an unknown part ("./.")
+        pts = n.resolve("KBNA./.3705N/10222W..IIU..KORD/0007")
+        assert [p[0] for p in pts] == ["KBNA", "3705N10222W", "IIU", "KORD"], pts
+        assert abs(pts[1][1] - 37.0833) < 1e-3 and abs(pts[1][2] + 102.3667) < 1e-3, pts[1]
+
+        # an out-and-back: the turning point is kept, though it is far from both ends
+        pts = n.resolve("KBNA./.VOR002005..KBNA")
+        assert [p[0] for p in pts] == ["KBNA", "VOR002005", "KBNA"], pts
+
         # names it cannot place are left out; the destination is added when the text has none
         pts = n.resolve("KBNA..NOSUCH..OLSIE", dest="KORD")
         assert [p[0] for p in pts] == ["KBNA", "OLSIE", "KORD"], pts
