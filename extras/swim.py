@@ -6,7 +6,9 @@ SWIM_<FEED>_URL, _VPN, _USER, _QUEUE and _PASSWORD:
 
   FDPS   SFDPS Flight FIXM: flight plans (callsign, aircraft type and
          address, origin, destination) with actual departure and arrival times,
-         and diversions (a flight in the air given a new destination airport)
+         and diversions (a flight in the air given a new destination airport, from the same
+         origin; the next leg under the same callsign, such as the return from an out-and-back
+         from a hub, is a new flight, not a diversion)
   STDDS  SMES surface movement events (landings and take-offs with the
          runway, at airports with surface radar), TDES tower departure
          events (departure clearances: the aircraft, its gate, departure
@@ -167,6 +169,21 @@ class Swim:
             self.events[key] = {"ap": ap, "kind": kind, "cs": cs, "hex": hexid, "type": typ, "rwy": rwy,
                                 "t": t, "other": other, "src": src}
 
+    def new_leg(self, f, gufi, dep_ap, arr_ap, dep_rpt, now):
+        """is this message about a later flight under the same callsign than the one f holds?"""
+        if gufi and f.get("gufi") and gufi != f["gufi"]:
+            return True                                    # the FAA's own id for the flight differs
+        if dep_ap and f["from"] and dep_ap != f["from"]:
+            return True                                    # leaving from somewhere else: the next leg
+        if f["arr_act"] or (f["arr_t"] and now - f["arr_t"] > 1800 and f["dep_act"]):
+            return True                                    # the last one landed (or should have, 30 min ago)
+        if dep_rpt is not None and f["dep_act"]:
+            act = find(dep_rpt, "runwayTime", "actual")
+            t = iso_t(act.get("time")) if act is not None and act.get("time") else 0
+            if t and abs(t - f["dep_t"]) > 1800:
+                return True                                # a different takeoff
+        return False
+
     def keep_sample(self, kind, body):
         if not self.samples or self.saved.get(kind, 0) >= 5:
             return
@@ -200,20 +217,26 @@ class Swim:
                     lat, lon = (float(v) for v in pos.text.split()[:2])
                 except ValueError:
                     pass
+            g = find(fl, "gufi")
+            gufi = (g.text or "").strip() if g is not None else ""
             with self.lock:
                 f = self.flights.get(cs)
+            if f and self.new_leg(f, gufi, dep_ap, arr_ap, child(dep, "runwayPositionAndTime") if dep is not None else None, now):
+                f = None   # the next flight under this callsign: start afresh
             relevant = self.near_airport(dep_ap) or self.near_airport(arr_ap) or (lat is not None and self.near(lat, lon)) or f
             if not relevant:
                 continue
             f = f or {"cs": cs, "hex": "", "type": "", "from": "", "to": "", "dep_t": 0, "dep_act": 0, "arr_t": 0, "arr_act": 0,
                       "div": "", "div_t": 0}
+            if gufi:
+                f["gufi"] = gufi
             st = find(fl, "flightStatus")
             status = (st.get("fdpsFlightStatus") or "") if st is not None else ""
             if status:
                 f["status"] = status
             # a diversion: the destination of a flight in the air changes from one airport to another
             if f["dep_act"] and not f["arr_act"] and f["to"] and arr_ap and arr_ap != f["to"] \
-                    and arr_ap in self.airports and f["to"] in self.airports:
+                    and dep_ap and dep_ap == f["from"] and arr_ap in self.airports and f["to"] in self.airports:
                 if arr_ap == f["div"]:
                     f["div"], f["div_t"] = "", 0             # back to the first destination
                 elif not f["div"]:
@@ -457,7 +480,7 @@ class Swim:
     # ---- kept across restarts ----------------------------------------------------------------
     def save(self, path):
         with self.lock:
-            st = {"t": time.time(), "flights": self.flights, "events": list(self.events.values()),
+            st = {"v": 2, "t": time.time(), "flights": self.flights, "events": list(self.events.values()),
                   "atis": [[k[0], k[1], v] for k, v in self.atis.items()],
                   "rvr": {ap: [rw, t] for ap, (rw, t) in self.rvr.items()},
                   "cleared": [[k[0], k[1], v] for k, v in self.cleared.items()]}
@@ -481,6 +504,8 @@ class Swim:
         with self.lock:
             for cs, f in st.get("flights", {}).items():
                 if now - f.get("seen", 0) <= KEEP_FLIGHT_S:
+                    if st.get("v", 1) < 2:
+                        f["div"], f["div_t"] = "", 0   # found before return legs were told apart: not trusted
                     self.flights[cs] = f
             for e in st.get("events", []):
                 if now - e.get("t", 0) <= KEEP_EVENT_S:

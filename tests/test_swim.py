@@ -38,6 +38,28 @@ assert any("SWA615 diverting to KTUL" in m for m in logs), logs
 assert diverts == [("SWA615", "KOKC", "KTUL")], diverts
 logs.clear()
 
+# the next leg under the same callsign (the return of an out-and-back from a hub) is a new flight, not a diversion
+FL = read("fdps_flight.xml")
+back = FL.replace('arrivalPoint="KOKC"', 'arrivalPoint="KBNA"').replace('departurePoint="KBNA"', 'departurePoint="KTUL"') \
+         .replace('<actual time="2026-12-19T05:21:00Z"/>', '<actual time="2026-12-19T06:50:00Z"/>')
+s.fdps(back, {"FDPS_DataType": "FlightFIXM"})
+f = [x for x in s.snapshot()["flights"] if x[0] == "SWA615"][0]
+assert f[3:5] == ["KTUL", "KBNA"] and f[11] == "" and len(diverts) == 1, ("return leg, no diversion", f, diverts)
+# with the same origin but a new FAA flight id: also a new flight
+s.fdps(FL.replace('<flightStatus', '<gufi codeSpace="urn:uuid">aaaa</gufi><flightStatus', 1), {"FDPS_DataType": "FlightFIXM"})
+s.fdps(FL.replace('<flightStatus', '<gufi codeSpace="urn:uuid">bbbb</gufi><flightStatus', 1).replace('arrivalPoint="KOKC"', 'arrivalPoint="KTUL"'),
+       {"FDPS_DataType": "FlightFIXM"})
+assert len(diverts) == 1, ("another flight id is another flight", diverts)
+# and a real diversion of that flight still counts
+s.fdps(FL.replace('<flightStatus', '<gufi codeSpace="urn:uuid">bbbb</gufi><flightStatus', 1).replace('arrivalPoint="KOKC"', 'arrivalPoint="KICT"'),
+       {"FDPS_DataType": "FlightFIXM"})
+assert diverts[-1] == ("SWA615", "KTUL", "KICT"), diverts
+# put SWA615 back as it was for what follows
+s.flights.pop("SWA615")
+s.fdps(FL, {"FDPS_DataType": "FlightFIXM"})
+s.fdps(FL.replace('arrivalPoint="KOKC"', 'arrivalPoint="KTUL"'), {"FDPS_DataType": "FlightFIXM"})
+diverts.clear(); logs.clear(); s.events.clear()
+
 # a landing reported by surface movement, with its runway
 s.stdds(read("smes.xml"), {"mex": "SMES"})
 ev = s.snapshot()["events"]
