@@ -190,6 +190,8 @@ sends:
 - Speed and track; **air data**: indicated and true airspeed, Mach; **wind and
   temperatures** (readsb works these out from the air data: wind, OAT, TAT);
   **heading** magnetic and true, roll and turn rate.
+- With FAA TFMS, a red **EDCT** line: the departure time a delay program gave a
+  flight still on the ground.
 - Squawk, category, emergency; position and distance.
 - Where it came from: ADS-B (with its version), ADS-R, TIS-B, MLAT or Mode S,
   signal and age; the position **integrity and accuracy** figures (NIC, NACp,

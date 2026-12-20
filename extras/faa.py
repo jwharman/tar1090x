@@ -142,6 +142,7 @@ class Faa:
         self.airports, self.rx, self.log, self.write, self.ua = airports, rx, log, write, ua
         self.do_status, self.do_tfrs = status, tfrs
         self.delays, self.tfrs = [], []
+        self.extra = None   # a callable giving more delays: TFMS programs from swim.py
         self.details = {}          # id -> (last modified, details)
         self.errors = {}
 
@@ -214,7 +215,14 @@ class Faa:
         self.tfrs = rows
 
     def snapshot(self):
-        return {"t": round(time.time()), "delays": self.delays, "tfrs": self.tfrs}
+        delays = list(self.delays)
+        if self.extra:   # TFMS ground stops and delay programs (swim.py), where the status page has none
+            have = {(d[0], d[1]) for d in delays}
+            try:
+                delays += [d for d in self.extra() if (d[0], d[1]) not in have]
+            except Exception as e:
+                self.log(f"FAA: TFMS programs not added: {e}")
+        return {"t": round(time.time()), "delays": delays, "tfrs": self.tfrs}
 
     def run(self):
         last_status = last_tfr = 0

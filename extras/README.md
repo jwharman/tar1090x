@@ -156,8 +156,26 @@ authority for routes and for arrivals and departures:
   clearances: the aircraft, its gate, its departure procedure (read from the
   clearance text, "CLEARED TRUPR3 DEPARTURE") and destination. A pinned
   airport lists the aircraft cleared and not yet seen taking off.
-- **Kept across restarts.** Flight plans, reported movements, the ATIS and
-  clearances are saved to `/var/lib/tar1090x-extras/swim.json` every
+- **TFMS** (Traffic Flow Management, optional):
+  - **Flight data**: the FAA's latest departure and arrival estimates
+    (metered times included), actual departure and arrival times, and
+    flights to and from nearby airports before they reach FDPS airspace.
+    A **controlled departure time (EDCT)** from a delay program shows in red
+    on the aircraft's details as `EDCT  22:07Z`.
+  - **Flow data**: ground stops and ground delay programs at nearby airports
+    as the FAA issues them, with average and longest delay and the number of
+    flights held. They join the airport status (badges on the map, the
+    board) marked `[TFMS]`, where the public status page has none. Each
+    nearby airport's **runways in use, arrival/departure rates and IMC/VMC**
+    lead its line on the Airports board: `Arr 17L/18R  Dep 17R/18L  rates 60/48  IMC`.
+- **Only the receiver's area.** The feeds can send the whole country. A
+  message is read only when one of its flights departs from or arrives at an
+  airport within 330 nm, is reported within 330 nm (passing over), or is a
+  flight already followed; the rest are passed over before they are parsed.
+  The log says every 15 minutes how many messages each feed sent and how many
+  were passed over.
+- **Kept across restarts.** Flight plans, reported movements, the ATIS,
+  clearances, TFMS programs and runway configurations are saved to `/var/lib/tar1090x-extras/swim.json` every
   5 minutes and when the service stops, so after a restart the board does not
   start empty.
 
@@ -167,16 +185,19 @@ Setting it up:
    FAA approves accounts by hand).
 2. Create subscriptions. Useful ones:
    - **SFDPS**, Flight data (FIXM), for the en-route centres (ARTCCs) around
-     the receiver, for example ZFW, ZKC and ZME for Oklahoma.
+     the receiver, for example ZFW, ZKC and ZME for Oklahoma, or all of them
+     (the service keeps only what concerns the receiver's area).
    - **STDDS**, with SMES (surface movement events) for airports with
      surface radar, TDES (tower departure events, which also carry the
      digital ATIS) and airport data (for runway visual range) for your
      airports. Terminal tracks (TAIS) and ASDE-X surface positions are not
-     used and only cost bandwidth.
+     read yet (the service keeps a few examples of them).
+   - **TFMS**, R14 Flight Data and R14 Flow Data (and Status): the URL is
+     `tcps://ems4.swim.faa.gov:55443`, VPN `TFMS`.
 3. Each subscription's **Connection details** give a URL
    (`tcps://ems...swim.faa.gov:55443`), a message VPN, a user name, a queue and
-   a password. Put them in `/etc/default/tar1090x-extras` as `SWIM_FDPS_*` and
-   `SWIM_STDDS_*`. Put the password in yourself, without it showing on screen
+   a password. Put them in `/etc/default/tar1090x-extras` as `SWIM_FDPS_*`,
+   `SWIM_STDDS_*` and `SWIM_TFMS_*`. Put the password in yourself, without it showing on screen
    or in your shell history:
 
    ```sh

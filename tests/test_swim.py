@@ -130,4 +130,43 @@ r = s.routes()
 assert r["a6b4c3"][:2] == ["SKW4698", "KBNA.KRSTA4.OLSIE..IIU..HEVAN..BONNT.VEECK5.KORD/2241"], r
 assert [w[0] for w in r["a6b4c3"][2]] == ["KBNA", "CERAH", "KRSTA", "OLSIE", "IIU"], r
 assert r["a6b4c3"][2][1][1] == T("2026-12-20T21:31:00"), r["a6b4c3"][2]
+import time  # noqa: E402
+# a nationwide feed: messages about flights far away are passed over before parsing
+far = '<flight><departure departurePoint="KSEA"/><arrival arrivalPoint="KPDX"/><flightIdentification aircraftIdentification="ASA1"/><pos>45.6 -122.6</pos></flight>'
+assert not s.fdps_concerns(far)
+assert s.fdps_concerns(far.replace("KPDX", "KOKC")), "arriving near the receiver"
+assert s.fdps_concerns(far.replace("45.6 -122.6", "35.9 -97.1")), "passing over"
+assert s.fdps_concerns(far.replace("ASA1", "SKW4698")), "a flight already followed"
+# TFMS (real messages): FAA estimates, metered and actual times, a cancellation that is only a
+# timeout, a ground stop and an airport's runways and rates
+t = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+t.near_airport = lambda a: a in aps   # all of them, for this test
+for k in ("FlightTimes_1", "departureInformation_1", "arrivalInformation_1", "flightPlanCancellation_1", "GS_1", "APTC_1"):
+    t.tfms(read(f"tfms_{k}.xml"), {})
+f = t.flights["ENY3714"]
+assert (f["from"], f["to"], f["type"], f["dep_act"]) == ("KBHM", "KDFW", "E170", 0), f
+assert f["dep_t"] == T("2026-12-20T22:07:38") and f["arr_t"] == T("2026-12-20T23:40:38"), f
+assert t.flights["EJA513"]["dep_t"] == T("2026-12-20T21:58:00") and not t.flights["EJA513"]["dep_act"]
+y = t.flights["YEL12"]
+assert y["arr_act"] == 1 and y["arr_t"] == T("2026-12-20T21:50:00") and y["dep_act"] == 1, y
+assert ("KMEM", "A", "YEL12") in t.events and t.events[("KMEM", "A", "YEL12")]["src"] == "TFMS"
+assert "DAL939" not in t.flights, "a flight plan dropped on a timeout is not a cancelled flight"
+g = t.programs[("KSEA", "S")]
+assert g["n"] == 8 and g["end"] == T("2026-12-20T22:45:00") and g["avg"] == "29.1", g
+g["end"] = time.time() + 3600
+d = t.delays()
+assert d[0][:2] == ["KSEA", "S"] and "Ground stop until" in d[0][2] and "8 flights" in d[0][2] and "29 min" in d[0][2], d
+assert t.aptc["KPDX"] == {"arr": "10L/10R", "dep": "10L/10R", "aar": "36", "adr": "36", "wx": "IMC", "t": T("2026-12-20T13:49:00")}, t.aptc
+t.aptc["KPDX"]["t"] = time.time()
+assert ["KPDX", "", 0, "", "", "Arr 10L/10R  Dep 10L/10R  rates 36/36  IMC"] in t.snapshot()["airports"], t.snapshot()["airports"]
+# a controlled departure time (EDCT) from a delay program
+t.tfms(read("tfms_FlightTimes_1.xml").replace('etdType="METERED"', 'etdType="CONTROLLED"'), {})
+row = [r for r in t.snapshot()["flights"] if r[0] == "ENY3714"][0]
+assert row[12] == T("2026-12-20T22:07:38"), row
+# kept across a restart
+t.save(path)
+t2 = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+t2.load(path)
+assert t2.programs.keys() == t.programs.keys() and t2.aptc == t.aptc
+assert not logs, logs
 print(f"swim tests passed ({len(aps)} airports)")

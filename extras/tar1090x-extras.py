@@ -287,6 +287,8 @@ class Extras:
         if self.rx is None:
             self.read_receiver()
         self.faa = faa.Faa(swim.load_airports(HTML), lambda: self.rx, log, write_json, USER_AGENT, FAA_STATUS, FAA_TFR)
+        if self.swim and "TFMS" in swim.configured():   # TFMS ground stops and delay programs too
+            self.faa.extra = self.swim.delays
         self.faa.start()
 
     def start_goarounds(self):

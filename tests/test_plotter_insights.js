@@ -86,8 +86,8 @@ const flights = { t: NOW, src: 'FAA SWIM',
     flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['OFF1', 'e00004', 'B738', 'KOKC', 'KTUL', NOW - 1800, 1, NOW + 600, 0, '', '', ''],
         ['EMG1', 'f00009', 'A320', 'KDFW', 'KMCI', NOW - 1800, 1, NOW + 3000, 0, '', '', ''],
         ['EXP1', 'b00011', 'PC12', 'KAMA', 'KSWO', NOW - 3600, 1, NOW + 900, 0, '', '', ''], ['EXP2', '', 'C182', 'KICT', 'KSWO', NOW - 600, 1, NOW + 1500, 2, '', '', ''],
-        ['EXP3', '', 'SR22', 'KADM', 'KSWO', 0, 0, NOW + 1500, 0, '', '', ''], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
-    airports: [['KSWO', 'C', NOW - 600, 'SWO ATIS INFO C 0553Z. 17008KT 3SM BR OVC008 A3001. RWY 17 IN USE.', '17 1800']],
+        ['EXP3', '', 'SR22', 'KADM', 'KSWO', 0, 0, NOW + 1500, 0, '', '', '', NOW + 900], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
+    airports: [['KSWO', 'C', NOW - 600, 'SWO ATIS INFO C 0553Z. 17008KT 3SM BR OVC008 A3001. RWY 17 IN USE.', '17 1800', 'Arr 17  Dep 17  rates 12/12  IMC']],
     events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KOKC', 'D', 'DEP1', '', '', '', NOW - 400, 'KDFW', 'FDPS'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']],
     /* cleared to depart: CLR1 is waiting; DEP9 has gone */
     cleared: [['KSWO', 'CLR1', 'C172', 'KOKC', NOW - 120, 'A3', 'no SID'], ['KSWO', 'DEP9', 'BE58', 'KTUL', NOW - 900, '', '']] };
@@ -192,7 +192,8 @@ async function run() {
     type('swo'); X.key(13, 0); X.frame(t += 16);
     assert.strictEqual(sv('pin'), 'KSWO', 'Enter pins it: ' + state());
     assert.strictEqual(sv('due'), '1', 'EXP1 arriving next; EXP2 cancelled, EXP3 not airborne: ' + state());
-    assert.strictEqual(sv('atis'), '1:KSWO/C/rvr', 'the ATIS and a low runway visual range: ' + state());
+    assert.strictEqual(sv('atis'), '1:KSWO/C/rvr/cfg', 'the ATIS, a low runway visual range and the TFMS runway configuration: ' + state());
+    assert.strictEqual(sv('edct'), 'EXP3', 'a TFMS controlled departure time for a flight still on the ground: ' + state());
     assert.strictEqual(sv('bh').split(',').length, 1, 'only the pinned airport: ' + sv('bh'));
     assert.ok(+sv('board').split('/')[1] >= 2, 'its movements listed: ' + sv('board'));
     assert.ok(/&ba=KSWO/.test(stored.at(-1)), 'pin saved: ' + stored.at(-1));

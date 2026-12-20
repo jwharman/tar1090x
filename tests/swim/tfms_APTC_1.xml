@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?><ds:tfmDataService xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ds="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:fcm="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:nxce="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:fce="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:frt="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:fi="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:fm2="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xsi:schemaLocation="urn:us:gov:dot:faa:atm:tfm:tfmdataservice TFMData_Service.xsd"><ds:fiOutput><fi:fiMessage refresh="RFRS" sensitivity="A" destinationCodes="ALL" sourceFacility="PDX" sourceTimeStamp="2026-12-20T13:51:05Z" msgType="APTC">
+<fi:airportConfigMessage>
+   <fcm:eventTime>2026-12-20T13:49:00Z</fcm:eventTime>
+   <fcm:entryTime>2026-12-20T13:50:00Z</fcm:entryTime>
+   <fcm:facility>PDX</fcm:facility>
+   <fcm:airport>PDX</fcm:airport>
+   <fcm:arrRunwayConf>10L/10R</fcm:arrRunwayConf>
+   <fcm:depRunwayConf>10L/10R</fcm:depRunwayConf>
+   <fcm:arrRate>36</fcm:arrRate>
+   <fcm:depRate>36</fcm:depRate>
+   <fcm:updateTime>2026-12-20T13:49:00Z</fcm:updateTime>
+   <fcm:weather>IMC</fcm:weather>
+   <fcm:stratAar>36</fcm:stratAar>
+   <fcm:aarAdjust> </fcm:aarAdjust>
+   <fcm:dynArrEnteredOnPanel>1</fcm:dynArrEnteredOnPanel>
+   <fcm:adrEnteredOnPanel>1</fcm:adrEnteredOnPanel>
+   <fcm:airportInFile>0</fcm:airportInFile>
+   <fcm:arrUserSpecified>0</fcm:arrUserSpecified>
+   <fcm:depUserSpecified>0</fcm:depUserSpecified>
+   <fcm:remarksGroupColor>0</fcm:remarksGroupColor>
+   <fcm:enteringFacility>PDX</fcm:enteringFacility>
+   <fcm:remarks> </fcm:remarks>
+</fi:airportConfigMessage></fi:fiMessage></ds:fiOutput></ds:tfmDataService>

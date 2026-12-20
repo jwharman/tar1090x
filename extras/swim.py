@@ -137,7 +137,11 @@ class Swim:
         self.events = {}      # (airport, kind, callsign) -> dict
         self.counts = {}
         self.connected = {}
-        self.tfms_kinds, self.tfms_logged = {}, 0
+        self.stats_logged = {}
+        self.skipped = {}      # messages passed over as not about the receiver's area, by feed
+        self.stdds_kinds = {}  # STDDS message kinds not read, counted
+        self.aptc = {}        # airport -> {"arr", "dep", "aar", "adr", "wx", "t"}: runways in use and rates (TFMS)
+        self.programs = {}    # (airport, "S" | "G") -> ground stop or delay program (TFMS)
 
     # ---- what is kept -----------------------------------------------------------------------
     def near(self, lat, lon):
@@ -162,7 +166,7 @@ class Swim:
                 # a runway report beats a flight-plan time; keep the first take-off and the landing
                 if rwy and not e["rwy"]:
                     e["rwy"] = rwy
-                if src in ("SMES", "TDES") and e["src"] == "FDPS":
+                if src in ("SMES", "TDES") and e["src"] in ("FDPS", "TFMS"):
                     e["t"], e["src"] = t, src
                 e["hex"] = e["hex"] or hexid
                 e["type"] = e["type"] or typ
@@ -198,7 +202,12 @@ class Swim:
 
     # ---- SFDPS Flight FIXM -------------------------------------------------------------------
     def fdps(self, body, props):
-        if props.get("FDPS_DataType", "FlightFIXM") != "FlightFIXM" or "<flight" not in body:
+        dt = props.get("FDPS_DataType", "FlightFIXM")
+        if dt != "FlightFIXM" or "<flight" not in body:
+            self.keep_sample("fdps_" + (dt or "none")[:30], body)   # general messages, airspace: examples kept
+            return
+        if not self.fdps_concerns(body):
+            self.skipped["FDPS"] = self.skipped.get("FDPS", 0) + 1
             return
         root = ET.fromstring(body)
         msgs = [m for m in root.iter() if local(m.tag) == "flight"]
@@ -293,23 +302,175 @@ class Swim:
                 self.add_event(f["to"], "A", cs, f["hex"], f["type"], "", f["arr_t"], f["from"], "FDPS")
 
     # ---- TFMS: flight data (times, estimates) and flow data (programs) ----------------------
+    def ap_id(self, code):
+        """an airport as the plotter names it: TFMS flow messages use "SEA" for KSEA"""
+        code = (code or "").strip()
+        if len(code) == 3 and "K" + code in self.airports:
+            return "K" + code
+        return code
+
     def tfms(self, body, props):
-        """for now: examples of each kind of message, kept in the samples folder, and a
-        count of the kinds in the log, to write the reader against"""
-        kind = ""
+        """TFMS R14: flight messages (fltdMessage) give the FAA's departure and arrival
+        estimates, controlled departure times and actual times, also for flights not yet
+        in FDPS airspace; flow messages (fiMessage) give ground stops and delay programs
+        and airport runway configurations and rates"""
+        if "<fdm:fltdMessage" in body or "fltdMessage" in body[:3000]:
+            return self.tfms_flights(body)
         m = re.search(r'msgType="([A-Za-z_]+)"', body[:4000])
-        if m:
-            kind = m.group(1)
-        else:
-            m = re.search(r"<(?:[A-Za-z0-9_]+:)?([A-Za-z_]+)[ >]", body[body.find("<", body.find("?>") + 2 if "?>" in body else 0):][:400])
-            kind = m.group(1) if m else "unknown"
-        kind = "tfms_" + kind[:40]
-        self.tfms_kinds[kind] = self.tfms_kinds.get(kind, 0) + 1
-        self.keep_sample(kind, body)
+        kind = m.group(1) if m else ""
+        if kind in ("GS", "GDP", "APTC") or kind.endswith("_CNX"):
+            return self.tfms_flow(kind, body)
+        self.keep_sample("tfms_" + (kind or "unknown")[:40], body)
+
+    def tfms_flights(self, body):
         now = time.time()
-        if now - self.tfms_logged > 600:
-            self.tfms_logged = now
-            self.log("SWIM TFMS: " + ", ".join(f"{k[5:]} {v}" for k, v in sorted(self.tfms_kinds.items(), key=lambda x: -x[1])[:20]))
+        # most messages are about flights far away: look at the airports first, without parsing
+        if not any(self.near_airport(self.ap_id(a)) for a in re.findall(r'(?:arrArpt|depArpt)="([A-Z0-9]+)"', body)) \
+                and not any(cs in self.flights for cs in re.findall(r'acid="([A-Z0-9]+)"', body)):
+            self.skipped["TFMS"] = self.skipped.get("TFMS", 0) + 1
+            return
+        root = ET.fromstring(body)
+        for fm in root.iter():
+            if local(fm.tag) != "fltdMessage":
+                continue
+            mt = fm.get("msgType", "")
+            if mt in ("trackInformation", "boundaryCrossingUpdate", "oceanicReport"):
+                continue   # positions: the receiver has its own
+            cs = (fm.get("acid") or "").strip()
+            dep_ap, arr_ap = self.ap_id(fm.get("depArpt")), self.ap_id(fm.get("arrArpt"))
+            if not cs:
+                continue
+            with self.lock:
+                f = self.flights.get(cs)
+            g = find(fm, "gufi")
+            tg = (g.text or "").strip() if g is not None else ""
+            if f and ((tg and f.get("tgufi") and tg != f["tgufi"]) or (dep_ap and f["from"] and dep_ap != f["from"])
+                      or (f["arr_act"] and now - f["arr_t"] > 1800)):
+                f = None   # the next flight under this callsign
+            if not f:
+                if not (self.near_airport(dep_ap) or self.near_airport(arr_ap)) or mt == "flightPlanCancellation":
+                    continue
+                f = {"cs": cs, "hex": "", "type": "", "from": dep_ap, "to": arr_ap, "dep_t": 0, "dep_act": 0, "arr_t": 0,
+                     "arr_act": 0, "div": "", "div_t": 0}
+            if tg:
+                f["tgufi"] = tg
+            f["from"] = f["from"] or dep_ap
+            f["to"] = f["to"] or arr_ap
+            if mt == "flightPlanCancellation":
+                if "TIMEOUT" not in fm.get("fdTrigger", "") and not f["dep_act"]:
+                    f["status"] = "CANCELLED"
+            typ = find(fm, "aircraftModel")
+            if typ is None:
+                typ = find(fm, "flightAircraftSpecs")
+            if typ is not None and typ.text and not f["type"]:
+                f["type"] = typ.text.strip()[:5]
+            for el in fm.iter():
+                tag = local(el.tag)
+                if tag in ("etd", "eta"):
+                    t = iso_t(el.get("timeValue"))
+                    kind = el.get(tag + "Type", "")
+                    if not t:
+                        continue
+                    k = "dep" if tag == "etd" else "arr"
+                    if kind == "ACTUAL":
+                        f[k + "_t"], f[k + "_act"] = t, 1
+                    elif not f[k + "_act"] and (kind != "SCHEDULED" or not f[k + "_t"]):
+                        f[k + "_t"] = t
+                    if tag == "etd" and kind == "CONTROLLED":
+                        f["edct"] = t            # an EDCT: the time a delay program gave it
+                elif tag in ("timeOfDeparture", "timeOfArrival") and el.text and el.get("estimated") == "false":
+                    k = "dep" if tag == "timeOfDeparture" else "arr"
+                    f[k + "_t"], f[k + "_act"] = iso_t(el.text.strip()), 1
+            f["seen"] = now
+            f["tfms"] = 1
+            with self.lock:
+                self.flights[cs] = f
+            if f["dep_act"] and f["dep_t"]:
+                self.add_event(f["from"], "D", cs, f["hex"], f["type"], "", f["dep_t"], f["to"], "TFMS")
+            if f["arr_act"] and f["arr_t"]:
+                self.add_event(f["to"], "A", cs, f["hex"], f["type"], "", f["arr_t"], f["from"], "TFMS")
+
+    def tfms_flow(self, kind, body):
+        root = ET.fromstring(body)
+        now = time.time()
+        if kind == "APTC":   # the runways in use and the arrival and departure rates
+            for c in root.iter():
+                if local(c.tag) != "airportConfigMessage":
+                    continue
+                ap = self.ap_id(text(c, "airport"))
+                if not self.near_airport(ap):
+                    continue
+                cfg = {"arr": text(c, "arrRunwayConf"), "dep": text(c, "depRunwayConf"), "aar": text(c, "arrRate"),
+                       "adr": text(c, "depRate"), "wx": text(c, "weather"), "t": iso_t(text(c, "updateTime")) or now}
+                with self.lock:
+                    self.aptc[ap] = cfg
+            return
+        # ground stops and ground delay programs, and their cancellations
+        for adv in root.iter():
+            if local(adv.tag) not in ("gsAdvisory", "gdpAdvisory", "gsCnxAdvisory", "gdpCnxAdvisory") and \
+                    not local(adv.tag).endswith("Advisory"):
+                continue
+            ap = self.ap_id(text(adv, "airportId") or text(adv, "ctlElement"))
+            if not self.near_airport(ap):
+                continue
+            cnx = kind.endswith("_CNX") or "CNX" in local(adv.tag).upper() or "CANCEL" in text(adv, "advisoryTypeName").upper()
+            pk = "S" if kind.startswith("GS") else "G"
+            with self.lock:
+                if cnx:
+                    self.programs.pop((ap, pk), None)
+                    continue
+                end = 0
+                for tag in ("groundStopPeriod", "programPeriod", "cumulativeProgramPeriod"):
+                    per = find(adv, tag)
+                    if per is not None:
+                        end = iso_t(text(per, "endTime"))
+                        if end:
+                            break
+                end = end or iso_t(text(adv, "pgmExpTime"))
+                ant = find(adv, "anticipatedDelays")
+                flights = sum(1 for x in adv.iter() if local(x.tag) == "flightInfo")
+                self.programs[(ap, pk)] = {"end": end, "t": now, "n": flights, "status": text(adv, "tmiStatus"),
+                                           "avg": text(ant, "avgDelay") if ant is not None else "",
+                                           "max": text(ant, "maxDelay") if ant is not None else "",
+                                           "reason": text(adv, "impactingCondition") or text(adv, "causeText")}
+
+    def delays(self):
+        """[[airport, kind, text]] for faa.json, like the FAA's airport status: TFMS ground
+        stops (S) and ground delay programs (G) in force"""
+        now, out = time.time(), []
+        with self.lock:
+            for k in [k for k, p in self.programs.items() if (p["end"] and now > p["end"] + 600) or now - p["t"] > 12 * 3600]:
+                del self.programs[k]
+            for (ap, kind), p in sorted(self.programs.items()):
+                if p["status"] == "PROPOSED":
+                    continue
+                hm = time.strftime("%H:%MZ", time.gmtime(p["end"])) if p["end"] else ""
+                t = ("Ground stop" if kind == "S" else "Ground delay program") + (f" until {hm}" if hm else "")
+                if p["avg"] and p["avg"] not in ("0", "0.0"):
+                    t += f", delays average {float(p['avg']):.0f} min (max {p['max']})"
+                if p["n"]:
+                    t += f", {p['n']} flights"
+                if p["reason"]:
+                    t += f" ({p['reason'].lower()})"
+                t += " [TFMS]"
+                out.append([ap, kind, t])
+        return out
+
+    def fdps_concerns(self, body):
+        """does any flight in this message (it may hold many) touch the receiver's area: an
+        airport within NEAR_NM, a position within NEAR_NM, or a callsign already followed?
+        Looked at without parsing, as a nationwide feed is mostly flights far away."""
+        for a in re.findall(r'(?:departurePoint|arrivalPoint)="([A-Z0-9]{3,4})"', body):
+            if self.near_airport(a):
+                return True
+        for la, lo in re.findall(r'<(?:\w+:)?pos[^>]*>\s*(-?[\d.]+)\s+(-?[\d.]+)', body):
+            try:
+                if self.near(float(la), float(lo)):
+                    return True
+            except ValueError:
+                pass
+        with self.lock:
+            return any(cs in self.flights for cs in re.findall(r'aircraftIdentification="([A-Z0-9]+)"', body))
 
     # ---- STDDS -------------------------------------------------------------------------------
     def stdds(self, body, props):
@@ -449,7 +610,12 @@ class Swim:
                     props = m.get_properties() or {}
                     mex = props.get("mex", "")
                     if name == "STDDS" and mex not in ("SMES", "TDES", "APDS"):
-                        continue   # terminal tracks, surface positions: not used
+                        # terminal automation (TAIS) and the rest: examples kept, to read them later
+                        if self.saved.get("stdds_" + mex[:20], 0) < 5:
+                            raw = m.get_payload_as_string() or (m.get_payload_as_bytes() or b"").decode("utf-8", "replace")
+                            self.keep_sample("stdds_" + (mex or "none")[:20], "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + raw)
+                        self.stdds_kinds[mex] = self.stdds_kinds.get(mex, 0) + 1
+                        continue
                     body = m.get_payload_as_string()
                     if body is None:
                         raw = m.get_payload_as_bytes() or b""
@@ -458,6 +624,11 @@ class Swim:
                             raw = gzip.decompress(raw)
                         body = raw.decode("utf-8", "replace")
                     self.counts[name] = self.counts.get(name, 0) + 1
+                    if time.time() - self.stats_logged.get(name, time.time()) > 900:
+                        self.log(f"SWIM {name}: {self.counts[name]} messages, {self.skipped.get(name, 0)} not about this area"
+                                 + (f", other kinds {dict(sorted(self.stdds_kinds.items()))}" if name == "STDDS" and self.stdds_kinds else ""))
+                        self.stats_logged[name] = time.time()
+                    self.stats_logged.setdefault(name, time.time())
                     try:
                         handler(body, props)
                     except ET.ParseError:
@@ -503,16 +674,26 @@ class Swim:
             # arr_actual: 1 landed, 0 not yet, 2 cancelled or dropped (not coming)
             gone = lambda f: 2 if f.get("status") in ("CANCELLED", "DROPPED") and not f["arr_act"] else f["arr_act"]
             flights = [[f["cs"], f["hex"], f["type"], f["from"], f["to"], round(f["dep_t"]), f["dep_act"],
-                        round(f["arr_t"]), gone(f), "", "", f.get("div", "")] for f in self.flights.values()]
+                        round(f["arr_t"]), gone(f), "", "", f.get("div", ""),
+                        round(f["edct"]) if f.get("edct") and not f["dep_act"] else 0] for f in self.flights.values()]
             airports = []
-            for ap in sorted({k[0] for k in self.atis} | set(self.rvr)):
+            for k in [k for k, c in self.aptc.items() if now - c["t"] > 12 * 3600]:
+                del self.aptc[k]
+            for ap in sorted({k[0] for k in self.atis} | set(self.rvr) | set(self.aptc)):
                 a = [self.atis[k] for k in ((ap, ""), (ap, "A"), (ap, "D")) if k in self.atis]
                 codes = "/".join(x["code"] for x in a)
                 txt = "  ".join(x["text"] for x in a)
                 rw, rt = self.rvr.get(ap, ({}, 0))
                 low = " ".join(f"{r} {v}" for r, v in sorted(rw.items()) if v < 6000) if now - rt < 1800 else ""
-                if codes or low:
-                    airports.append([ap, codes, round(max([x["t"] for x in a], default=0)), txt, low])
+                c = self.aptc.get(ap)
+                cfg = ""
+                if c:   # TFMS: "Arr 10L/10R  Dep 10L/10R  rates 36/36  IMC"
+                    parts = [f"Arr {c['arr']}" if c["arr"] else "", f"Dep {c['dep']}" if c["dep"] else "",
+                             f"rates {c['aar'] if c['aar'] not in ('', '0') else '-'}/{c['adr'] if c['adr'] not in ('', '0') else '-'}"
+                             if c["aar"] not in ("", "0") or c["adr"] not in ("", "0") else "", c["wx"]]
+                    cfg = "  ".join(x for x in parts if x)
+                if codes or low or cfg:
+                    airports.append([ap, codes, round(max([x["t"] for x in a], default=0)), txt, low, cfg])
             events = [[e["ap"], e["kind"], e["cs"], e["hex"], e["type"], e["rwy"], round(e["t"]), e["other"], e["src"]]
                       for e in sorted(self.events.values(), key=lambda e: e["t"])]
         return {"t": round(now), "src": "FAA SWIM", "feeds": sorted(self.connected), "flights": flights, "events": events,
@@ -534,7 +715,8 @@ class Swim:
             st = {"v": 2, "t": time.time(), "flights": self.flights, "events": list(self.events.values()),
                   "atis": [[k[0], k[1], v] for k, v in self.atis.items()],
                   "rvr": {ap: [rw, t] for ap, (rw, t) in self.rvr.items()},
-                  "cleared": [[k[0], k[1], v] for k, v in self.cleared.items()]}
+                  "cleared": [[k[0], k[1], v] for k, v in self.cleared.items()],
+                  "aptc": self.aptc, "programs": [[k[0], k[1], v] for k, v in self.programs.items()]}
             data = json.dumps(st, separators=(",", ":"))
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
@@ -569,4 +751,10 @@ class Swim:
             for ap, cs, v in st.get("cleared", []):
                 if now - v.get("t", 0) <= 2 * 3600:
                     self.cleared[(ap, cs)] = v
+            for ap, v in st.get("aptc", {}).items():
+                if now - v.get("t", 0) <= 12 * 3600:
+                    self.aptc[ap] = v
+            for ap, kind, v in st.get("programs", []):
+                if not v.get("end") or now < v["end"] + 600:
+                    self.programs[(ap, kind)] = v
         return len(self.flights)

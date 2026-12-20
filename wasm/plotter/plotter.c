@@ -395,6 +395,8 @@ static void draw_info(double now) {
             }
             sb_init(&fb2, fl, sizeof(fl));
             if (filed_next_fixes(a, compact ? 3 : 5, &fb2)) { b = line_new(0, RGB(60, 75, 110)); sb_s(b, fl); }
+            double ed = swim_edct(a->flight);
+            if (ed > 0) { b = line_new(1, RGB(190, 110, 20)); sb_s(b, "EDCT  "); fmt_utc(b, ed * 1000, 0); sb_s(b, "  (held by a delay program)"); }
         }
         { u32 iv = interest_bits(a); if (iv && interest_on) { b = line_new(1, RGB(150, 100, 0)); sb_s(b, "Interesting: "); interest_text(b, iv); } }
         b = line_new(1, RGB(30, 35, 50));
@@ -1552,7 +1554,9 @@ const char *state_debug(void) {
     sb_s(&b, " z="); sb_f(&b, V.z, 2); sb_s(&b, " board="); sb_i(&b, show_board); sb_c(&b, '/'); sb_i(&b, bd_nrows);
     sb_s(&b, " bq="); sb_s(&b, bd_q); sb_s(&b, " pin="); sb_s(&b, bd_pin_id);
     { u16 tmp[16]; sb_s(&b, " due="); sb_i(&b, bd_pin >= 0 ? swim_expected((u32)bd_pin, json_now, tmp, 16) : 0); }
-    sb_s(&b, " atis="); sb_i(&b, swa_n); if (swa_n) { sb_c(&b, ':'); sb_s(&b, airports[swa[0].ap].id); sb_c(&b, '/'); sb_s(&b, swa[0].code); sb_c(&b, '/'); sb_s(&b, swa[0].rvr[0] ? "rvr" : "-"); }
+    sb_s(&b, " atis="); sb_i(&b, swa_n); if (swa_n) { sb_c(&b, ':'); sb_s(&b, airports[swa[0].ap].id); sb_c(&b, '/'); sb_s(&b, swa[0].code); sb_c(&b, '/'); sb_s(&b, swa[0].rvr[0] ? "rvr" : "-"); if (swa[0].cfg[0]) sb_s(&b, "/cfg"); }
+    sb_s(&b, " edct=");
+    { int ne = 0; for (int i = 0; i < SWF_N; i++) if (swf[i].used && swf[i].edct > 0 && !swf[i].dep_act) { if (ne++) sb_c(&b, ','); sb_s(&b, swf[i].cs); } }
     sb_s(&b, " hold=");
     { int nh = 0; for (int i = 0; i < nac; i++) if (acs[i].holding) { if (nh++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
     sb_s(&b, " faa="); sb_i(&b, faa_state); sb_c(&b, '/'); sb_i(&b, fdl_n); sb_c(&b, '/'); sb_i(&b, tfr_n);

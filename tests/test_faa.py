@@ -107,4 +107,9 @@ near = approach.nearest(L, 36.17, -97.08, 5000)
 assert [n[0] for n in near] == ["KSWO", "KF22", "KCUH"] and near[0][3] == 7401, near
 assert 200 < near[0][2] < 220 and near[0][1] < 1, "bearing and distance: " + repr(near[0])
 assert all(n[3] >= 3000 for n in approach.nearest(L, 36.17, -97.08, 3000, 10))
+# TFMS programs (swim.py) join the status, where the status page has none for that airport and kind
+f.delays = [["KOKC", "S", "Ground stop (status page)"]]
+f.extra = lambda: [["KOKC", "S", "Ground stop [TFMS]"], ["KSEA", "G", "Ground delay program [TFMS]"]]
+assert f.snapshot()["delays"] == [["KOKC", "S", "Ground stop (status page)"], ["KSEA", "G", "Ground delay program [TFMS]"]], f.snapshot()
+f.extra = None
 print(f"faa tests passed ({len(rows)} TFR shapes, {len(d)} delays, {len(rws)} runway ends)")
