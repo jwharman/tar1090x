@@ -192,6 +192,10 @@ static int flt_alt;               /* altitude band shown (Options) */
 static u32 flt_src = FS_ALL;      /* sources shown; TIS-B has its own button */
 static int flt_mil;               /* military only */
 static char search_q[24];         /* Find box text; filters map and list while not empty */
+enum { LA_ARR = 1, LA_DEP = 2 };
+static int list_ap_dir;            /* list and map: only aircraft arriving at (1), departing from (2) or both (3)... */
+static char list_ap_id[8];         /* ...this airport (the Airports board's pinned one) */
+static int ac_airport_dir(const ac_t *a, const char *id);   /* swim.h: LA_ARR | LA_DEP for a, at airport id */
 static int search_open;
 #define MAX_WATCH 24
 static char watch[MAX_WATCH][12];  /* callsigns, registrations or hex codes, upper case */
@@ -263,6 +267,7 @@ static int ac_shown(const ac_t *a) {
         if (flt_alt == FA_GROUND) { if (alt != -1) return 0; }
         else if (alt < 0 || (flt_alt == FA_LOW && alt >= 10000) || (flt_alt == FA_MID && (alt < 10000 || alt > 30000)) || (flt_alt == FA_HIGH && alt <= 30000)) return 0;
     }
+    if (list_ap_dir && list_ap_id[0] && !(ac_airport_dir(a, list_ap_id) & list_ap_dir)) return 0;
     return !search_q[0] || ac_matches(a);
 }
 

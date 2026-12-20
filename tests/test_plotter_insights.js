@@ -22,6 +22,7 @@ function aircraftJson(t) {
         return JSON.stringify({ now: NOW + t, messages: 1000 * t, aircraft: [Object.assign(live('e0000a', 'LOIT1   ', 37.2 + 5 / 60 * Math.sin(m / 3),
             -99.4 + 5 / 60 / 0.8 * Math.cos(m / 3), 4500 + 100 * (m % 3), 0, 100), { category: 'A1' })] });
     }
+    list.push(live('d00001', 'SWD1    ', RX.lat - 1.6, RX.lon + 2.2, 2500, 30, 110));   /* just left KSWO */
     if (later.on) {
         /* FIN1 and FIN2 on final for runway 35 at KSWO (threshold 36.1525, -97.0866; field 964 ft), 4 and 9 nm out */
         list.push(live('f00001', 'FIN1    ', 36.1525 - 4 / 60, -97.0866, 964 + 1250, 0, 120), live('f00002', 'FIN2    ', 36.1525 - 9 / 60, -97.0866, 964 + 2800, 0, 140));
@@ -86,6 +87,7 @@ const flights = { t: NOW, src: 'FAA SWIM',
     flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['OFF1', 'e00004', 'B738', 'KOKC', 'KTUL', NOW - 1800, 1, NOW + 600, 0, '', '', ''],
         ['EMG1', 'f00009', 'A320', 'KDFW', 'KMCI', NOW - 1800, 1, NOW + 3000, 0, '', '', ''],
         ['EXP1', 'b00011', 'PC12', 'KAMA', 'KSWO', NOW - 3600, 1, NOW + 900, 0, '', '', ''], ['EXP2', '', 'C182', 'KICT', 'KSWO', NOW - 600, 1, NOW + 1500, 2, '', '', ''],
+        ['SWD1', 'd00001', 'C172', 'KSWO', 'KOKC', NOW - 120, 1, NOW + 1800, 0, '', '', ''],
         ['EXP3', '', 'SR22', 'KADM', 'KSWO', 0, 0, NOW + 1500, 0, '', '', '', NOW + 900], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
     airports: [['KSWO', 'C', NOW - 600, 'SWO ATIS INFO C 0553Z. 17008KT 3SM BR OVC008 A3001. RWY 17 IN USE.', '17 1800', 'Arr 17  Dep 17  rates 12/12  IMC']],
     events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KOKC', 'D', 'DEP1', '', '', '', NOW - 400, 'KDFW', 'FDPS'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']],
@@ -165,7 +167,7 @@ async function run() {
     assert.ok(+sv('ev') >= 2, 'arrival and departure found: ' + state());
     const evs = sv('evs').split(',');
     assert.ok(served.includes('extras/flights.json'), 'asks for the FAA data');
-    assert.ok(/^2\/7$/.test(sv('swim')), 'seven FAA flight plans: ' + sv('swim'));
+    assert.ok(/^2\/8$/.test(sv('swim')), 'eight FAA flight plans: ' + sv('swim'));
     assert.ok(sv('div') === 'TEST3', 'TEST3 is diverting: ' + sv('div'));
     assert.ok(evs.includes('ARR1:A35@KSWO*'), 'ARR1 landed on 35 (confirmed by the FAA): ' + sv('evs'));
     assert.ok(evs.includes('DEP9:D17@KSWO*'), 'a departure only the FAA reported: ' + sv('evs'));
@@ -197,6 +199,20 @@ async function run() {
     assert.strictEqual(sv('bh').split(',').length, 1, 'only the pinned airport: ' + sv('bh'));
     assert.ok(+sv('board').split('/')[1] >= 2, 'its movements listed: ' + sv('board'));
     assert.ok(/&ba=KSWO/.test(stored.at(-1)), 'pin saved: ' + stored.at(-1));
+    {   // the list and map kept to the pinned airport's arrivals, departures or both
+        const btn = (i) => sv('lab').split(',')[i].split('@').map(Number);
+        assert.strictEqual(sv('lab').split(',').length, 4, 'List: Arrivals, Departures, Both, Off: ' + sv('lab'));
+        click(...btn(1)); X.frame(t += 16);
+        assert.ok(/^2:KSWO:/.test(sv('laf')) && sv('laf').split(':')[2].split(',').includes('SWD1'), 'departures: ' + sv('laf'));
+        assert.ok(!sv('laf').split(':')[2].split(',').includes('EXP1'), 'arrivals left out: ' + sv('laf'));
+        assert.ok(/&lad=2/.test(stored.at(-1)), 'saved: ' + stored.at(-1));
+        click(...btn(0)); X.frame(t += 16);
+        assert.ok(/^1:KSWO:/.test(sv('laf')) && !sv('laf').split(':')[2].split(',').includes('SWD1'), 'arrivals: ' + sv('laf'));
+        click(...btn(2)); X.frame(t += 16);
+        assert.ok(sv('laf').split(':')[2].split(',').includes('SWD1'), 'both: ' + sv('laf'));
+        click(...btn(3)); X.frame(t += 16);
+        assert.ok(/^0:-:/.test(sv('laf')), 'off: ' + sv('laf'));
+    }
     X.frame(t += 1200);
     assert.ok(/&airport=KSWO/.test(pages.filter(([k]) => k === 0).at(-1)[1]), 'pin in the page link: ' + JSON.stringify(pages.at(-1)));
     type('l');   /* letters search, they do not toggle labels */

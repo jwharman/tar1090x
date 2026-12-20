@@ -298,7 +298,12 @@ or click an airport's heading to pin it. A pinned airport shows alone with up
 to 30 movements; it is saved with your settings, so the board opens on it next
 time, and it goes into the page link (`?airport=KOKC` opens the board on that
 airport). Click the heading again or press Esc to go back to the busiest
-airports; Esc once more closes the board. While the board is open, letter and
+airports; Esc once more closes the board. Under the title, **Filter the list:**
+**Arrivals**, **Departures**, **Both** or **Off** keeps the aircraft list and the
+map to traffic to or from the pinned airport: by the FAA flight plan with FAA
+SWIM, else by the looked-up route (a stop in between counts both ways). The
+selected aircraft always shows, the info panel says "Filtered: arriving at
+KOKC", and the choice is saved; unpinning the airport turns it off. While the board is open, letter and
 digit keys type into this search instead of acting as shortcuts (use the
 Airports button or Esc to close it).
 

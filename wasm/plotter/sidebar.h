@@ -28,6 +28,7 @@ static void settings_save(void) {
     if (stats_tab) sb_s(&b, "&sx=1");
     if (show_stats) sb_s(&b, "&st=1");
     if (bd_pin_id[0]) { sb_s(&b, "&ba="); sb_s(&b, bd_pin_id); }
+    if (list_ap_dir && list_ap_id[0]) { sb_s(&b, "&lad="); sb_i(&b, list_ap_dir); }
     if (nwatch) { sb_s(&b, "&wl="); for (int i = 0; i < nwatch; i++) { if (i) sb_c(&b, '_'); sb_s(&b, watch[i]); } }
     js_store(t, b.n);
 }
@@ -97,6 +98,7 @@ static void settings_load(const char *s) {
         else if (seq(k, "hi")) interest_on = !!i;
         else if (seq(k, "cl")) cluster_on = !!i;
         else if (seq(k, "sx")) stats_tab = !!i;
+        else if (seq(k, "lad")) { list_ap_dir = i & (LA_ARR | LA_DEP); if (list_ap_dir) scpy(list_ap_id, bd_pin_id, sizeof(list_ap_id)); }
     }
     if (dk >= 0 && (ver >= 2 || dk)) dark_map = !!dk;
     if (ver < 3) map_layers |= ML_NEW_V3;   /* layers added since: on */

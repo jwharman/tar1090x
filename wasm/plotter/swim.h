@@ -49,6 +49,37 @@ static swf_t *swf_find(const char *cs, int create) {
 }
 
 /* the route from the FAA flight plan, "KOKC - KDEN" (routes.h asks this first) */
+/* is a route's airport code this airport: "KOKC", or "OKC" for KOKC */
+static int same_ap(const char *code, u32 n, const char *id) {
+    u32 k = 0; while (id[k]) k++;
+    const char *x = id;
+    if (n == 3 && k == 4 && id[0] == 'K') { x = id + 1; k = 3; }
+    if (n != k) return 0;
+    for (u32 i = 0; i < n; i++) if (up_c(code[i]) != up_c(x[i])) return 0;
+    return 1;
+}
+/* is a arriving at (LA_ARR) or departing from (LA_DEP) airport id: by its FAA flight plan,
+ * else by the route lookup ("KDFW - KFSD - KMSP": a stop in between is both) */
+static int ac_airport_dir(const ac_t *a, const char *id) {
+    if (!a->flight[0]) return 0;
+    const swf_t *f = swf_count ? swf_find(a->flight, 0) : 0;
+    if (f && (f->from[0] || f->to[0]))
+        return (same_ap(f->to, slen(f->to), id) ? LA_ARR : 0) | (same_ap(f->from, slen(f->from), id) ? LA_DEP : 0);
+    const char *r = route_of(a);
+    int bits = 0, i = 0, first = 1;
+    while (r[i] && r[i] != '(') {
+        while (r[i] == ' ' || r[i] == '-') i++;
+        int s = i;
+        while (r[i] && r[i] != ' ' && r[i] != '-' && r[i] != '(') i++;
+        if (i == s) break;
+        int j = i; while (r[j] == ' ' || r[j] == '-') j++;
+        int last = !r[j] || r[j] == '(';
+        if (same_ap(r + s, (u32)(i - s), id)) bits |= first ? LA_DEP : last ? LA_ARR : LA_ARR | LA_DEP;
+        first = 0;
+    }
+    return bits;
+}
+
 /* the TFMS controlled departure time (EDCT) of a flight not yet departed; 0 if none */
 static double swim_edct(const char *cs) {
     const swf_t *f = swf_count && cs[0] ? swf_find(cs, 0) : 0;

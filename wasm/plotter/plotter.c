@@ -365,9 +365,14 @@ static void draw_info(double now) {
         if (fetch_errors > 2) sb_s(b, "   (data feed unreachable)");
         else if (!last_update_ms) sb_s(b, "   (waiting for data)");
         if (fisb_on && !compact) { b = line_new(0, RGB(60, 65, 80)); fisb_summary(b); }
-        if (search_q[0] || flt_alt || flt_src != FS_ALL || flt_mil) {
+        if (search_q[0] || flt_alt || flt_src != FS_ALL || flt_mil || list_ap_dir) {
             b = line_new(1, RGB(40, 80, 170)); sb_s(b, "Filtered");
             if (search_q[0]) { sb_s(b, ": \""); sb_s(b, search_q); sb_c(b, '"'); }
+            if (list_ap_dir) {
+                sb_s(b, search_q[0] ? ", " : ": ");
+                sb_s(b, list_ap_dir == LA_ARR ? "arriving at " : list_ap_dir == LA_DEP ? "departing from " : "to or from ");
+                sb_s(b, list_ap_id); sb_s(b, " (Airports)");
+            }
             if (flt_alt || flt_src != FS_ALL || flt_mil) sb_s(b, " (Options)");
         }
     }
@@ -958,7 +963,7 @@ static void click(double x, double y) {
     if (search_inside((float)x, (float)y)) { search_click((float)x); overlay_dirty = 1; return; }
     if (replay_inside((float)x, (float)y)) { replay_press((float)x, 0); overlay_dirty = 1; return; }
     if (player_inside((float)x, (float)y)) { player_click((float)x); return; }
-    if (board_inside((float)x, (float)y)) { board_click((float)y); overlay_dirty = 1; return; }
+    if (board_inside((float)x, (float)y)) { board_click((float)x, (float)y); overlay_dirty = 1; return; }
     if (show_options) { show_options = 0; overlay_dirty = 1; }   /* click outside closes it */
     if (stats_inside((float)x, (float)y)) { stats_click((float)x, (float)y); overlay_dirty = 1; return; }
     if (profile_inside((float)x, (float)y)) { if (x >= pf_cx0 && x <= pf_cx1) profile_seek((float)x); overlay_dirty = 1; return; }
@@ -1530,6 +1535,10 @@ const char *state_debug(void) {
     for (int i = 0; i < nac; i++) if (acs[i].drawn) { drawn++; if (first < 0 || acs[i].addr < acs[first].addr) first = i; }
     sb_s(&b, "drawn="); sb_i(&b, drawn);
     sb_s(&b, " listed="); sb_i(&b, list_n);
+    sb_s(&b, " laf="); sb_i(&b, list_ap_dir); sb_c(&b, ':'); sb_s(&b, list_ap_id[0] ? list_ap_id : "-"); sb_c(&b, ':');
+    { int nl = 0; if (list_ap_dir) for (int i = 0; i < nac && nl < 12; i++) if (ac_shown(&acs[i]) && acs[i].flight[0]) { if (nl++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
+    sb_s(&b, " lab=");
+    for (int i = 0; i < la_nbtn; i++) { if (i) sb_c(&b, ','); sb_i(&b, (s64)((la_btn[i][0] + la_btn[i][2]) / 2)); sb_c(&b, '@'); sb_i(&b, (s64)((la_btn[i][1] + la_btn[i][3]) / 2)); }
     sb_s(&b, " alerts="); sb_i(&b, al_n);
     sb_s(&b, " sel="); { const ac_t *a = selected_addr ? ac_find(selected_addr) : 0; sb_s(&b, a ? a->hex : "-"); }
     sb_s(&b, " tip="); { const ac_t *a = tip_addr ? ac_find(tip_addr) : 0; sb_s(&b, a && tip_on ? a->hex : "-"); }

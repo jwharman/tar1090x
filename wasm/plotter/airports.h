@@ -284,7 +284,10 @@ static int airport_by_id(const char *id) {
     if (three) for (u32 i = 0; i < nairport; i++) if (ci_eq(airports[i].id, k)) return (int)i;
     return -1;
 }
+static float la_btn[4][4];   /* the List: Arrivals / Departures / Both / Off buttons: x0, y0, x1, y1 */
+static int la_nbtn;
 static void board_pin(int ap) {
+    if (ap < 0 || (bd_pin >= 0 && ap != bd_pin)) { list_ap_dir = 0; list_ap_id[0] = 0; }   /* the list filter goes with the pin */
     bd_pin = ap; bd_scroll = 0;
     if (ap >= 0) scpy(bd_pin_id, airports[ap].id, sizeof(bd_pin_id)); else bd_pin_id[0] = 0;
     bd_q[0] = 0;
@@ -505,7 +508,28 @@ static void draw_board(void) {
         sb_init(&b, t, sizeof(t));
         u32 col = RGB(90, 95, 110);
         if (bd_q[0]) { sb_s(&b, "Airport: "); sb_s(&b, bd_q); sb_c(&b, '_'); sb_s(&b, "   Enter pins the first, Esc clears"); col = RGB(40, 80, 170); }
-        else if (mode == 1) { sb_s(&b, "Showing "); sb_s(&b, airports[bd_pin].id); sb_s(&b, " only. Click its name or press Esc for all airports"); col = RGB(40, 80, 170); }
+        else if (mode == 1) {   /* the pinned airport, and buttons to keep the list and map to its traffic */
+            la_nbtn = 0;
+            sb_s(&b, compact ? "List:" : "Filter the list:");
+            float bx = x;
+            if (sy > bd_y0 && sy < bd_y1) {
+                bd_draw(fs, bx, sy, t, RGB(40, 80, 170));
+                bx += text_width(fs, t) + 8 * u;
+                static const char *names[4] = { "Arrivals", "Departures", "Both", "Off" };
+                static const int dirs[4] = { LA_ARR, LA_DEP, LA_ARR | LA_DEP, 0 };
+                for (int i = 0; i < 4; i++) {
+                    float w = text_width(fs, names[i]) + 12 * u;
+                    if (bx + w > bd_x1 - 8 * u) break;
+                    int on = list_ap_dir == dirs[i] && (dirs[i] == 0 || seq(list_ap_id, airports[bd_pin].id));
+                    fill_rect(FB, V.W, V.H, (int)bx, (int)(sy - 11 * u), (int)(bx + w), (int)(sy + 4 * u), on ? RGB(40, 80, 170) : RGB(222, 228, 240), 1);
+                    draw_text(FB, V.W, V.H, fs, bx + 6 * u, sy, names[i], on ? RGB(255, 255, 255) : RGB(40, 80, 170), 1);
+                    la_btn[la_nbtn][0] = bx; la_btn[la_nbtn][1] = sy - 11 * u; la_btn[la_nbtn][2] = bx + w; la_btn[la_nbtn][3] = sy + 4 * u; la_nbtn++;
+                    bx += w + 4 * u;
+                }
+                if (!compact && bx + 160 * u < bd_x1) draw_text(FB, V.W, V.H, fs, bx + 6 * u, sy, "Esc: all airports", RGB(90, 95, 110), 1);
+            }
+            t[0] = 0;
+        }
         else sb_s(&b, compact ? "Tap a name to pin that airport" : "Type an airport code or name to choose one, or click a name to pin it");
         if (sy > bd_y0 && sy < bd_y1) bd_draw(fs, x, sy, t, col);
     }
@@ -597,7 +621,16 @@ static void draw_board(void) {
 }
 static int board_inside(float x, float y) { return bd_x1 > 0 && x >= bd_x0 && x < bd_x1 && y >= bd_y0 && y < bd_y1; }
 static void center_on(const ac_t *a);
-static void board_click(float y) {
+static void board_click(float x, float y) {
+    static const int dirs[4] = { LA_ARR, LA_DEP, LA_ARR | LA_DEP, 0 };
+    if (bd_pin >= 0)
+        for (int i = 0; i < la_nbtn; i++)   /* List: Arrivals / Departures / Both / Off */
+            if (x >= la_btn[i][0] && x < la_btn[i][2] && y >= la_btn[i][1] && y < la_btn[i][3]) {
+                list_ap_dir = dirs[i];
+                if (dirs[i]) scpy(list_ap_id, airports[bd_pin].id, sizeof(list_ap_id)); else list_ap_id[0] = 0;
+                settings_save();
+                return;
+            }
     for (int i = 0; i < bd_nhdr; i++)   /* an airport's heading: pin it, or unpin */
         if (y >= bd_hdr[i].y0 && y < bd_hdr[i].y1 && y >= bd_y0 && y < bd_y1) { board_pin(bd_hdr[i].ap == bd_pin ? -1 : bd_hdr[i].ap); return; }
     for (int i = 0; i < bd_nrows; i++)
