@@ -4,6 +4,8 @@ typedef unsigned char u8;
 typedef signed char s8;
 typedef unsigned short u16;
 typedef short s16;
+#define NAN_F (__builtin_nanf(""))   /* "not sent" */
+#define ISNAN_F(x) ((x) != (x))
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned long long u64;

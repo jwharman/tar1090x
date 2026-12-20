@@ -173,6 +173,32 @@ clicks work on the replayed aircraft, which get registration and type from the
 aircraft database. With FIS-B on, the radar and other gridded weather show the
 loop frame for the replay time. Live data keeps arriving underneath.
 
+## The aircraft's details
+
+Clicking an aircraft opens its details: callsign, address, registration and
+type, then everything the receiver gets from it, a line for each kind that it
+sends:
+
+- **Route** (from the FAA flight plan with FAA SWIM, marked "(FAA)", else from
+  the route lookup); with FAA SWIM the **filed route** as the FAA has it
+  (`KBNA.KRSTA4.OLSIE..IIU..HEVAN..BONNT.VEECK5.KORD`, departure and arrival
+  procedures included) and the **next fixes** with the FAA's estimated time at
+  each (`Next  OLSIE 21:38Z  IIU 21:46Z`). The FAA sends the fixes by name only.
+- Altitude and vertical rate, geometric altitude, and what the crew **selected**:
+  the altitude (MCP and FMS), heading, altimeter setting (QNH) and autopilot
+  modes (AP, VNAV, ALT, APP, LNAV, TCAS).
+- Speed and track; **air data**: indicated and true airspeed, Mach; **wind and
+  temperatures** (readsb works these out from the air data: wind, OAT, TAT);
+  **heading** magnetic and true, roll and turn rate.
+- Squawk, category, emergency; position and distance.
+- Where it came from: ADS-B (with its version), ADS-R, TIS-B, MLAT or Mode S,
+  signal and age; the position **integrity and accuracy** figures (NIC, NACp,
+  NACv, SIL, GVA, SDA, NICbaro, Rc); and which fields came **by TIS-B** or by
+  MLAT.
+
+On a phone the accuracy figures, turn rate and QNH are left out, and the
+filed route takes at most two lines.
+
 ## Weather tied to aircraft
 
 With FIS-B on, the info panel and the tooltip of an aircraft add:

@@ -7,6 +7,13 @@
 enum { DB_NEW, DB_WAIT, DB_DONE };
 
 #define HOLD_N 50
+/* the rest of what readsb sends, for the info panel: NaN when not sent */
+enum { X_IAS, X_TAS, X_MACH, X_WD, X_WS, X_OAT, X_TAT, X_ROLL, X_TRATE, X_MAGH, X_TRUEH, X_QNH, X_FMS, X_NAVH,
+       X_VER, X_NIC, X_RC, X_NACP, X_NACV, X_SIL, X_GVA, X_SDA, X_NICB, X_GEOMRATE, X_N };
+static const char *const x_keys[X_N] = { "ias", "tas", "mach", "wd", "ws", "oat", "tat", "roll", "track_rate", "mag_heading", "true_heading",
+    "nav_qnh", "nav_altitude_fms", "nav_heading", "version", "nic", "rc", "nac_p", "nac_v", "sil", "gva", "sda", "nic_baro", "geom_rate" };
+/* nav_modes bits */
+enum { NM_AP = 1, NM_VNAV = 2, NM_ALTHOLD = 4, NM_APPROACH = 8, NM_LNAV = 16, NM_TCAS = 32 };
 #define LT_N 46   /* loitering: a position a minute over the last 45 minutes */
 typedef struct {
     u32 addr;
@@ -40,6 +47,8 @@ typedef struct {
     /* loitering (loiter_sample): minutes in one area, 0 when not */
     u8 lt_n, lt_head, loiter_min; float loiter_nm;
     double lt_last; float lt_lat[LT_N], lt_lon[LT_N]; s16 lt_alt[LT_N];
+    /* the rest of what readsb sends (X_*), the autopilot modes (NM_*), and which fields came by TIS-B or MLAT */
+    float xv[X_N]; u8 nav_modes; char sil_type[10], tisb_f[48], mlat_f[48];
 } ac_t;
 
 static ac_t *acs;
@@ -318,7 +327,7 @@ static dbfile_t types_db;
 static char db_folder[64] = "db2";
 static int types_requested;
 
-enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS, F_OUTLINE, F_AERO, F_STATS, F_OBST, F_RANGE, F_SEEN, F_COMPARE, F_RELIEF, F_FLIGHTS, F_FAA, F_LOGBOOK };
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS, F_OUTLINE, F_AERO, F_STATS, F_OBST, F_RANGE, F_SEEN, F_COMPARE, F_RELIEF, F_FLIGHTS, F_FAA, F_LOGBOOK, F_FILED };
 #define NOSTORE 0x80000000u
 static void request(u32 kind, u32 idx, const char *url, int nostore) {
     js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));
@@ -582,6 +591,8 @@ static void parse_aircraft_obj(js_t *j, double recv_ms) {
     double lat = 0, lon = 0, alt = 0, alt_geom = 0, gs = 0, track = 0, heading = 0, rate = 0, rssi = 0, seen = 0, seen_pos = 0, msgs = 0, nav_alt = 0;
     int has_lat = 0, has_lon = 0, has_alt = 0, ground = 0, has_geom = 0, has_gs = 0, has_track = 0, has_heading = 0, has_rate = 0, has_seen_pos = 0, has_nav = 0;
     int mlat = 0, tisb = 0;
+    float xv[X_N]; for (int i = 0; i < X_N; i++) xv[i] = NAN_F;
+    int nav_modes = 0; char sil_type[10] = "", tisb_f[48] = "", mlat_f[48] = "";
     int first = 1;
     while (js_member(j, &first, key, sizeof(key))) {
         int c = js_peek(j);
@@ -600,22 +611,45 @@ static void parse_aircraft_obj(js_t *j, double recv_ms) {
         else if (seq(key, "alt_geom") && c != 'n') { alt_geom = js_num(j); has_geom = 1; }
         else if (seq(key, "gs") && c != 'n') { gs = js_num(j); has_gs = 1; }
         else if (seq(key, "track") && c != 'n') { track = js_num(j); has_track = 1; }
-        else if ((seq(key, "true_heading") || (seq(key, "mag_heading") && !has_heading)) && c != 'n') { heading = js_num(j); has_heading = 1; }
+        else if ((seq(key, "true_heading") || seq(key, "mag_heading")) && c != 'n') {
+            double h = js_num(j);
+            xv[key[0] == 't' ? X_TRUEH : X_MAGH] = (float)h;
+            if (key[0] == 't' || !has_heading) { heading = h; has_heading = 1; }
+        }
         else if (seq(key, "baro_rate") && c != 'n') { rate = js_num(j); has_rate = 1; }
-        else if (seq(key, "geom_rate") && c != 'n' && !has_rate) { rate = js_num(j); has_rate = 1; }
+        else if (seq(key, "geom_rate") && c != 'n') { double g = js_num(j); xv[X_GEOMRATE] = (float)g; if (!has_rate) { rate = g; has_rate = 1; } }
         else if (seq(key, "rssi") && c != 'n') rssi = js_num(j);
         else if (seq(key, "seen") && c != 'n') seen = js_num(j);
         else if (seq(key, "seen_pos") && c != 'n') { seen_pos = js_num(j); has_seen_pos = 1; }
         else if (seq(key, "messages") && c != 'n') msgs = js_num(j);
         else if (seq(key, "nav_altitude_mcp") && c != 'n') { nav_alt = js_num(j); has_nav = 1; }
+        else if (seq(key, "nav_modes") && c == '[') {
+            int f2 = 1; char m[12];
+            j->p++;
+            while (js_elem(j, &f2)) {
+                if (js_str(j, m, sizeof(m)) < 0) break;
+                nav_modes |= seq(m, "autopilot") ? NM_AP : seq(m, "vnav") ? NM_VNAV : seq(m, "althold") ? NM_ALTHOLD
+                           : seq(m, "approach") ? NM_APPROACH : seq(m, "lnav") ? NM_LNAV : seq(m, "tcas") ? NM_TCAS : 0;
+            }
+        }
+        else if (seq(key, "sil_type")) js_str_or_null(j, sil_type, sizeof(sil_type));
         else if ((seq(key, "mlat") || seq(key, "tisb")) && c == '[') {
             int is_mlat = key[0] == 'm', f2 = 1;
             char fld[12];
             j->p++;
+            sb_t fl; sb_init(&fl, is_mlat ? mlat_f : tisb_f, sizeof(tisb_f));
             while (js_elem(j, &f2)) {
                 if (js_str(j, fld, sizeof(fld)) < 0) break;
                 if (seq(fld, "lat")) { if (is_mlat) mlat = 1; else tisb = 1; }
+                if (seq(fld, "lon")) continue;   /* "position" stands for lat and lon */
+                if (fl.n) sb_c(&fl, ' ');
+                sb_s(&fl, seq(fld, "lat") ? "position" : fld);
             }
+        }
+        else if (c != 'n' && c != '"' && c != '[' && c != '{') {
+            int k = 0;
+            while (k < X_N && !seq(key, x_keys[k])) k++;
+            if (k < X_N) xv[k] = (float)js_num(j); else js_skip(j);
         }
         else js_skip(j);
     }
@@ -638,6 +672,9 @@ static void parse_aircraft_obj(js_t *j, double recv_ms) {
     a->nav_alt = has_nav ? (float)nav_alt : -1;
     a->rssi = (float)rssi; a->messages = msgs;
     a->mlat = (u8)mlat; a->tisb = (u8)tisb;
+    for (int i = 0; i < X_N; i++) a->xv[i] = xv[i];
+    a->nav_modes = (u8)nav_modes; scpy(a->sil_type, sil_type, sizeof(a->sil_type));
+    scpy(a->tisb_f, tisb_f, sizeof(a->tisb_f)); scpy(a->mlat_f, mlat_f, sizeof(a->mlat_f));
     a->seen_ms = recv_ms - seen * 1000;
     a->present_ms = recv_ms;
     if (has_lat && has_lon && has_seen_pos) {

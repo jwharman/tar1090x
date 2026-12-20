@@ -31,7 +31,10 @@ function aircraftJson(t) {
         /* OFF1 filed KOKC - KTUL but 70 nm south of that line; LOW1 a jet descending at 3,000 ft 43 nm from a long runway;
            EMG1 squawking 7700 next to the receiver */
         list.push(live('e00004', 'OFF1    ', 34.6, -96.5, 33000, 90, 450), Object.assign(live('e00005', 'LOW1    ', 37.2, -99.4, 3000, 180, 200), { category: 'A3', baro_rate: -1200 }),
-            Object.assign(live('f00009', 'EMG1    ', RX.lat + 0.005, RX.lon + 0.005, 8000, 200, 250), { squawk: '7700', category: 'A3' }));
+            Object.assign(live('f00009', 'EMG1    ', RX.lat + 0.005, RX.lon + 0.005, 8000, 200, 250), { squawk: '7700', category: 'A3',
+                ias: 250, tas: 400, mach: 0.62, wd: 270, ws: 40, oat: -20, tat: 2, roll: 3.5, mag_heading: 198, true_heading: 202,
+                nav_qnh: 1013.2, nav_altitude_fms: 8000, nav_heading: 200, nav_modes: ['autopilot', 'lnav'], version: 2, nic: 8, nac_p: 10,
+                sil: 3, sil_type: 'perhour', tisb: ['gs', 'track'] }));
     }
     for (let i = 0; i < 12; i++) {
         list.push({
@@ -129,6 +132,9 @@ async function run() {
             else if (url === 'extras/compare.json') deliver(id, JSON.stringify(compare));
             else if (url === 'extras/flights.json') deliver(id, JSON.stringify(flights));
             else if (url === 'extras/faa.json') deliver(id, JSON.stringify(faaJson));
+            else if (url === 'extras/routes/f0.json') deliver(id, JSON.stringify({ aircraft: { f00009: ['EMG1', 'KDFW.AKUNA7.BYP..OKM..KMCI',
+                [['OLDFX', NOW - 3600], ['BYP', NOW + 600], ['OKM', NOW + 1500]]] } }));
+            else if (url.startsWith('extras/routes/')) deliver(id, null, 404);
             else if (url.startsWith('extras/history/')) deliver(id, JSON.stringify(histFile(url.slice(15, 17))));
             else deliver(id, null, 404);
         }
@@ -315,6 +321,17 @@ async function run() {
     X.key(72, 0); X.frame(t += 16);   /* home: centred on the receiver */
     X.key(78, 0); X.frame(t += 16); step(1);
     assert.strictEqual(sv('sel'), 'f00009', 'EMG1 selected: ' + sv('sel'));
+    step(2);   /* its route file */
+    assert.ok(served.includes('extras/routes/f0.json'), 'asks for its route file: ' + served.filter((u) => u.startsWith('extras/r')));
+    {   // everything it sends, and its filed route and next fixes from the FAA
+        const it = info();
+        for (const re of [/Route  KDFW - KMCI   \(FAA\)/, /Filed  KDFW\.AKUNA7\.BYP\.\.OKM\.\.KMCI/, /Next  BYP \d\d:\d\dZ  OKM \d\d:\d\dZ/,
+                          /IAS 250 kt   TAS 400 kt   Mach 0\.620/, /Wind 270\u00b0 40 kt   OAT -20\u00b0C   TAT 2\u00b0C/,
+                          /Heading 198\u00b0 mag, 202\u00b0 true   Roll 3\.5\u00b0/, /Selected  FMS 8,000   hdg 200\u00b0   QNH 1013\.2   AP LNAV/,
+                          /ADS-B v2/, /NIC 8  NACp 10  SIL 3/, /By TIS-B: gs track/])
+            assert.ok(re.test(it), re + ' in the info panel:\n' + it);
+        assert.ok(!/OLDFX/.test(it), 'passed fixes are left out');
+    }
     assert.ok(/Nearest:\s+KSWO\s+\d+ nm at \d+\u00b0, 7,401 ft runway/.test(info()) && /Filed with the FAA:\s+KDFW - KMCI/.test(info()), 'emergency help:\n' + info());
     assert.ok(served.some((u) => u.startsWith('extras/history/')), 'asks for its history: ' + served.filter((u) => u.startsWith('extras/h')));
     assert.ok(/Seen here: 2 flights in 30 days/.test(info()) && /KOKC - KSWO/.test(info()), 'history in the info panel:\n' + info());

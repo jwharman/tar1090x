@@ -260,6 +260,23 @@ class Swim:
                     f[k + "_t"], f[k + "_act"] = iso_t(act.get("time")), 1
                 elif est is not None and est.get("time") and not f[k + "_act"]:
                     f[k + "_t"] = iso_t(est.get("time"))
+            # the filed route ("KBNA.KRSTA4.OLSIE..IIU..HEVAN..BONNT.VEECK5.KORD/2241") and the
+            # fixes ahead with the FAA's estimated times (names only: the FAA sends no positions)
+            for el in fl.iter():
+                tag = local(el.tag)
+                if tag == "route" and el.get("nasRouteText"):
+                    f["rt"] = el.get("nasRouteText").strip()
+                elif tag == "expandedRoute":
+                    wp = []
+                    for rp in el.iter():
+                        if local(rp.tag) != "routePoint":
+                            continue
+                        pt = child(rp, "point")
+                        fix = (pt.get("fix") or "").strip() if pt is not None else ""
+                        if fix:
+                            wp.append([fix, round(iso_t(rp.get("estimatedTime"))) if rp.get("estimatedTime") else 0])
+                    if wp:
+                        f["wp"], f["wp_seen"] = wp[:40], now
             ac = find(fl, "aircraftDescription")
             if ac is not None:
                 f["hex"] = (ac.get("aircraftAddress") or f["hex"]).lower()
@@ -478,6 +495,16 @@ class Swim:
                 "airports": airports, "cleared": cleared}
 
     # ---- kept across restarts ----------------------------------------------------------------
+    def routes(self):
+        """{hex: [callsign, filed route, [[fix, eta], ...]]} for flights with a route or fixes,
+        for routes/<xx>.json (the page reads the selected aircraft's)"""
+        out = {}
+        with self.lock:
+            for f in self.flights.values():
+                if f.get("hex") and (f.get("rt") or f.get("wp")):
+                    out[f["hex"]] = [f["cs"], f.get("rt", ""), f.get("wp", [])]
+        return out
+
     def save(self, path):
         with self.lock:
             st = {"v": 2, "t": time.time(), "flights": self.flights, "events": list(self.events.values()),

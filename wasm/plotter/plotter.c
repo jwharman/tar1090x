@@ -323,10 +323,11 @@ static int button_at(float x, float y) {
 #include "swim.h"
 #include "faa.h"
 #include "logbook.h"
+#include "filed.h"
 #include "emergency.h"
 
 /* text lines for the info panel */
-#define MAXL 40
+#define MAXL 56
 static char lines[MAXL][72];
 static u8 line_font[MAXL];   /* 0 normal, 1 bold, 2 title */
 static u32 line_color[MAXL];
@@ -383,15 +384,58 @@ static void draw_info(double now) {
         if (a->reg[0]) { sb_s(b, "   Reg "); sb_s(b, a->reg); }
         if (a->type[0]) { sb_s(b, "   Type "); sb_s(b, a->type); }
         if (a->type_long[0]) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, a->type_long); }
+        {   /* the route: the FAA flight plan's when there is one, else the route lookup's; then the filed route and fixes ahead */
+            const char *rt = route_of(a);
+            if (rt[0]) { b = line_new(1, RGB(40, 60, 110)); sb_s(b, "Route  "); sb_s(b, rt); if (swim_route(a->flight)[0]) sb_s(b, "   (FAA)"); }
+            char fl[80]; sb_t fb2;
+            for (int i = 0; i < (compact ? 2 : 4); i++) {
+                sb_init(&fb2, fl, sizeof(fl));
+                if (!filed_route_line(a, i, compact ? 44 : 60, &fb2)) break;
+                b = line_new(0, RGB(60, 75, 110)); sb_s(b, fl);
+            }
+            sb_init(&fb2, fl, sizeof(fl));
+            if (filed_next_fixes(a, compact ? 3 : 5, &fb2)) { b = line_new(0, RGB(60, 75, 110)); sb_s(b, fl); }
+        }
         { u32 iv = interest_bits(a); if (iv && interest_on) { b = line_new(1, RGB(150, 100, 0)); sb_s(b, "Interesting: "); interest_text(b, iv); } }
         b = line_new(1, RGB(30, 35, 50));
         sb_s(b, "Altitude  "); fmt_alt(b, a); if (a->has_alt && !a->ground) { sb_c(b, ' '); sb_s(b, alt_unit()); }
         if (a->has_rate && !a->ground) { sb_s(b, "   "); fmt_vs(b, a->rate, 0); }
         if (a->has_geom && !compact) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Geometric  "); fmt_altv(b, a->alt_geom); sb_c(b, ' '); sb_s(b, alt_unit()); }
-        if (a->nav_alt >= 0 && !compact) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Selected  "); fmt_altv(b, a->nav_alt); sb_c(b, ' '); sb_s(b, alt_unit()); }
+        if (a->nav_alt >= 0 || !ISNAN_F(a->xv[X_FMS]) || !ISNAN_F(a->xv[X_NAVH]) || a->nav_modes) {   /* what the crew set */
+            b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Selected  ");
+            int any = 0;
+            if (a->nav_alt >= 0) { fmt_altv(b, a->nav_alt); sb_c(b, ' '); sb_s(b, alt_unit()); any = 1; }
+            if (!ISNAN_F(a->xv[X_FMS]) && a->xv[X_FMS] != a->nav_alt) { sb_s(b, any ? ", FMS " : "FMS "); fmt_altv(b, a->xv[X_FMS]); any = 1; }
+            if (!ISNAN_F(a->xv[X_NAVH])) { sb_s(b, any ? "   hdg " : "hdg "); sb_i(b, (s64)(a->xv[X_NAVH] + 0.5f)); sb_c(b, (char)0xb0); any = 1; }
+            if (!ISNAN_F(a->xv[X_QNH]) && !compact) { sb_s(b, "   QNH "); sb_f(b, a->xv[X_QNH], 1); }
+            if (a->nav_modes) {
+                static const char *mn[6] = { "AP", "VNAV", "ALT", "APP", "LNAV", "TCAS" };
+                sb_s(b, any ? "   " : "");
+                int k2 = 0; for (int i = 0; i < 6; i++) if (a->nav_modes & (1 << i)) { if (k2++) sb_c(b, ' '); sb_s(b, mn[i]); }
+            }
+        }
         b = line_new(1, RGB(30, 35, 50));
         sb_s(b, "Speed  "); if (a->has_gs) { fmt_spd(b, a->gs); sb_c(b, ' '); sb_s(b, spd_unit()); } else sb_s(b, "n/a");
         sb_s(b, "   Track  "); if (a->has_track) { sb_i(b, (s64)(a->track + 0.5f)); sb_c(b, (char)0xb0); } else sb_s(b, "n/a");
+        if (!ISNAN_F(a->xv[X_IAS]) || !ISNAN_F(a->xv[X_TAS]) || !ISNAN_F(a->xv[X_MACH])) {   /* air data */
+            b = line_new(0, RGB(50, 55, 70)); int any = 0;
+            if (!ISNAN_F(a->xv[X_IAS])) { sb_s(b, "IAS "); fmt_spd(b, a->xv[X_IAS]); sb_c(b, ' '); sb_s(b, spd_unit()); any = 1; }
+            if (!ISNAN_F(a->xv[X_TAS])) { sb_s(b, any ? "   TAS " : "TAS "); fmt_spd(b, a->xv[X_TAS]); sb_c(b, ' '); sb_s(b, spd_unit()); any = 1; }
+            if (!ISNAN_F(a->xv[X_MACH])) { sb_s(b, any ? "   Mach " : "Mach "); sb_f(b, a->xv[X_MACH], 3); }
+        }
+        if (!ISNAN_F(a->xv[X_WS]) || !ISNAN_F(a->xv[X_OAT])) {   /* wind and temperature, worked out by readsb from the air data */
+            b = line_new(0, RGB(50, 55, 70)); int any = 0;
+            if (!ISNAN_F(a->xv[X_WS]) && !ISNAN_F(a->xv[X_WD])) { sb_s(b, "Wind "); sb_i(b, (s64)(a->xv[X_WD] + 0.5f)); sb_c(b, (char)0xb0); sb_c(b, ' '); fmt_spd(b, a->xv[X_WS]); sb_c(b, ' '); sb_s(b, spd_unit()); any = 1; }
+            if (!ISNAN_F(a->xv[X_OAT])) { sb_s(b, any ? "   OAT " : "OAT "); sb_i(b, (s64)(a->xv[X_OAT] + (a->xv[X_OAT] < 0 ? -0.5f : 0.5f))); sb_c(b, (char)0xb0); sb_c(b, 'C'); }
+            if (!ISNAN_F(a->xv[X_TAT])) { sb_s(b, "   TAT "); sb_i(b, (s64)(a->xv[X_TAT] + (a->xv[X_TAT] < 0 ? -0.5f : 0.5f))); sb_c(b, (char)0xb0); sb_c(b, 'C'); }
+        }
+        if (!ISNAN_F(a->xv[X_MAGH]) || !ISNAN_F(a->xv[X_TRUEH]) || !ISNAN_F(a->xv[X_ROLL])) {   /* where the nose points, and the bank */
+            b = line_new(0, RGB(50, 55, 70)); int any = 0;
+            if (!ISNAN_F(a->xv[X_MAGH])) { sb_s(b, "Heading "); sb_i(b, (s64)(a->xv[X_MAGH] + 0.5f)); sb_c(b, (char)0xb0); sb_s(b, " mag"); any = 1; }
+            if (!ISNAN_F(a->xv[X_TRUEH])) { sb_s(b, any ? ", " : "Heading "); sb_i(b, (s64)(a->xv[X_TRUEH] + 0.5f)); sb_c(b, (char)0xb0); sb_s(b, " true"); any = 1; }
+            if (!ISNAN_F(a->xv[X_ROLL])) { sb_s(b, any ? "   Roll " : "Roll "); sb_f(b, a->xv[X_ROLL], 1); sb_c(b, (char)0xb0); }
+            if (!ISNAN_F(a->xv[X_TRATE]) && !compact) { sb_s(b, "   Turn "); sb_f(b, a->xv[X_TRATE], 2); sb_s(b, "\xb0/s"); }
+        }
         b = line_new(0, RGB(50, 55, 70));
         sb_s(b, "Squawk  "); sb_s(b, a->squawk[0] ? a->squawk : "n/a");
         if (a->cat[0]) { sb_s(b, "   Category  "); sb_s(b, a->cat); }
@@ -433,8 +477,19 @@ static void draw_info(double now) {
         }
         b = line_new(0, RGB(50, 55, 70));
         sb_s(b, a->mlat ? "MLAT" : a->tisb ? "TIS-B" : seq(a->src, "mode_s") ? "Mode S" : a->src[0] == 'a' && a->src[1] == 'd' && a->src[2] == 's' && a->src[3] == 'r' ? "ADS-R" : "ADS-B");
+        if (!ISNAN_F(a->xv[X_VER]) && !a->tisb && !a->mlat) { sb_s(b, " v"); sb_i(b, (s64)a->xv[X_VER]); }
         sb_s(b, "   RSSI "); sb_f(b, a->rssi, 1);
         sb_s(b, "   Seen "); sb_f(b, MAX(0, (now - a->seen_ms) / 1000), 1); sb_s(b, " s");
+        if (!compact && (!ISNAN_F(a->xv[X_NIC]) || !ISNAN_F(a->xv[X_NACP]))) {   /* position integrity and accuracy */
+            b = line_new(0, RGB(80, 85, 100));
+            static const char *nm[7] = { "NIC", "NACp", "NACv", "SIL", "GVA", "SDA", "NICbaro" };
+            static const int ix[7] = { X_NIC, X_NACP, X_NACV, X_SIL, X_GVA, X_SDA, X_NICB };
+            int k2 = 0;
+            for (int i = 0; i < 7; i++) if (!ISNAN_F(a->xv[ix[i]])) { if (k2++) sb_s(b, "  "); sb_s(b, nm[i]); sb_c(b, ' '); sb_i(b, (s64)a->xv[ix[i]]); }
+            if (!ISNAN_F(a->xv[X_RC])) { sb_s(b, "  Rc "); sb_i(b, (s64)a->xv[X_RC]); sb_s(b, " m"); }
+        }
+        if (a->tisb_f[0]) { b = line_new(0, C_TISB); sb_s(b, "By TIS-B: "); sb_s(b, a->tisb_f); }
+        if (a->mlat_f[0]) { b = line_new(0, RGB(80, 85, 100)); sb_s(b, "By MLAT: "); sb_s(b, a->mlat_f); }
         if (a->has_pos && !compact && !rp_on) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Position age "); sb_f(b, MAX(0, (now - a->pos_ms) / 1000), 1); sb_s(b, " s   Messages "); sb_thou(b, (s64)a->messages); }
         {   /* the weather where it is and where it is going */
             static dstr_t ws;
@@ -1232,6 +1287,11 @@ void fetched(u32 id, char *buf, u32 len, int status) {
         xfree(buf);
         overlay_dirty = 1;
         break;
+    case F_FILED:
+        filed_loaded(idx, buf, len, ok);
+        xfree(buf);
+        overlay_dirty = 1;
+        break;
     case F_LOGBOOK:
         logbook_loaded(idx, buf, len, ok);
         xfree(buf);
@@ -1383,6 +1443,7 @@ int frame(double t) {
             faa_state = 1; faa_ms = t; request(F_FAA, 0, "extras/faa.json", 1);
         }
         logbook_pump();
+        filed_pump();
         if (have_rx && (map_layers & ML_BANDS)) {
             if (band_state == 0 || (band_state != 1 && t - band_ms > 600000)) { band_state = 1; band_ms = t; request(F_RANGE, 0, "extras/range.json", 1); }
             if (!band_server && band_state == 3 && t - band_local_ms > 60000) { band_local_ms = t; bands_local(); base_dirty = 1; }

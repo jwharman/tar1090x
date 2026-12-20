@@ -120,4 +120,14 @@ assert swim.configured() == []
 os.environ["SWIM_FDPS_PASSWORD"] = "p"
 assert swim.configured() == ["FDPS"]
 assert not logs, logs
+# the filed route and the fixes ahead (real messages for one flight, Nashville to Chicago: too far for
+# the board, so it is taken as one already followed)
+s.flights["SKW4698"] = {"cs": "SKW4698", "hex": "", "type": "", "from": "KBNA", "to": "KORD", "dep_t": 0, "dep_act": 0,
+                        "arr_t": 0, "arr_act": 0, "div": "", "div_t": 0}
+s.fdps(read("fdps_route_text.xml"), {"FDPS_DataType": "FlightFIXM"})
+s.fdps(read("fdps_route_points.xml"), {"FDPS_DataType": "FlightFIXM"})
+r = s.routes()
+assert r["a6b4c3"][:2] == ["SKW4698", "KBNA.KRSTA4.OLSIE..IIU..HEVAN..BONNT.VEECK5.KORD/2241"], r
+assert [w[0] for w in r["a6b4c3"][2]] == ["KBNA", "CERAH", "KRSTA", "OLSIE", "IIU"], r
+assert r["a6b4c3"][2][1][1] == T("2026-12-20T21:31:00"), r["a6b4c3"][2]
 print(f"swim tests passed ({len(aps)} airports)")

@@ -177,6 +177,16 @@ x.swim = FakeSwim()
 h = x.emergency_help({"lat": 36.0, "lon": -97.0, "category": "A5"}, "RCH123")
 assert h.startswith(". Nearest: KTIK ") and "(11,600 ft)" in h and "KXYZ" not in h, h
 assert h.endswith(". Filed with the FAA: KDOV - KTIK"), h
+# the filed route and fixes ahead, by hex, for the page; written again only when they change
+class RouteSwim:
+    def routes(self):
+        return {"ae1234": ["RCH123", "KDOV..J6..KTIK", [["SBY", 1700000000]]]}
+x.swim = RouteSwim()
+x.write_routes()
+rt = json.load(open(os.path.join(out, "routes", "ae.json")))
+assert rt == {"aircraft": {"ae1234": ["RCH123", "KDOV..J6..KTIK", [["SBY", 1700000000]]]}}, rt
+m = os.path.getmtime(os.path.join(out, "routes", "ae.json")); time.sleep(0.05); x.write_routes()
+assert os.path.getmtime(os.path.join(out, "routes", "ae.json")) == m, "unchanged: not written again"
 x.swim = None
 # state survives a restart
 x.save_state()

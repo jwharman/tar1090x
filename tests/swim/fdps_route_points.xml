@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?><ns5:MessageCollection xmlns:ns5="http://www.faa.aero/nas/3.0" xmlns:ns2="http://www.fixm.aero/base/3.0" xmlns:ns3="http://www.fixm.aero/flight/3.0" xmlns:ns4="http://www.fixm.aero/foundation/3.0">
+    <message xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="ns5:FlightMessageType">
+        <flight xsi:type="ns5:NasFlightType" centre="ZME" source="HX" system="ATL" timestamp="2026-12-20T21:25:18.779Z">
+            <agreed>
+                <route xsi:type="ns5:NasRouteType">
+                    <expandedRoute xsi:type="ns5:NasExpandedRouteType">
+                        <routePoint estimatedTime="2026-12-20T21:25:00Z">
+                            <point xsi:type="ns2:FixPointType" fix="KBNA"/>
+                        </routePoint>
+                        <routePoint estimatedTime="2026-12-20T21:31:00Z">
+                            <point xsi:type="ns2:FixPointType" fix="CERAH"/>
+                        </routePoint>
+                        <routePoint estimatedTime="2026-12-20T21:33:00Z">
+                            <point xsi:type="ns2:FixPointType" fix="KRSTA"/>
+                        </routePoint>
+                        <routePoint estimatedTime="2026-12-20T21:38:00Z">
+                            <point xsi:type="ns2:FixPointType" fix="OLSIE"/>
+                        </routePoint>
+                        <routePoint estimatedTime="2026-12-20T21:46:00Z">
+                            <point xsi:type="ns2:FixPointType" fix="IIU"/>
+                        </routePoint>
+                    </expandedRoute>
+                </route>
+            </agreed>
+            <arrival xsi:type="ns5:NasArrivalType" arrivalPoint="KORD">
+                <runwayPositionAndTime>
+                    <runwayTime>
+                        <estimated time="2026-12-20T22:41:00Z"/>
+                    </runwayTime>
+                </runwayPositionAndTime>
+            </arrival>
+            <departure xsi:type="ns5:NasDepartureType" departurePoint="KBNA"/>
+            <flightIdentification xsi:type="ns5:NasFlightIdentificationType" computerId="024" siteSpecificPlanId="272" aircraftIdentification="SKW4698"/>
+            <flightStatus xsi:type="ns5:NasFlightStatusType" fdpsFlightStatus="ACTIVE"/>
+            <gufi codeSpace="urn:uuid">93f2c3d5-6fee-4121-9ff1-8e1ceb388143</gufi>
+            <operator>
+                <operatingOrganization>
+                    <organization name="SKW"/>
+                </operatingOrganization>
+            </operator>
+            <supplementalData xsi:type="ns5:NasSupplementalDataType">
+                <additionalFlightInformation>
+                    <nameValue name="MSG_SEQ_NO" value="101247023"/>
+                    <nameValue name="FDPS_GUFI" value="us.fdps.2026-12-20T19:42:32Z.000/12/1YO"/>
+                    <nameValue name="FLIGHT_PLAN_SEQ_NO" value="3"/>
+                    <nameValue name="SOURCE_TIME_AND_SEQ" value="2125181184"/>
+                    <nameValue name="SOURCE_TIME" value="21_25_18"/>
+                </additionalFlightInformation>
+            </supplementalData>
+            <flightPlan identifier="KM709521YO"/>
+        </flight>
+    </message>
+</ns5:MessageCollection>

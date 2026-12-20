@@ -13,6 +13,8 @@ as <instance>/extras/<file>:
                 seen here for the first time
   compare.json  only when COMPARE_URL is set: what an aggregator sees around the
                 receiver against what this receiver hears
+  routes/xx.json  with FAA SWIM: each aircraft's filed route and the fixes ahead
+                with estimated times, by the first two hex digits
   flights.json  only when FAA SWIM is set up (swim.py): FAA flight plans,
                 reported arrivals and departures, ATIS, departure clearances
   faa.json      FAA airport delays and temporary flight restrictions (faa.py),
@@ -373,6 +375,21 @@ class Extras:
         for k, v in shards.items():
             write_json(os.path.join("history", k + ".json"), {"days": HISTORY_DAYS, "aircraft": v})
         self.hist_written = time.time()
+
+    def write_routes(self):
+        """routes/<xx>.json: the FAA's filed route and next fixes for each aircraft, by the
+        first two hex digits; only the files that changed are written"""
+        shards = {}
+        for h, v in self.swim.routes().items():
+            shards.setdefault(h[:2], {})[h] = v
+        os.makedirs(os.path.join(OUT, "routes"), exist_ok=True)
+        old = getattr(self, "routes_written", {})
+        for k, v in shards.items():
+            s = json.dumps(v, sort_keys=True)
+            if old.get(k) != s:
+                write_json(os.path.join("routes", k + ".json"), {"aircraft": v})
+                old[k] = s
+        self.routes_written = old
 
     def start_swim(self):
         """FAA SWIM flight plans and arrivals/departures (swim.py), when SWIM_* is set"""
@@ -819,6 +836,10 @@ class Extras:
                     write_json("flights.json", self.swim.snapshot())
                 except Exception as e:
                     log("flights.json:", e)
+                try:
+                    self.write_routes()
+                except Exception as e:
+                    log("routes:", e)
             if HISTORY_DAYS > 0 and (t - self.hist_written >= 600 or once):
                 try:
                     self.write_history()

@@ -11,6 +11,7 @@ fetches as `extras/<file>`:
 | `compare.json` | **Aircraft only the aggregator sees**, and an aggregator line in the statistics panel (only when the comparison is turned on) |
 | `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, arrivals and departures the FAA reported, the ATIS and departure clearances on the Airports board (only when SWIM is set up) |
 | `faa.json` | **FAA airport delays and TFRs**: ground stops, ground delay programs and delays on the board and as map badges; temporary flight restrictions drawn on the map (public FAA data, no account) |
+| `routes/<xx>.json` | **Filed route and next fixes**: the FAA's filed route and the fixes ahead with estimated times, in the aircraft's details (only when SWIM is set up) |
 | `history/<xx>.json` | **Seen here**: each aircraft's flights at this receiver over the last 30 days, in its details panel |
 
 It can also send **alerts** for emergency squawks (7500, 7600, 7700), a watch
