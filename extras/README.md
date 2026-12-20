@@ -168,6 +168,10 @@ authority for routes and for arrivals and departures:
     board) marked `[TFMS]`, where the public status page has none. Each
     nearby airport's **runways in use, arrival/departure rates and IMC/VMC**
     lead its line on the Airports board: `Arr 17L/18R  Dep 17R/18L  rates 60/48  IMC`.
+- **Approach control** (STDDS TAIS): the selected aircraft's details say
+  `Approach D10  assigned 11,000 ft  scratchpad 17R  IFR`; aircraft the FAA's
+  flight plans lack (VFR flights on flight following, say) get their origin
+  and destination, and flight plans without an aircraft address get one.
 - **Only the receiver's area.** The feeds can send the whole country. A
   message is read only when one of its flights departs from or arrives at an
   airport within 330 nm, is reported within 330 nm (passing over), or is a
@@ -190,8 +194,11 @@ Setting it up:
    - **STDDS**, with SMES (surface movement events) for airports with
      surface radar, TDES (tower departure events, which also carry the
      digital ATIS) and airport data (for runway visual range) for your
-     airports. Terminal tracks (TAIS) and ASDE-X surface positions are not
-     read yet (the service keeps a few examples of them).
+     airports, and Terminal Automation Information (TAIS): each approach
+     control's flight data for the aircraft it works (address, callsign,
+     type, airports, assigned altitude, scratchpads, VFR or IFR). Only
+     approach controls within 330 nm are read: each one's first position
+     decides, and the others are passed over without being decoded.
    - **TFMS**, R14 Flight Data and R14 Flow Data (and Status): the URL is
      `tcps://ems4.swim.faa.gov:55443`, VPN `TFMS`.
 3. Each subscription's **Connection details** give a URL

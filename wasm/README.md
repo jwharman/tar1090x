@@ -190,6 +190,9 @@ sends:
 - Speed and track; **air data**: indicated and true airspeed, Mach; **wind and
   temperatures** (readsb works these out from the air data: wind, OAT, TAT);
   **heading** magnetic and true, roll and turn rate.
+- With FAA STDDS terminal data, what the **approach control** has on it: the
+  altitude it was assigned, the scratchpad (often the runway or arrival fix
+  expected) and whether it is VFR or IFR.
 - With FAA TFMS, a red **EDCT** line: the departure time a delay program gave a
   flight still on the ground.
 - Squawk, category, emergency; position and distance.

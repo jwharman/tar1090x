@@ -137,6 +137,17 @@ assert not s.fdps_concerns(far)
 assert s.fdps_concerns(far.replace("KPDX", "KOKC")), "arriving near the receiver"
 assert s.fdps_concerns(far.replace("45.6 -122.6", "35.9 -97.1")), "passing over"
 assert s.fdps_concerns(far.replace("ASA1", "SKW4698")), "a flight already followed"
+# STDDS TAIS (a real message from Austin approach): the address, callsign, type, airports, assigned
+# altitude and scratchpad; a flight FDPS did not have is made; an approach control far away is not read again
+u = swim.Swim(aps, lambda: (32.0, -97.5), logs.append)
+u.tais(read("stdds_tais_fp.xml"), "AUS")
+assert u.tracon_near["AUS"] is True
+v = u.tais_ac["a20471"]
+assert (v["cs"], v["type"], v["from"], v["to"], v["asg"], v["sp"], v["rules"]) == ("SWA628", "B737", "MMSD", "KAUS", 35000, "DXE", "IFR"), v
+assert u.flights["SWA628"]["hex"] == "a20471" and u.flights["SWA628"]["to"] == "KAUS", u.flights.get("SWA628")
+assert u.routes()["a20471"] == ["SWA628", "", [], {"tracon": "AUS", "asg": 35000, "sp": "DXE", "rules": "IFR"}], u.routes()["a20471"]
+u.tais(read("stdds_tais_fp.xml").replace("<lat>29.58339</lat><lon>-98.34833</lon>", "<lat>47.5</lat><lon>-122.3</lon>"), "S46")
+assert u.tracon_near["S46"] is False
 # TFMS (real messages): FAA estimates, metered and actual times, a cancellation that is only a
 # timeout, a ground stop and an airport's runways and rates
 t = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)

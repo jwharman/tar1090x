@@ -137,6 +137,8 @@ class Swim:
         self.events = {}      # (airport, kind, callsign) -> dict
         self.counts = {}
         self.connected = {}
+        self.tracon_near = {}  # approach control -> near the receiver (TAIS)
+        self.tais_ac = {}      # hex -> what the approach control has on it (TAIS)
         self.stats_logged = {}
         self.skipped = {}      # messages passed over as not about the receiver's area, by feed
         self.stdds_kinds = {}  # STDDS message kinds not read, counted
@@ -472,6 +474,53 @@ class Swim:
         with self.lock:
             return any(cs in self.flights for cs in re.findall(r'aircraftIdentification="([A-Z0-9]+)"', body))
 
+    # ---- STDDS TAIS: approach control (STARS) tracks with their flight data -------------------
+    def tais(self, body, tracon):
+        """an approach control's flight data: the aircraft's address, callsign, type, departure
+        and destination, assigned altitude, scratchpads and flight rules. An approach control
+        is near or far by the first position it sends: far ones are not decoded again."""
+        if tracon not in self.tracon_near:
+            m = re.search(r"<lat>(-?[\d.]+)</lat><lon>(-?[\d.]+)</lon>", body)
+            if not m:
+                return
+            rx = self.rx()
+            if not rx:
+                return
+            self.tracon_near[tracon] = self.near(float(m.group(1)), float(m.group(2)))
+            if not self.tracon_near[tracon]:
+                return
+        root = ET.fromstring(body)
+        now = time.time()
+        for rec in root.iter():
+            if local(rec.tag) != "record":
+                continue
+            fp, tr = child(rec, "flightPlan"), child(rec, "track")
+            if fp is None:
+                continue
+            cs = text(fp, "acid")
+            hexid = text(tr, "acAddress").lower() if tr is not None else ""
+            if not cs or not hexid or hexid == "000000":
+                continue
+            ed = child(rec, "enhancedData")
+            dep, dest = (text(ed, "departureAirport"), text(ed, "destinationAirport")) if ed is not None else ("", "")
+            asg = text(fp, "assignedAltitude")
+            info = {"cs": cs, "type": text(fp, "acType"), "from": dep, "to": dest, "tracon": text(root, "src") or tracon,
+                    "asg": int(asg) if asg.isdigit() and asg != "0" else 0,
+                    "sp": " ".join(x for x in (text(fp, "scratchPad1"), text(fp, "scratchPad2")) if x),
+                    "rules": {"V": "VFR", "E": "VFR"}.get(text(fp, "flightRules"), text(fp, "flightRules")), "t": now}
+            with self.lock:
+                self.tais_ac[hexid] = info
+                f = self.flights.get(cs)
+                if f:   # the address and type for a flight plan without them
+                    if f.get("tais"):
+                        f["seen"] = now
+                    f["hex"] = f["hex"] or hexid
+                    f["type"] = f["type"] or info["type"]
+                elif dep and dest and dep != dest and (self.near_airport(dep) or self.near_airport(dest)):
+                    # one FDPS does not have, such as a VFR flight on flight following
+                    self.flights[cs] = {"cs": cs, "hex": hexid, "type": info["type"], "from": dep, "to": dest, "dep_t": 0,
+                                        "dep_act": 1, "arr_t": 0, "arr_act": 0, "div": "", "div_t": 0, "seen": now, "tais": 1}
+
     # ---- STDDS -------------------------------------------------------------------------------
     def stdds(self, body, props):
         mex = props.get("mex", "")
@@ -609,6 +658,19 @@ class Swim:
                         continue
                     props = m.get_properties() or {}
                     mex = props.get("mex", "")
+                    if name == "STDDS" and mex == "TAIS":
+                        if props.get("msgType") != "FP" or self.tracon_near.get(props.get("srcTracon", "")) is False:
+                            self.skipped[name] = self.skipped.get(name, 0) + 1
+                            continue   # status messages, and approach controls far away: not even decoded
+                        raw = m.get_payload_as_string() or (m.get_payload_as_bytes() or b"").decode("utf-8", "replace")
+                        self.counts[name] = self.counts.get(name, 0) + 1
+                        try:
+                            self.tais(raw, props.get("srcTracon", ""))
+                        except ET.ParseError:
+                            pass
+                        except Exception as e:
+                            self.log(f"SWIM TAIS: message not read: {e}")
+                        continue
                     if name == "STDDS" and mex not in ("SMES", "TDES", "APDS"):
                         # terminal automation (TAIS) and the rest: examples kept, to read them later
                         if self.saved.get("stdds_" + mex[:20], 0) < 5:
@@ -708,6 +770,13 @@ class Swim:
             for f in self.flights.values():
                 if f.get("hex") and (f.get("rt") or f.get("wp")):
                     out[f["hex"]] = [f["cs"], f.get("rt", ""), f.get("wp", [])]
+            now = time.time()
+            for h in [h for h, v in self.tais_ac.items() if now - v["t"] > 300]:
+                del self.tais_ac[h]
+            for h, v in self.tais_ac.items():   # the approach control's data, as the 5th element
+                if v["asg"] or v["sp"] or v["rules"]:
+                    t = {k: v[k] for k in ("tracon", "asg", "sp", "rules") if v[k]}
+                    out.setdefault(h, [v["cs"], "", []]).append(t)
         return out
 
     def save(self, path):

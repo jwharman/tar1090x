@@ -395,6 +395,8 @@ static void draw_info(double now) {
             }
             sb_init(&fb2, fl, sizeof(fl));
             if (filed_next_fixes(a, compact ? 3 : 5, &fb2)) { b = line_new(0, RGB(60, 75, 110)); sb_s(b, fl); }
+            sb_init(&fb2, fl, sizeof(fl));
+            if (filed_approach(a, &fb2)) { b = line_new(0, RGB(60, 75, 110)); sb_s(b, fl); }
             double ed = swim_edct(a->flight);
             if (ed > 0) { b = line_new(1, RGB(190, 110, 20)); sb_s(b, "EDCT  "); fmt_utc(b, ed * 1000, 0); sb_s(b, "  (held by a delay program)"); }
         }

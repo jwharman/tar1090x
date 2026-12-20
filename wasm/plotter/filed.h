@@ -17,17 +17,19 @@ static struct { char fix[8]; double t; } fr_wp[FR_WP];
 #define FR_PT 200
 static struct { char n[12]; double lat, lon; } fr_pt[FR_PT];
 static int fr_npt;
+/* the approach control's data (FAA STDDS TAIS), the 5th element: {"tracon", "asg", "sp", "rules"} */
+static struct { char tracon[6], sp[16], rules[6]; double asg; int have; } fr_ap;
 static int fr_nwp, fr_state;   /* 0 not asked, 1 asked, 2 have it, 3 none */
 static u32 fr_addr;
 static double fr_ms;
 
 static void filed_pump(void) {
-    if (selected_addr != fr_addr) { fr_addr = selected_addr; fr_state = 0; fr_nwp = 0; fr_npt = 0; fr_rt[0] = fr_cs[0] = 0; }
+    if (selected_addr != fr_addr) { fr_addr = selected_addr; fr_state = 0; fr_nwp = 0; fr_npt = 0; fr_ap.have = 0; fr_rt[0] = fr_cs[0] = 0; }
     if (!fr_addr || fr_state == 1 || !swf_count) return;
     const ac_t *a = ac_find(fr_addr);
     if (!a || a->hex[0] == '~' || !a->hex[1]) return;
-    /* the fixes ahead change as it flies: every 2 minutes; a 404 only means none for this group of aircraft */
-    if (fr_state == 0 || now_ms - fr_ms > 120000) {
+    /* the fixes ahead and the approach control's data change as it flies: every minute; a 404 only means none for this group of aircraft */
+    if (fr_state == 0 || now_ms - fr_ms > 60000) {
         char url[48]; sb_t b; sb_init(&b, url, sizeof(url));
         sb_s(&b, "extras/routes/"); sb_c(&b, a->hex[0]); sb_c(&b, a->hex[1]); sb_s(&b, ".json");
         fr_state = 1; fr_ms = now_ms;
@@ -38,7 +40,7 @@ static void filed_pump(void) {
 static void filed_loaded(u32 addr, const char *buf, u32 len, int ok) {
     if (addr != fr_addr) return;
     if (!ok) { fr_state = 3; return; }
-    fr_state = 2; fr_nwp = 0; fr_npt = 0; fr_rt[0] = fr_cs[0] = 0;
+    fr_state = 2; fr_nwp = 0; fr_npt = 0; fr_ap.have = 0; fr_rt[0] = fr_cs[0] = 0;
     const ac_t *a = ac_find(addr);
     if (!a) return;
     js_t j; char key[16]; int f1 = 1;
@@ -87,11 +89,33 @@ static void filed_loaded(u32 addr, const char *buf, u32 len, int ok) {
                         }
                     }
                 }
+                else if (idx == 4 && js_eat(&j, '{')) {   /* the approach control's data */
+                    int f4 = 1; char k2[10];
+                    zero_bytes(&fr_ap, sizeof(fr_ap)); fr_ap.have = 1;
+                    while (js_member(&j, &f4, k2, sizeof(k2))) {
+                        int c2 = js_peek(&j);
+                        if (seq(k2, "tracon") && c2 == '"') js_str(&j, fr_ap.tracon, sizeof(fr_ap.tracon));
+                        else if (seq(k2, "sp") && c2 == '"') js_str(&j, fr_ap.sp, sizeof(fr_ap.sp));
+                        else if (seq(k2, "rules") && c2 == '"') js_str(&j, fr_ap.rules, sizeof(fr_ap.rules));
+                        else if (seq(k2, "asg") && c2 != '"' && c2 != 'n') fr_ap.asg = js_num(&j);
+                        else js_skip(&j);
+                    }
+                }
                 else js_skip(&j);
                 idx++;
             }
         }
     }
+}
+
+/* "Approach I90  assigned 11,000 ft  scratchpad DXE  VFR": what the approach control has; 0 if nothing */
+static int filed_approach(const ac_t *a, sb_t *b) {
+    if (fr_state != 2 || selected_addr != fr_addr || !fr_ap.have || !seq(fr_cs, a->flight)) return 0;
+    sb_s(b, "Approach "); sb_s(b, fr_ap.tracon[0] ? fr_ap.tracon : "control");
+    if (fr_ap.asg > 0) { sb_s(b, "  assigned "); fmt_altv(b, fr_ap.asg); sb_c(b, ' '); sb_s(b, alt_unit()); }
+    if (fr_ap.sp[0]) { sb_s(b, "  scratchpad "); sb_s(b, fr_ap.sp); }
+    if (fr_ap.rules[0]) { sb_s(b, "  "); sb_s(b, fr_ap.rules); }
+    return 1;
 }
 
 /* the route's point nearest the aircraft's position: the segment it is on, so the

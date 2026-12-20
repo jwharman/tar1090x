@@ -394,12 +394,19 @@ class Extras:
                         log("route", v[1], "not placed:", e)
                         cache[v[1]] = []
                 used[v[1]] = cache[v[1]]
-                if len(used[v[1]]) >= 2:
-                    v = v + [used[v[1]]]
+            pts = used.get(v[1], []) if v[1] else []
+            tais = v[3] if len(v) > 3 else None
+            v = v[:3]
+            if len(pts) >= 2 or tais:      # [cs, route, fixes, points on the map, approach control's data]
+                v.append(pts if len(pts) >= 2 else [])
+            if tais:
+                v.append(tais)
             shards.setdefault(h[:2], {})[h] = v
         self.route_pts = used if nasr_ and nasr_.points else {}
         os.makedirs(os.path.join(OUT, "routes"), exist_ok=True)
         old = getattr(self, "routes_written", {})
+        for k in set(old) - set(shards):   # none left in this group: empty it
+            shards[k] = {}
         for k, v in shards.items():
             s = json.dumps(v, sort_keys=True)
             if old.get(k) != s:

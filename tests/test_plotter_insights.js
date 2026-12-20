@@ -134,7 +134,7 @@ async function run() {
             else if (url === 'extras/faa.json') deliver(id, JSON.stringify(faaJson));
             else if (url === 'extras/routes/f0.json') deliver(id, JSON.stringify({ aircraft: { f00009: ['EMG1', 'KDFW.AKUNA7.BYP..OKM..KMCI',
                 [['OLDFX', NOW - 3600], ['BYP', NOW + 600], ['OKM', NOW + 1500]],
-                [['KDFW', 32.8968, -97.038], ['BYP', 33.9, -97.0], ['OKM', 35.67, -97.1], ['XYZ', 37.0, -96.0], ['KMCI', 39.2976, -94.7139]]] } }));
+                [['KDFW', 32.8968, -97.038], ['BYP', 33.9, -97.0], ['OKM', 35.67, -97.1], ['XYZ', 37.0, -96.0], ['KMCI', 39.2976, -94.7139]], { tracon: 'OKC', asg: 9000, sp: '17R', rules: 'IFR' }] } }));
             else if (url.startsWith('extras/routes/')) deliver(id, null, 404);
             else if (url.startsWith('extras/history/')) deliver(id, JSON.stringify(histFile(url.slice(15, 17))));
             else deliver(id, null, 404);
@@ -327,7 +327,7 @@ async function run() {
     assert.ok(served.includes('extras/routes/f0.json'), 'asks for its route file: ' + served.filter((u) => u.startsWith('extras/r')));
     {   // everything it sends, and its filed route and next fixes from the FAA
         const it = info();
-        for (const re of [/Route  KDFW - KMCI   \(FAA\)/, /Filed  KDFW\.AKUNA7\.BYP\.\.OKM\.\.KMCI/, /Next  BYP \d\d:\d\dZ  OKM \d\d:\d\dZ/,
+        for (const re of [/Route  KDFW - KMCI   \(FAA\)/, /Filed  KDFW\.AKUNA7\.BYP\.\.OKM\.\.KMCI/, /Next  BYP \d\d:\d\dZ  OKM \d\d:\d\dZ/, /Approach OKC  assigned 9,000 ft  scratchpad 17R  IFR/,
                           /IAS 250 kt   TAS 400 kt   Mach 0\.620/, /Wind 270\u00b0 40 kt   OAT -20\u00b0C   TAT 2\u00b0C/,
                           /Heading 198\u00b0 mag, 202\u00b0 true   Roll 3\.5\u00b0/, /Selected  FMS 8,000   hdg 200\u00b0   QNH 1013\.2   AP LNAV/,
                           /ADS-B v2/, /NIC 8  NACp 10  SIL 3/, /By TIS-B: gs track/])
