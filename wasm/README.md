@@ -504,7 +504,9 @@ the altitude colour; aircraft without a position are grey, TIS-B targets pink
 and emergency squawks red. Click a column title to sort by it (again to reverse),
 click a row to select the aircraft and centre it beside the list. The wheel, a
 drag or `Page Up`/`Page Down` scroll the list. On narrow windows the list starts
-closed and drops columns to fit.
+closed and drops columns to fit. Options, **Aircraft list columns**, hides or
+shows each column but the callsign; the choice is saved, and a list sorted by a
+column you hide goes back to sorting by callsign.
 
 **Options** (or `O`) chooses:
 

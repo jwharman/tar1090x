@@ -436,6 +436,10 @@ async function featuresTest() {
     const click = ([x, y]) => { X.pointer(0, 1, x, y); X.pointer(2, 1, x, y); };
     click(opt(0, 8)); X.frame(t += 16);   /* "Route" */
     assert.ok(/lf=25/.test(stored.at(-1)), 'route label field saved: ' + stored.at(-1));
+    click(opt(0, 22)); X.frame(t += 16);   /* list columns: "Registration" off */
+    assert.ok(/&lc=2(&|$)/.test(stored.at(-1)), 'registration column hidden and saved: ' + stored.at(-1));
+    click(opt(0, 22)); X.frame(t += 16);   /* and back on */
+    assert.ok(!/&lc=/.test(stored.at(-1)), 'all columns again: ' + stored.at(-1));
     click(opt(0, 2)); X.frame(t += 16);   /* labels "Always" */
     assert.ok(/lb=1/.test(stored.at(-1)), 'labels always saved: ' + stored.at(-1));
     X.key(27); X.frame(t += 16);

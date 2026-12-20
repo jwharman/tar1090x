@@ -3,6 +3,7 @@
 
 /* ---- saved settings ------------------------------------------------------- */
 /* one line "k=v&k=v" kept by the loader in localStorage, given back as config settings= */
+static u32 col_hide;   /* list columns turned off in Options (1 << C_*); the callsign always shows */
 static void settings_save(void) {
     char t[600]; sb_t b; sb_init(&b, t, sizeof(t));
     sb_s(&b, "lf="); sb_i(&b, label_fields);
@@ -24,6 +25,7 @@ static void settings_save(void) {
     sb_s(&b, "&ua="); sb_i(&b, unit_alt); sb_s(&b, "&us="); sb_i(&b, unit_spd); sb_s(&b, "&ud="); sb_i(&b, unit_dist);
     sb_s(&b, "&fl="); sb_i(&b, flt_alt); sb_s(&b, "&fs="); sb_i(&b, flt_src); sb_s(&b, "&fm="); sb_i(&b, flt_mil);
     sb_s(&b, "&al="); sb_i(&b, alert_flags);
+    if (col_hide) { sb_s(&b, "&lc="); sb_i(&b, col_hide); }
     sb_s(&b, "&hi="); sb_i(&b, interest_on); sb_s(&b, "&cl="); sb_i(&b, cluster_on);
     if (stats_tab) sb_s(&b, "&sx=1");
     if (show_stats) sb_s(&b, "&st=1");
@@ -98,6 +100,7 @@ static void settings_load(const char *s) {
         else if (seq(k, "hi")) interest_on = !!i;
         else if (seq(k, "cl")) cluster_on = !!i;
         else if (seq(k, "sx")) stats_tab = !!i;
+        else if (seq(k, "lc")) col_hide = (u32)i & 0x7fe;   /* 11 columns, not the callsign */
         else if (seq(k, "lad")) { list_ap_dir = i & (LA_ARR | LA_DEP); if (list_ap_dir) scpy(list_ap_id, bd_pin_id, sizeof(list_ap_id)); }
     }
     if (dk >= 0 && (ver >= 2 || dk)) dark_map = !!dk;
@@ -130,7 +133,7 @@ static void sidebar_layout(void) {
     float u = V.dpr;
     float top = toolbar_y1 + 10 * u, bottom = V.H - 40 * u;
     float want = 0;
-    for (int c = 0; c < NCOL; c++) { col_on[c] = 1; want += cols[c].w; }
+    for (int c = 0; c < NCOL; c++) { col_on[c] = c == C_CS || !(col_hide & (1u << c)); if (col_on[c]) want += cols[c].w; }
     float maxw = (compact ? V.W - 20 * u : MIN(V.W * 0.55f, V.W - 300 * u)) / u - 24;
     for (int d = 10; d >= 1 && want > maxw; d--)
         for (int c = 0; c < NCOL; c++) if (cols[c].drop == d && col_on[c]) { col_on[c] = 0; want -= cols[c].w; }
@@ -372,6 +375,11 @@ static const opt_t opts[] = {
     { "Look up flight routes", 2, 0, 0 },
     { "Trail history at page load", 0, 0, 0 },
     { "Off", 3, 0, 0 }, { "30 minutes", 3, 0, 30 }, { "1 hour", 3, 0, 60 }, { "2 hours", 3, 0, 120 },
+    { "Aircraft list columns", 0, 0, 0 },
+    { "Registration", 21, 0, 1u << C_REG }, { "Type", 21, 0, 1u << C_TYPE }, { "Route", 21, 0, 1u << C_ROUTE },
+    { "Altitude", 21, 0, 1u << C_ALT }, { "Speed", 21, 0, 1u << C_SPD }, { "Heading", 21, 0, 1u << C_HDG },
+    { "Vertical rate", 21, 0, 1u << C_VS }, { "Distance", 21, 0, 1u << C_DIST }, { "Squawk", 21, 0, 1u << C_SQK },
+    { "Seen (seconds ago)", 21, 0, 1u << C_SEEN },
     { "Map", 0, 1, 0 },
     { "Dark map", 7, 1, 0 },
     { "Coverage outline (24 h)", 18, 1, ML_OUTLINE }, { "Range by altitude band", 18, 1, ML_BANDS },
@@ -445,6 +453,7 @@ static int opt_on(const opt_t *o) {
     case 18: return (map_layers & o->val) != 0;
     case 19: return interest_on;
     case 20: return cluster_on;
+    case 21: return !(col_hide & o->val);
     }
     return 0;
 }
@@ -558,6 +567,10 @@ static void options_click(float x, float y) {
     case 10: flt_alt = (int)o->val; break;
     case 11: flt_src ^= o->val; break;
     case 12: flt_mil = !flt_mil; break;
+    case 21:
+        col_hide ^= o->val;
+        if (col_hide & (1u << list_sort)) list_sort = C_CS;   /* sorted by a column now hidden: by callsign */
+        break;
     case 13:
         alert_flags ^= o->val;
         if ((o->val & AL_NOTIFY) && (alert_flags & AL_NOTIFY)) js_page(2, "", 0);   /* the browser asks to allow them */
