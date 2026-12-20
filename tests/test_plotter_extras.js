@@ -215,6 +215,12 @@ async function run() {
     assert.strictEqual(sv('cols'), '1');
     assert.ok(lay()[5] > 40 * 2, 'toolbar in more than one row: ' + lay()[5]);
     X.key(65, 0); X.frame(t += 16);   /* A: the list */
+    // the aircraft selected by the taps above: its details are a sheet along the bottom, in place of the list
+    assert.ok(+sv('sheet') > 812 * 2 * 0.3, 'details along the bottom: ' + sv('sheet'));
+    assert.strictEqual(sv('zoombtn'), '0', 'no + and - on a touch phone: pinch zooms');
+    assert.ok(/Tap the map to close/.test(info()), 'the sheet says how to close it:\n' + info());
+    X.key(27, 0); X.frame(t += 16);   /* Esc: the list again */
+    assert.strictEqual(sv('sheet'), '0');
     assert.ok(lay()[7] > 812, 'list in the lower half: ' + lay()[7]);
     X.key(79, 0); X.frame(t += 16);
     X.wheel(375, 1000, 2000); X.frame(t += 16);

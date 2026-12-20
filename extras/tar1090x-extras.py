@@ -66,6 +66,11 @@ ALERT_GOAROUND = env("ALERT_GOAROUND", "1") == "1"
 FAA_STATUS = env("FAA_STATUS", "1") == "1"      # airport delays from nasstatus.faa.gov
 FAA_TFR = env("FAA_TFR", "1") == "1"            # TFRs from tfr.faa.gov
 HISTORY_DAYS = int(env("HISTORY_DAYS", "30") or 0)
+# Seen today reasons that also send an alert (once a day per aircraft): military, interesting
+# (government and others noted in the aircraft database), rare (a type seen on two days or
+# fewer in 30), new type (never seen here before), loitering (30 minutes or more in one area)
+ALERT_SPECIAL = [w.strip().lower() for w in env("ALERT_SPECIAL", "military,interesting,rare,new type,loitering").split(",") if w.strip()]
+ALERT_TYPES = [w.strip().upper() for w in env("ALERT_TYPES").replace(";", ",").split(",") if w.strip()]   # always alert for these types
 ALERT_WATCH = [w.strip().upper() for w in env("ALERT_WATCH").replace(";", ",").split(",") if w.strip()]
 ALERT_NTFY = env("ALERT_NTFY")
 ALERT_WEBHOOK = env("ALERT_WEBHOOK")
@@ -196,6 +201,15 @@ class AircraftDB:
 
 
 # ---- alerts ----------------------------------------------------------------------------------
+def light(a, info):
+    """a light aircraft or a helicopter (ADS-B category, else the aircraft database's description)"""
+    cat = a.get("category") or ""
+    if cat:
+        return cat in ("A1", "A7") or cat[0] == "B"
+    desc = info.get("desc") or ""
+    return desc[:1] == "H" or desc[2:3] == "P"
+
+
 def send_alert(title, text, hexid=""):
     link = f"{ALERT_LINK.rstrip('/')}/?icao={hexid}" if ALERT_LINK and hexid else ""
     body = f"{text}\n{link}" if link else text
@@ -397,16 +411,23 @@ class Extras:
         self.type_days = {}                    # day -> {type: count}
         self.known = set()
         self.known_since = today()
+        self.types_ever = set()                # every type seen here
+        self.lt = {}                           # hex -> loiter samples [(t, lat, lon, alt)], a minute apart
+        self.loiter_aps = None
         try:
             with open(os.path.join(STATE, "state.json")) as f:
                 st = json.load(f)
             self.range_days = st.get("range", {})
             self.type_days = st.get("type_days", {})
             self.known_since = st.get("known_since", self.known_since)
+            self.types_ever = set(st.get("types_ever", []))
+            for d in self.type_days.values():
+                self.types_ever |= set(d)
             if st.get("day") == self.day:
                 self.day_hex = st.get("day_hex", {})
                 self.interesting = st.get("interesting", [])
                 self.interesting_keys = {(e["hex"], tuple(e["why"])) for e in self.interesting}
+                self.types_ever |= {i.get("type") for i in self.day_hex.values() if i.get("type")}
         except FileNotFoundError:
             pass
         except Exception as e:
@@ -430,7 +451,8 @@ class Extras:
             except Exception as e:
                 log("history not saved:", e)
         st = {"day": self.day, "day_hex": self.day_hex, "interesting": self.interesting[-200:],
-              "range": self.range_days, "type_days": self.type_days, "known_since": self.known_since}
+              "range": self.range_days, "type_days": self.type_days, "known_since": self.known_since,
+              "types_ever": sorted(self.types_ever)}
         tmp = os.path.join(STATE, "state.json.tmp")
         with open(tmp, "w") as f:
             json.dump(st, f, separators=(",", ":"))
@@ -543,18 +565,23 @@ class Extras:
                     why.append("helicopter")
                 if self.rare(typ):
                     why.append("rare")
+                if typ and typ not in self.types_ever:
+                    if first_ok:
+                        why.append("new type")
+                    self.types_ever.add(typ)
                 if first_ok and hexid not in self.known and not hexid.startswith("~"):
                     why.append("first")
                 self.known.add(hexid)
                 self.flag(hexid, info, why, now)
+                self.special_alert(a, hexid, info, why)
             elif flight and not info.get("flight"):
                 info["flight"] = flight
             alt = a.get("alt_baro")
             alt_ft = 0 if alt == "ground" else alt if isinstance(alt, (int, float)) else None
             if min(a.get("seen", 99), a.get("seen_pos", 99)) < 30:
                 self.hist_note(hexid, flight, now)
-            if self.goarounds:
-                self.goarounds.update(a, now)
+            if self.goarounds and not light(a, info):
+                self.goarounds.update(a, now)   # not light aircraft: their practice approaches are not go-arounds
             gs = a.get("gs")
             dyn = []
             if info.get("flight", "").strip("0") == "":
@@ -569,6 +596,9 @@ class Extras:
             if lat is None or lon is None or a.get("seen_pos", 99) > 2:
                 continue
             live.add(hexid)
+            if alt_ft and self.loiter_sample(hexid, now, lat, lon, alt_ft):
+                self.flag(hexid, info, ["loitering"], now)
+                self.special_alert(a, hexid, info, ["loitering"])
             if self.rx and alt_ft is not None:
                 d = dist_nm(self.rx[0], self.rx[1], lat, lon)
                 if 1 < d < 450:
@@ -582,8 +612,71 @@ class Extras:
             if ALERT_EMERGENCY or ALERT_WATCH:
                 self.check_alert(a, hexid, info, flight)
         self.live = live
+        if int(now) % 60 == 0:
+            for h in [h for h, s in self.lt.items() if now - s[-1][0] > 600]:
+                del self.lt[h]
         self.by_flight = by_flight
         self.data = data
+
+    def special_alert(self, a, hexid, info, why):
+        """an alert for a notable aircraft: a reason in ALERT_SPECIAL, or a type in ALERT_TYPES"""
+        typ = (info.get("type") or "").upper()
+        reasons = [w for w in why if w in ALERT_SPECIAL]
+        if typ and typ in ALERT_TYPES:
+            reasons.append("on the type list")
+        if not reasons:
+            return
+        key = (hexid, "special", reasons[0])
+        if time.time() - self.alerted.get(key, 0) < 20 * 3600:
+            return   # once a day for each aircraft and reason
+        self.alerted[key] = time.time()
+        flight = (a.get("flight") or "").strip() or info.get("flight", "")
+        name = flight or info.get("reg") or hexid
+        parts = [f"{name} ({', '.join(reasons)}) in range"]
+        if typ:
+            parts.append(typ + (f" {info['reg']}" if info.get("reg") and info.get("reg") != name else ""))
+        if isinstance(a.get("alt_baro"), (int, float)):
+            parts.append(f"{a['alt_baro']:,} ft")
+        if self.rx and a.get("lat") is not None:
+            d = dist_nm(self.rx[0], self.rx[1], a["lat"], a["lon"])
+            parts.append(f"{d:.0f} nm from the receiver at {bearing(self.rx[0], self.rx[1], a['lat'], a['lon']):.0f}\u00b0")
+        send_alert(f"wasm1090: {name} {reasons[0]}", ", ".join(parts), hexid.lstrip("~"))
+
+    def loiter_sample(self, hexid, t, lat, lon, alt):
+        """note a position a minute; True once when the aircraft has loitered for 30 minutes:
+        within 10 nm of one point, 30 nm or more flown, within 1,500 ft of one altitude, and
+        not within 3 nm of a runway of 2,000 ft or more (as the page, aircraft.h)"""
+        s = self.lt.setdefault(hexid, [])
+        if s and t - s[-1][0] < 60:
+            return False
+        if s and t - s[-1][0] > 180:
+            s.clear()
+        s.append((t, lat, lon, alt))
+        del s[:-46]
+        if len(s) < 31 or getattr(self, "loitered", {}).get(hexid, 0) > t - 3 * 3600:
+            return False
+        w = s[-31:]
+        if max(p[3] for p in w) - min(p[3] for p in w) > 1500:
+            return False
+        clat, clon = sum(p[1] for p in w) / len(w), sum(p[2] for p in w) / len(w)
+        if any(dist_nm(clat, clon, p[1], p[2]) > 10 for p in w):
+            return False
+        if sum(dist_nm(w[i][1], w[i][2], w[i + 1][1], w[i + 1][2]) for i in range(len(w) - 1)) < 30:
+            return False
+        if self.loiter_aps is None:
+            try:
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import approach
+                self.loiter_aps = [(la, lo) for _, la, lo, _ in approach.long_runways(HTML, 2000)]
+            except Exception as e:
+                log("airports for loitering not read:", e)
+                self.loiter_aps = []
+        if any(abs(la - clat) < 0.06 and dist_nm(clat, clon, la, lo) < 3 for la, lo in self.loiter_aps):
+            return False
+        if not hasattr(self, "loitered"):
+            self.loitered = {}
+        self.loitered[hexid] = t
+        return True
 
     def check_alert(self, a, hexid, info, flight):
         sq = a.get("squawk", "")

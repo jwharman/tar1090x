@@ -15,6 +15,11 @@ ALERT_EMERGENCY=1
 ALERT_DIVERT=1
 # 1: alert when an aircraft goes around at an airport near the receiver
 ALERT_GOAROUND=1
+# Seen today reasons that also send an alert, once a day for each aircraft:
+# military, interesting, rare, new type, loitering (empty for none)
+#ALERT_SPECIAL=military,interesting,rare,new type,loitering
+# aircraft types that always send an alert, for example B52,U2,C5M
+#ALERT_TYPES=
 # watch list: registrations, callsigns or hex codes, comma separated
 ALERT_WATCH=
 # ntfy topic URL, for example https://ntfy.sh/<a-long-random-topic-name>

@@ -300,7 +300,9 @@ them: an aircraft on final for a runway of 4,000 ft or longer (within
 above the airport) that climbs 500 ft above the lowest it got, at over
 300 ft/min, within 5 minutes and without touching down, having been below
 1,000 ft. Its descent is then not counted as an arrival nor its climb as a
-departure. The info panel says "Went around at KOKC runway 17R".
+departure. Light aircraft, gliders and helicopters are left out: their practice
+approaches and touch-and-goes are not go-arounds. The info panel says "Went
+around at KOKC runway 17R".
 
 Movements are found in the positions the page holds (the trail history at page
 load, then live). An aircraft tracking within 25 degrees of a runway counts as:
@@ -365,6 +367,11 @@ Two kinds get a ring around the icon instead of a star:
 - **Low, far from an airport** (yellow): a large aircraft (category A3 to A5,
   or medium or heavy wake class) below 5,000 ft descending at 500 ft/min or
   more, with no airport with a runway of 5,000 ft or longer within 20 nm.
+- **Loitering** (green): survey, photo or patrol flights. For 30 minutes or
+  more it stayed within 10 nm of one point, flew at least 30 nm doing it, kept
+  within 1,500 ft of one altitude, away from runways of 2,000 ft or more. The
+  info panel says "Loitering: 42 min within 7 nm". Holding is shown as such
+  instead.
 
 ## Emergencies
 
@@ -429,7 +436,12 @@ changing it clears the old caches.
 On a window narrower than 700 CSS pixels the toolbar wraps onto more rows, the
 info panel sits under it and shortens, the aircraft list runs along the lower half
 of the screen at full width, and Options is one column that scrolls (drag or
-wheel). Touch screens have no hover, so the first tap on an aircraft, a METAR
+wheel). A selected aircraft's details take the list's place along the bottom,
+so the map above stays clear and the aircraft is centred in it; tap the map
+(or press Esc) to close them and bring the list back. The replay and weather
+bars sit below the list, the details and the Airports board instead of over
+them, the board cuts text that would run past its edge, the map credits
+shorten, and on a touch screen the + and - buttons go (pinch to zoom). Touch screens have no hover, so the first tap on an aircraft, a METAR
 station, a PIREP or a ground station shows its tooltip (it follows the aircraft),
 and a second tap selects it and opens the details. Drag pans, two fingers pinch
 zoom, and the list and Options scroll by dragging.

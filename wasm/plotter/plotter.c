@@ -72,6 +72,8 @@ static float toolbar_y1, buttons_x0;   /* bottom and left of the toolbar rows */
 static int dragging, moved, pinching;
 static int show_stats;       /* statistics panel (S) */
 static int touch_input;      /* the last pointer down was a finger */
+static float bars_h;         /* a phone: room kept at the bottom for the replay or weather bar */
+static float sheet_y0;       /* a phone: the top of the selected aircraft's details, along the bottom */
 static u32 follow_addr;      /* page URL icao=: select and centre once it has a position */
 
 /* ---- range rings and receiver -------------------------------------------- */
@@ -272,6 +274,7 @@ static void layout_buttons(void) {
     nbuttons = 0;
     buttons_x0 = V.W;
     for (int id = B_CLASSIC; id >= B_ZOOM_IN; id--) {
+        if (compact && touch_input && (id == B_ZOOM_IN || id == B_ZOOM_OUT)) continue;   /* a phone: pinch to zoom */
         const char *nm = id == B_CLASSIC && compact ? "Classic" : names[id];
         float w = MAX(h, text_width(f, nm) + (compact ? 12 : 18) * u);
         if (x - w < left && x < V.W - pad) { x = V.W - pad; y += h + gap; }   /* wrap to another row */
@@ -344,8 +347,11 @@ static void draw_info(double now) {
     sb_t *b;
     nlines = 0;
     ac_t *a = selected_addr ? ac_find(selected_addr) : 0;
-    b = line_new(2, RGB(25, 35, 70)); sb_s(b, "wasm1090");
-    if (rp_on) { sb_s(b, "  replay "); fmt_utc(b, rp_t * 1000, 0); line_color[nlines - 1] = RGB(170, 40, 40); }
+    int sheet = compact && a;   /* a phone: the details along the bottom, in place of the list */
+    if (!sheet) {
+        b = line_new(2, RGB(25, 35, 70)); sb_s(b, "wasm1090");
+        if (rp_on) { sb_s(b, "  replay "); fmt_utc(b, rp_t * 1000, 0); line_color[nlines - 1] = RGB(170, 40, 40); }
+    } else if (rp_on) { b = line_new(1, RGB(170, 40, 40)); sb_s(b, "Replay "); fmt_utc(b, rp_t * 1000, 0); }
     if (!compact || !a) {
         b = line_new(0, RGB(60, 65, 80));
         sb_i(b, total_ac); sb_s(b, " aircraft, "); sb_i(b, pos_ac); sb_s(b, " with positions");
@@ -398,6 +404,7 @@ static void draw_info(double now) {
                 b = line_new(0, RGB(170, 20, 20)); sb_s(b, el);
             }
         }
+        if (a->loiter_min && !a->holding) { b = line_new(0, RGB(30, 140, 70)); sb_s(b, "Loitering: "); sb_i(b, a->loiter_min); sb_s(b, " min within "); sb_f(b, a->loiter_nm, 0); sb_s(b, " nm"); }
         { double off = off_route_nm(a); if (off > 0) { b = line_new(0, RGB(150, 110, 0)); sb_s(b, "Off its filed route by "); sb_f(b, off, 0); sb_s(b, " nm ("); sb_s(b, swim_route(a->flight)); sb_c(b, ')'); } }
         if (a->has_pos) {
             if (!compact) { b = line_new(0, RGB(50, 55, 70)); sb_s(b, "Position  "); sb_f(b, a->lat, 4); sb_s(b, ", "); sb_f(b, a->lon, 4); }
@@ -440,8 +447,10 @@ static void draw_info(double now) {
             }
         }
         b = line_new(1, RGB(40, 80, 170));
-        sb_s(b, watch_index(a) >= 0 ? "[ Watching ]  W or click to stop" : "[ Watch ]  W or click: alert when in range");
+        if (sheet) sb_s(b, watch_index(a) >= 0 ? "[ Watching ]  tap to stop" : "[ Watch ]  tap: alert when in range");
+        else sb_s(b, watch_index(a) >= 0 ? "[ Watching ]  W or click to stop" : "[ Watch ]  W or click: alert when in range");
         watch_line = nlines - 1;
+        if (sheet) { b = line_new(0, RGB(110, 115, 130)); sb_s(b, "Tap the map to close"); }
     } else {
         b = line_new(0, RGB(110, 115, 130)); sb_s(b, "Click an aircraft for details");
     }
@@ -453,6 +462,11 @@ static void draw_info(double now) {
     }
     w = MAX(w, 230 * u);
     if (compact) w = MIN(w, V.W - 4 * pad);
+    if (sheet) {   /* full width along the bottom, above the replay or weather bar; scrolls off the top if long */
+        w = V.W - 4 * pad;
+        top = MAX(toolbar_y1 + 8 * u + V.H * 0.12f, V.H - 40 * u - bars_h - h - pad * 0.5f);
+        sheet_y0 = top;
+    } else sheet_y0 = 0;
     panel(pad, top, pad + w + 2 * pad, top + h + pad * 0.5f);
     info_y1 = top + h + pad * 0.5f; info_x1 = pad + w + 2 * pad;
     float y = top + pad;
@@ -467,8 +481,10 @@ static void draw_info(double now) {
         draw_text(FB, V.W, V.H, f, 2 * pad, y + fonts[f].ascent - 2 * u, lines[i], line_color[i], 1);
         y += fonts[f].ascent + fonts[f].descent + 2 * u;
     }
+    if (sheet) info_y1 = toolbar_y1;   /* alerts and FIS-B details stack from the top, not under the sheet */
 }
 
+static int list_shown(void) { return show_list > 0 && !(compact && selected_addr); }
 #include "sidebar.h"
 #include "ui_extra.h"
 
@@ -677,6 +693,12 @@ static void draw_footer(void) {
     sb_s(&b, osm_used ? "Map data: OpenStreetMap contributors, OpenMapTiles, Natural Earth" : "Map data: Natural Earth");
     if (relief_used) sb_s(&b, ", terrain: Mapzen");
     float tw = text_width(f, t);
+    if (tw > V.W - 20 * u) {   /* a phone: the short form */
+        sb_init(&b, t, sizeof(t));
+        sb_s(&b, osm_used ? "\xa9 OpenStreetMap contributors, OpenMapTiles, NE" : "Natural Earth");
+        if (relief_used) sb_s(&b, ", Mapzen");
+        f = font_pick(0, 9.5f * u); tw = text_width(f, t);
+    }
     draw_text_halo(FB, V.W, V.H, f, V.W - tw - 10 * u, V.H - 8 * u, t, INK, HALO, 1.3f * u);
 }
 
@@ -773,6 +795,7 @@ static void render_overlay(void) {
     draw_aggregator(now_ms);
     draw_aircraft(now_ms);
     nui = 0;
+    bars_h = compact && (rp_on || grids_shown()) ? 42 * V.dpr : 0;
     if (compact && show_options) { info_y1 = toolbar_y1; info_x1 = 0; info_watch_y1 = 0; }   /* a phone: Options covers it */
     else draw_info(now_ms);
     info_y1 = draw_alerts(info_y1);
@@ -821,7 +844,7 @@ static void go_home(void) {
     if (have_rx) { V.cx = merc_x(rx_lon); V.cy = merc_y(rx_lat); V.z = 7; }
     else { V.cx = merc_x(-97); V.cy = merc_y(39); V.z = 4; }
     view_update();
-    if (show_list > 0 && FB) {
+    if (list_shown() && FB) {
         sidebar_layout();
         if (compact) V.cy += (V.H / 2.0 - sb_y0 / 2.0) / V.scale;
         else if (sb_x0 > 200 * V.dpr) V.cx += (V.W / 2.0 - sb_x0 / 2.0) / V.scale;
@@ -881,6 +904,7 @@ static void click(double x, double y) {
     if (profile_inside((float)x, (float)y)) { if (x >= pf_cx0 && x <= pf_cx1) profile_seek((float)x); overlay_dirty = 1; return; }
     if (alerts_inside((float)x, (float)y)) { alerts_click((float)y); overlay_dirty = 1; return; }
     if (info_watch_y1 > 0 && x < info_x1 && y >= info_watch_y0 && y < info_watch_y1) { key_(87, 0); return; }
+    if (sheet_y0 > 0 && selected_addr && y >= sheet_y0 && y < V.H - 30 * V.dpr - bars_h) return;   /* on the details sheet */
     if (sb_inside((float)x, (float)y)) { sidebar_click((float)x, (float)y); return; }
     if (now_ms - last_click_ms < 350 && fabs_(x - last_click_x) < 12 * V.dpr && fabs_(y - last_click_y) < 12 * V.dpr) {
         zoom_at(1, x, y);
@@ -1451,7 +1475,7 @@ const char *state_debug(void) {
     sb_s(&b, " watch="); sb_i(&b, nwatch); sb_s(&b, " search="); sb_i(&b, search_open); sb_c(&b, ':'); sb_s(&b, search_q);
     sb_s(&b, " st_n="); sb_i(&b, st_n); sb_s(&b, " stats="); sb_i(&b, stats_state); sb_s(&b, " range="); sb_i(&b, (s64)sv_range[2]);
     sb_s(&b, " outline="); sb_i(&b, ol_n); sb_s(&b, " aero="); sb_i(&b, aero_state); sb_c(&b, '/'); sb_i(&b, naspace); sb_c(&b, '/'); sb_i(&b, nrwy);
-    sb_s(&b, " compact="); sb_i(&b, compact); sb_s(&b, " cols="); sb_i(&b, op_cols());
+    sb_s(&b, " compact="); sb_i(&b, compact); sb_s(&b, " sheet="); sb_i(&b, (s64)sheet_y0); sb_s(&b, " zoombtn="); { int z = 0; for (int i = 0; i < nbuttons; i++) if (buttons[i].id == B_ZOOM_IN) z = 1; sb_i(&b, z); } sb_s(&b, " cols="); sb_i(&b, op_cols());
     sb_s(&b, " ap="); sb_i(&b, nairport); sb_c(&b, '/'); sb_i(&b, (s64)nap_near); sb_s(&b, " ev="); sb_i(&b, apev_n);
     sb_s(&b, " obst="); sb_i(&b, (s64)nobst); sb_s(&b, " relief="); sb_i(&b, relief_used); sb_s(&b, " agg="); sb_i(&b, agg_n);
     sb_s(&b, " seen="); sb_i(&b, seen_total); sb_s(&b, " clusters="); sb_i(&b, n_clusters);
@@ -1475,6 +1499,8 @@ const char *state_debug(void) {
     sb_s(&b, " fp="); sb_i(&b, faa_sel); sb_c(&b, ':'); sb_s(&b, faa_sel == 2 ? tfrs[faa_sel_idx].id : faa_sel == 1 ? airports[faa_sel_idx].id : "-");
     sb_s(&b, " odd=");
     { int no = 0; for (int i = 0; i < nac; i++) { int o = off_route_nm(&acs[i]) > 0, l = low_far(&acs[i]); if (o || l) { if (no++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, ':'); if (o) sb_c(&b, 'o'); if (l) sb_c(&b, 'l'); } } }
+    sb_s(&b, " loit=");
+    { int nl = 0; for (int i = 0; i < nac; i++) if (acs[i].loiter_min) { if (nl++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, ':'); sb_i(&b, acs[i].loiter_min); } }
     sb_s(&b, " em=");
     { int ne = 0; for (int i = 0; i < nac; i++) if (ac_emergency(&acs[i]) && emerg_nearest(&acs[i])) { if (ne++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, '>'); sb_s(&b, airports[em_ai[0]].id); } }
     sb_s(&b, " ga=");

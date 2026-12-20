@@ -12,11 +12,16 @@ const html = path.join(__dirname, '..', 'html');
 const RX = { lat: 36.1612, lon: -97.0857 };   /* Stillwater (KSWO): runway 17/35 runs north-south at -97.087 */
 const NOW = 1700000000;
 
-const later = { on: false };   /* the aircraft for the last checks: on final, and in or near a TFR */
+const later = { on: false, loiter: -1 };   /* loiter: minutes LOIT1 has circled, alone, or -1 */   /* the aircraft for the last checks: on final, and in or near a TFR */
 const live = (hex, flight, lat, lon, alt, track, gs) => ({ hex, type: 'adsb_icao', flight, alt_baro: alt, gs, track, baro_rate: 0, category: 'A3',
     lat, lon, seen_pos: 0.4, seen: 0.2, rssi: -20, messages: 100, mlat: [], tisb: [] });
 function aircraftJson(t) {
     const list = [];
+    if (later.loiter >= 0) {   /* LOIT1 circles 5 nm round a point far from runways at about 4,500 ft, a minute a step */
+        const m = later.loiter;
+        return JSON.stringify({ now: NOW + t, messages: 1000 * t, aircraft: [Object.assign(live('e0000a', 'LOIT1   ', 37.2 + 5 / 60 * Math.sin(m / 3),
+            -99.4 + 5 / 60 / 0.8 * Math.cos(m / 3), 4500 + 100 * (m % 3), 0, 100), { category: 'A1' })] });
+    }
     if (later.on) {
         /* FIN1 and FIN2 on final for runway 35 at KSWO (threshold 36.1525, -97.0866; field 964 ft), 4 and 9 nm out */
         list.push(live('f00001', 'FIN1    ', 36.1525 - 4 / 60, -97.0866, 964 + 1250, 0, 120), live('f00002', 'FIN2    ', 36.1525 - 9 / 60, -97.0866, 964 + 2800, 0, 140));
@@ -313,6 +318,11 @@ async function run() {
     assert.ok(/Nearest:\s+KSWO\s+\d+ nm at \d+\u00b0, 7,401 ft runway/.test(info()) && /Filed with the FAA:\s+KDFW - KMCI/.test(info()), 'emergency help:\n' + info());
     assert.ok(served.some((u) => u.startsWith('extras/history/')), 'asks for its history: ' + served.filter((u) => u.startsWith('extras/h')));
     assert.ok(/Seen here: 2 flights in 30 days/.test(info()) && /KOKC - KSWO/.test(info()), 'history in the info panel:\n' + info());
+
+    // loitering: 30 minutes circling in one area, level, away from runways
+    later.loiter = 0;
+    for (let m = 0; m <= 32; m++) { later.loiter = m; t += 61000; tick++; X.frame(t); pump(); X.frame(t + 1); }
+    assert.ok(/^LOIT1:3\d$/.test(sv('loit')), 'LOIT1 loitering half an hour: ' + sv('loit'));
     console.log(`plotter insights tests passed (${sv('ev')} airport events, ${sv('obst')} obstacles, memory ${used.toFixed(1)} MB)`);
 }
 

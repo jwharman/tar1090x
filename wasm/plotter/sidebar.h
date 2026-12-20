@@ -122,7 +122,7 @@ static int sb_visible_rows, hover_row = -1;
 static int list_dragging;
 static double list_drag_y;
 
-static int sb_inside(float x, float y) { return show_list && x >= sb_x0 && x < sb_x1 && y >= sb_y0 && y < sb_y1; }
+static int sb_inside(float x, float y) { return list_shown() && x >= sb_x0 && x < sb_x1 && y >= sb_y0 && y < sb_y1; }
 
 static void sidebar_layout(void) {
     float u = V.dpr;
@@ -136,7 +136,7 @@ static void sidebar_layout(void) {
     sb_x1 = V.W - 10 * u; sb_x0 = sb_x1 - w;
     sb_y0 = top; sb_y1 = MAX(top + 80 * u, bottom);
     if (compact) {   /* phone: the list is the lower half of the screen, full width */
-        sb_x0 = 10 * u; sb_y0 = MAX(toolbar_y1 + 8 * u, V.H * 0.52f); sb_y1 = V.H - 40 * u;
+        sb_x0 = 10 * u; sb_y0 = MAX(toolbar_y1 + 8 * u, V.H * 0.52f); sb_y1 = V.H - 40 * u - bars_h;
         if (sb_y1 < sb_y0 + 80 * u) sb_y1 = sb_y0 + 80 * u;
     }
     sb_row_h = 17 * u;
@@ -241,7 +241,7 @@ static void draw_cell(int f, float x, float y, float w, int right, const char *t
 }
 
 static void draw_sidebar(double now) {
-    if (!show_list) return;
+    if (!list_shown()) return;
     sidebar_layout();
     list_build(now);
     float u = V.dpr;
@@ -299,7 +299,7 @@ static void draw_sidebar(double now) {
 
 /* the altitude chips again, after the dark-mode recolouring */
 static void sidebar_chips(double now) {
-    if (show_list <= 0) return;
+    if (!list_shown()) return;
     (void)now;
     float u = V.dpr, y = sb_head_y1 + 2 * u;
     for (int r = list_scroll; r < list_n && r < list_scroll + sb_visible_rows; r++, y += sb_row_h) {
@@ -327,7 +327,7 @@ static void center_on(const ac_t *a) {
     view_update();
     /* centre in the part of the map the list does not cover */
     double sx = show_list > 0 && !compact ? sb_x0 / 2 : V.W / 2.0;
-    double sy = show_list > 0 && compact ? sb_y0 / 2 : V.H / 2.0;
+    double sy = compact ? V.H * 0.3 : V.H / 2.0;   /* a phone: above the details sheet */
     V.cx = a->mx + (V.W / 2.0 - sx) / V.scale; V.cy = a->my + (V.H / 2.0 - sy) / V.scale;
     view_update();
     base_dirty = 1;

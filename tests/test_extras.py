@@ -102,15 +102,50 @@ assert agg_reqs and "/lat/35.0000/lon/-97.0000/dist/250" in agg_reqs[0], agg_req
 assert cmp["source"] == "TestAgg" and cmp["aggregator"] == 2 and cmp["here"] == 1 and cmp["only_here"] == 3, cmp
 assert [m[0] for m in cmp["missing"]] == ["a22222"] and cmp["missing"][0][1] == "UAL9", cmp["missing"]
 titles = sorted(t for _, t, _ in sent)
-assert titles == ["wasm1090: N1", "wasm1090: RCH123"], sent
+assert titles == ["wasm1090: N1", "wasm1090: N5678 interesting", "wasm1090: RCH123", "wasm1090: RCH123 military"], sent
 body = [b for _, t, b in sent if t == "wasm1090: RCH123"][0]
 assert "squawking 7700 (emergency)" in body and "C17" in body and "30,000 ft" in body, body
 # no repeat inside the cooldown
 x.last_mtime = 0
 x.run(once=True)
 time.sleep(1)
-assert len(sent) == 2, sent
+assert len(sent) == 4, sent
+mil = [b for _, t, b in sent if t == "wasm1090: RCH123 military"][0]
+assert mil.startswith("RCH123 (military) in range, C17 05-1234, 30,000 ft, 60 nm"), mil
+# a type never seen here before (after the first two days), and a type on ALERT_TYPES
+x.known_since = "2020-01-01"
+ex.ALERT_TYPES[:] = ["R44"]
+gz("A", {"children": ["AE"], "00001": ["N1", "C172", "00", "CESSNA 172"], "00002": ["N2", "B52", "10", "BOEING B-52"],
+         "00003": ["N3", "R44", "00", "ROBINSON R44"]})
+x.db.files.clear(); x.db.cache.clear()
+x.update({"now": time.time(), "aircraft": [{"hex": "a00002", "flight": "DOOM1", "lat": 35.1, "lon": -97.0, "alt_baro": 31000, "seen_pos": 0.5},
+                                           {"hex": "a00003", "flight": "N3", "lat": 35.1, "lon": -97.0, "alt_baro": 1000, "seen_pos": 0.5}]})
+time.sleep(1)
+new = {t: b for _, t, b in sent[4:]}
+assert "B52" in x.types_ever and any(e["hex"] == "a00002" and "new type" in e["why"] for e in x.interesting), x.interesting[-2:]
+assert "(military, new type)" in new.get("wasm1090: DOOM1 military", ""), new
+assert any("on the type list" in b for b in new.values()), new
+del sent[4:]
+ex.ALERT_TYPES[:] = []
+# loitering: circling 5 nm round one point at 2,500 ft for 30 minutes; not over an airport
+x.loiter_aps = []
+import math
+t0 = time.time()
+
+
+def circle(h, alt):
+    return [x.loiter_sample(h, t0 + 60 * i, 35.5 + 5 / 60 * math.sin(i / 3), -97.5 + 5 / 60 / 0.81 * math.cos(i / 3), alt(i)) for i in range(40)]
+
+
+hits = circle("a0000f", lambda i: 2500 + 100 * (i % 3))
+assert hits.index(True) == 30 and hits.count(True) == 1, hits
+x.loiter_aps = [(35.5, -97.5)]
+assert not any(circle("a0000e", lambda i: 2500)), "over an airport"
+x.loiter_aps = []
+assert not any(circle("a0000d", lambda i: 2500 + 3000 * (i % 2))), "training: altitude all over"
+assert not any(x.loiter_sample("a0000c", t0 + 60 * i, 35.5 + 0.03 * i, -97.5, 2500) for i in range(40)), "passing through"
 # an FAA SWIM diversion: listed under Seen today and alerted; the hex comes from the live callsign
+x.by_flight["RCH123"] = "ae1234"   # RCH123 live again
 x.diverted({"cs": "RCH123", "hex": "", "type": "", "from": "KTIK"}, "KDOV", "KOKC")
 time.sleep(1)
 assert sent[-1][1] == "wasm1090: RCH123 diverting" and "diverting to KOKC (was KDOV), from KTIK" in sent[-1][2], sent[-1]
@@ -118,6 +153,8 @@ assert any(e["why"] == ["diverting"] and e["hex"] == "ae1234" for e in x.interes
 sent.pop()
 # a go-around (approach.py finds them): Seen today and an alert
 x.went_around("a00001", "N1", "KOKC", "17R", time.time())
+assert ex.light({"category": "A1"}, {}) and ex.light({}, {"desc": "L1P"}) and not ex.light({"category": "A3"}, {"desc": "L1P"})
+assert not ex.light({}, {"desc": "L2J"})
 time.sleep(1)
 assert sent[-1][1] == "wasm1090: N1 go-around" and "N1 went around at KOKC runway 17R, C172" in sent[-1][2], sent[-1]
 assert any(e["why"] == ["go-around"] and e["hex"] == "a00001" for e in x.interesting)
@@ -144,7 +181,7 @@ x.swim = None
 # state survives a restart
 x.save_state()
 y = ex.Extras()
-assert len(y.day_hex) == 4 and "ae1234" in y.known and y.range_days, "state reloaded"
+assert len(y.day_hex) == 6 and "ae1234" in y.known and y.range_days and "B52" in y.types_ever, "state reloaded"
 assert len(y.hist_today["a00001"]) == 2, "history reloaded"
 # the next day: today's flights become the past, and are still in the page's file
 y.day = "2000-01-01"

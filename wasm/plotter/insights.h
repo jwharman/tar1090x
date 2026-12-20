@@ -9,7 +9,7 @@ static float stats_y0, info_y1;   /* ui_extra.h, plotter.c */
 static int stats_tab;
 
 /* ---- interesting aircraft ------------------------------------------------------- */
-enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128, IN_DIVERT = 256, IN_HOLD = 512, IN_TFR = 1024, IN_TFRNEAR = 2048, IN_GOAROUND = 4096, IN_OFFROUTE = 8192, IN_LOWFAR = 16384 };
+enum { IN_MIL = 1, IN_FLAG = 2, IN_HELI = 4, IN_HIGH = 8, IN_FAST = 16, IN_RARE = 32, IN_FIRST = 64, IN_PIA = 128, IN_DIVERT = 256, IN_HOLD = 512, IN_TFR = 1024, IN_TFRNEAR = 2048, IN_GOAROUND = 4096, IN_OFFROUTE = 8192, IN_LOWFAR = 16384, IN_NEWTYPE = 32768, IN_LOITER = 65536 };
 static double off_route_nm(const ac_t *a);   /* emergency.h */
 static int low_far(const ac_t *a);
 static int faa_tfr_state(const ac_t *a);   /* faa.h */
@@ -17,7 +17,7 @@ static int ga_recent(u32 addr);          /* airports.h */
 static const char *swim_diverted(const ac_t *a);   /* swim.h */
 static int interest_on = 1;   /* Options > Show aircraft */
 #define SRV_IN 512
-static u32 srv_in_addr[SRV_IN]; static u8 srv_in_bits[SRV_IN]; static int srv_in_n;   /* from extras/seen.json */
+static u32 srv_in_addr[SRV_IN]; static u32 srv_in_bits[SRV_IN]; static int srv_in_n;   /* from extras/seen.json */
 
 static u32 interest_bits(const ac_t *a) {
     u32 v = 0;
@@ -34,14 +34,16 @@ static u32 interest_bits(const ac_t *a) {
     if (ga_recent(a->addr)) v |= IN_GOAROUND;
     if (off_route_nm(a) > 0) v |= IN_OFFROUTE;
     if (low_far(a)) v |= IN_LOWFAR;
+    if (a->loiter_min && !a->holding && !rp_on) v |= IN_LOITER;
     return v;
 }
 
 static void interest_text(sb_t *b, u32 v) {
-    static const char *nm[15] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address", "diverting", "holding or circling",
-                                  "inside a TFR", "heading into a TFR", "went around", "off its filed route", "low, far from an airport" };
+    static const char *nm[17] = { "military", "noted in the database", "helicopter", "very high", "very fast", "rare type here", "first time seen here", "privacy (PIA) address", "diverting", "holding or circling",
+                                  "inside a TFR", "heading into a TFR", "went around", "off its filed route", "low, far from an airport",
+                                  "first of its type here", "loitering in one area" };
     int any = 0;
-    for (int i = 0; i < 15; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
+    for (int i = 0; i < 17; i++) if (v & (1u << i)) { if (any) sb_s(b, ", "); sb_s(b, nm[i]); any = 1; }
 }
 
 /* a small gold star at the icon's top right (called by draw_aircraft) */
@@ -50,11 +52,11 @@ static void interest_mark(const ac_t *a, float x, float y) {
     u32 bits = interest_bits(a);
     if (!bits) return;
     /* rings: orange diverting, sky blue holding, red in or heading into a TFR, magenta went around,
-     * yellow off its filed route or low far from an airport */
-    static const u32 ring_bit[5] = { IN_DIVERT, IN_HOLD, IN_TFR | IN_TFRNEAR, IN_GOAROUND, IN_OFFROUTE | IN_LOWFAR };
-    static const u32 ring_col[5] = { RGB(255, 120, 0), RGB(40, 170, 255), RGB(225, 20, 20), RGB(220, 40, 200), RGB(240, 210, 0) };
+     * yellow off its filed route or low far from an airport, green loitering */
+    static const u32 ring_bit[6] = { IN_DIVERT, IN_HOLD, IN_TFR | IN_TFRNEAR, IN_GOAROUND, IN_OFFROUTE | IN_LOWFAR, IN_LOITER };
+    static const u32 ring_col[6] = { RGB(255, 120, 0), RGB(40, 170, 255), RGB(225, 20, 20), RGB(220, 40, 200), RGB(240, 210, 0), RGB(60, 210, 110) };
     int nr = 0;
-    for (int ring = 0; ring < 5; ring++) {
+    for (int ring = 0; ring < 6; ring++) {
         if (!(bits & ring_bit[ring])) continue;
         float u = V.dpr, r = a->sr + (5 + nr++ * 4) * u, pts[64];
         for (int k = 0; k < 32; k++) { double s, c; sincos_(k * PI / 16, &s, &c); pts[2 * k] = x + r * (float)c; pts[2 * k + 1] = y + r * (float)s; }
@@ -62,7 +64,7 @@ static void interest_mark(const ac_t *a, float x, float y) {
         else acc_stroke(&ACC, pts, 32, 1, 2.2f * u, 0);
         acc_fill(&ACC, FB, ring_col[ring], 1);
     }
-    if (!(bits & ~(u32)(IN_DIVERT | IN_HOLD | IN_TFR | IN_TFRNEAR | IN_GOAROUND | IN_OFFROUTE | IN_LOWFAR))) return;
+    if (!(bits & ~(u32)(IN_DIVERT | IN_HOLD | IN_TFR | IN_TFRNEAR | IN_GOAROUND | IN_OFFROUTE | IN_LOWFAR | IN_LOITER))) return;
     float u = V.dpr, cx = x + a->sr * 0.8f + 2 * u, cy = y - a->sr * 0.8f - 2 * u, ro = 5.2f * u, ri = 2.2f * u;
     float pts[20];
     for (int k = 0; k < 10; k++) {
@@ -80,18 +82,18 @@ static double seen_ms;
 static char seen_day[16];
 static int seen_total, seen_types_n, seen_ops_n, seen_int_n;
 static char seen_type[10][8], seen_op[10][8]; static int seen_type_c[10], seen_op_c[10];
-typedef struct { double t; char flight[10], type[8]; u16 why; } seen_int_t;
+typedef struct { double t; char flight[10], type[8]; u32 why; } seen_int_t;
 static seen_int_t seen_int[12];
 
-static u16 why_bits(js_t *j) {
-    u16 v = 0; int f = 1; char w[24];
+static u32 why_bits(js_t *j) {
+    u32 v = 0; int f = 1; char w[24];
     if (!js_eat(j, '[')) { js_skip(j); return 0; }
     while (js_elem(j, &f)) {
         if (js_str(j, w, sizeof(w)) < 0) { js_skip(j); continue; }
         if (seq(w, "military")) v |= IN_MIL; else if (seq(w, "interesting")) v |= IN_FLAG; else if (seq(w, "helicopter")) v |= IN_HELI;
         else if (seq(w, "high")) v |= IN_HIGH; else if (seq(w, "fast")) v |= IN_FAST; else if (seq(w, "rare")) v |= IN_RARE;
         else if (seq(w, "first")) v |= IN_FIRST; else if (seq(w, "pia")) v |= IN_PIA; else if (seq(w, "diverting")) v |= IN_DIVERT;
-        else if (seq(w, "go-around")) v |= IN_GOAROUND;
+        else if (seq(w, "go-around")) v |= IN_GOAROUND; else if (seq(w, "new type")) v |= IN_NEWTYPE; else if (seq(w, "loitering")) v |= IN_LOITER;
     }
     return v;
 }
@@ -140,7 +142,7 @@ static void seen_loaded(const char *buf, u32 len) {
                 if (seen_int_n < 12) seen_int[seen_int_n++] = e;
                 u32 addr = 0;
                 for (const char *p = hex; *p; p++) { int c = *p; addr = addr << 4 | (u32)(c <= '9' ? c - '0' : (c | 32) - 'a' + 10); }
-                if (live && hex[0] && srv_in_n < SRV_IN) { srv_in_addr[srv_in_n] = addr; srv_in_bits[srv_in_n] = e.why & (IN_RARE | IN_FIRST); srv_in_n++; }
+                if (live && hex[0] && srv_in_n < SRV_IN) { srv_in_addr[srv_in_n] = addr; srv_in_bits[srv_in_n] = e.why & (IN_RARE | IN_FIRST | IN_NEWTYPE); srv_in_n++; }
             }
         } else js_skip(&j);
     }

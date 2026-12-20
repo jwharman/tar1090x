@@ -7,6 +7,7 @@
 enum { DB_NEW, DB_WAIT, DB_DONE };
 
 #define HOLD_N 50
+#define LT_N 46   /* loitering: a position a minute over the last 45 minutes */
 typedef struct {
     u32 addr;
     char hex[8], flight[10], squawk[6], cat[4], src[20], emergency[16];
@@ -36,6 +37,9 @@ typedef struct {
     /* holding: heading and position every 10 s over the last 8 minutes (hold_sample) */
     u8 hs_n, hs_head, holding;
     double hs_t[HOLD_N]; float hs_trk[HOLD_N], hs_lat[HOLD_N], hs_lon[HOLD_N];
+    /* loitering (loiter_sample): minutes in one area, 0 when not */
+    u8 lt_n, lt_head, loiter_min; float loiter_nm;
+    double lt_last; float lt_lat[LT_N], lt_lon[LT_N]; s16 lt_alt[LT_N];
 } ac_t;
 
 static ac_t *acs;
@@ -531,6 +535,47 @@ static void hold_sample(ac_t *a, double t_ms) {
     a->holding = t_ms - t0 >= 180000 && (turn >= 340 || turn <= -340) && size <= 15;
 }
 
+/* Loitering (survey, photo, patrol flights): for 30 minutes or more it stayed
+ * within 10 nm of one point, flew at least 30 nm doing it, kept within 1,500 ft
+ * of one altitude (flight training throws its altitude about), and the middle
+ * of the area is not within 3 nm of a runway of 2,000 ft or more (pattern work). Holding is
+ * shown as such instead. */
+static int long_runway_within(double lat, double lon, double nm, int ft);   /* emergency.h */
+static int loiter_check(const ac_t *a, int m, float *radius) {
+    float clat = 0, clon = 0; int amin = 99999, amax = -99999;
+    for (int i = 0; i < m; i++) {
+        int k = (a->lt_head + LT_N - 1 - i) % LT_N;
+        clat += a->lt_lat[k]; clon += a->lt_lon[k];
+        amin = MIN(amin, a->lt_alt[k] * 2); amax = MAX(amax, a->lt_alt[k] * 2);
+    }
+    clat /= m; clon /= m;
+    if (amax - amin > 1500) return 0;
+    float rmax = 0, path = 0;
+    for (int i = 0; i < m; i++) {
+        int k = (a->lt_head + LT_N - 1 - i) % LT_N;
+        rmax = MAX(rmax, (float)gc_dist_nm(clat, clon, a->lt_lat[k], a->lt_lon[k]));
+        if (rmax > 10) return 0;
+        if (i) { int kp = (k + 1) % LT_N; path += (float)gc_dist_nm(a->lt_lat[kp], a->lt_lon[kp], a->lt_lat[k], a->lt_lon[k]); }
+    }
+    if (path < 30 * (m - 1) / 30.0f) return 0;
+    if (long_runway_within(clat, clon, 3, 2000)) return 0;   /* not heliports: patrols fly over cities */
+    *radius = rmax;
+    return 1;
+}
+static void loiter_sample(ac_t *a, double t_ms) {
+    if (!a->has_pos || a->ground || !a->has_alt) { a->lt_n = 0; a->loiter_min = 0; return; }
+    if (a->lt_n && t_ms - a->lt_last < 60000) return;
+    if (a->lt_n && t_ms - a->lt_last > 180000) a->lt_n = 0;   /* a gap: start again */
+    int h = a->lt_head;
+    a->lt_lat[h] = (float)a->lat; a->lt_lon[h] = (float)a->lon; a->lt_alt[h] = (s16)CLAMP(a->alt / 2, -16000, 32000);
+    a->lt_head = (u8)((h + 1) % LT_N); a->lt_last = t_ms;
+    if (a->lt_n < LT_N) a->lt_n++;
+    a->loiter_min = 0;
+    float r;
+    for (int m = a->lt_n; m >= 31; m -= 5)   /* the longest stretch, in 5-minute steps */
+        if (loiter_check(a, m, &r)) { a->loiter_min = (u8)(m - 1); a->loiter_nm = r; break; }
+}
+
 static void parse_aircraft_obj(js_t *j, double recv_ms) {
     char key[24], hex[12] = "";
     char flight[10] = "", squawk[6] = "", cat[4] = "", src[20] = "", emerg[16] = "";
@@ -606,6 +651,7 @@ static void parse_aircraft_obj(js_t *j, double recv_ms) {
         }
         a->has_pos = 1;
         hold_sample(a, pms);
+        loiter_sample(a, pms);
     }
     if (a->db_state == DB_NEW && a->addr == 0) a->db_state = DB_DONE;
 }

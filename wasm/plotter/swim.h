@@ -310,7 +310,7 @@ static float swim_draw_expected(u32 ai, double now, float x, float y, int max) {
             sb_init(&b, t, sizeof(t)); sb_f(&b, gc_dist_nm(ac->lat, ac->lon, airports[ai].lat, airports[ai].lon), 0); sb_s(&b, " nm");
             draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
         }
-        if (f->route[0]) draw_text(FB, V.W, V.H, fs, x + 326 * u, y + 12 * u, f->route, RGB(60, 90, 150), 1);
+        if (f->route[0]) bd_draw(fs, x + 326 * u, y + 12 * u, f->route, RGB(60, 90, 150));
         if (ac && ac->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
         if (ac && bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = ac->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
     }
@@ -356,7 +356,7 @@ static float swim_draw_cleared(u32 ai, double now, float x, float y, int max) {
         sb_init(&b, t, sizeof(t));
         if (c->sid[0]) { sb_s(&b, c->sid); sb_s(&b, "  "); }
         if (c->to[0]) { sb_s(&b, "to "); sb_s(&b, c->to); }
-        draw_text(FB, V.W, V.H, fs, x + 326 * u, y + 12 * u, t, RGB(60, 90, 150), 1);
+        bd_draw(fs, x + 326 * u, y + 12 * u, t, RGB(60, 90, 150));
         if (ac && ac->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
         if (ac && bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = ac->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
     }

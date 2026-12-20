@@ -75,6 +75,8 @@ because it can hold an SMTP password.
 | `ALERT_EMERGENCY` | `1` | alert on squawks 7500, 7600, 7700 and readsb's emergency field |
 | `ALERT_DIVERT` | `1` | alert when the FAA gives a flight in the air a new destination (needs FAA SWIM) |
 | `ALERT_GOAROUND` | `1` | alert when an aircraft goes around at an airport near the receiver |
+| `ALERT_SPECIAL` | `military,interesting,rare,new type,loitering` | Seen today reasons that also send an alert, once a day for each aircraft; empty for none |
+| `ALERT_TYPES` | | aircraft types (ICAO codes such as `B52,U2,C5M`) that always send an alert |
 | `FAA_STATUS` | `1` | fetch FAA airport delays (nasstatus.faa.gov) every 5 minutes; `0` off |
 | `FAA_TFR` | `1` | fetch FAA TFRs (tfr.faa.gov) every 15 minutes; `0` off |
 | `HISTORY_DAYS` | `30` | days of each aircraft's flights kept for "Seen here"; `0` off |
@@ -131,7 +133,10 @@ authority for routes and for arrivals and departures:
 - **Diversions.** When the FAA gives a flight in the air a new destination
   airport, the page rings it in orange on the map, adds "diverting" to its
   interesting marks and shows "(diverted from KOKC)" after its route. Going
-  back to the first destination clears it. The diversion is listed under
+  back to the first destination clears it. Only a change of destination with
+  the same origin (and the same FAA flight id, when the FAA sends one) counts:
+  the next flight under the same callsign, such as the return leg of an
+  out-and-back from a hub, starts afresh. The diversion is listed under
   Seen today, and sent as an alert (`ALERT_DIVERT`) like "SWA615 diverting to
   KTUL (was KOKC), from KBNA, B737" when alerts are set up.
 - **Arriving next.** Flights in the air whose flight plan ends at an airport
@@ -218,6 +223,24 @@ Public FAA data, fetched without an account (`FAA_STATUS`, `FAA_TFR`):
 Both fetch the FAA's national lists with the User-Agent `tar1090x-extras/1.0`;
 nothing about the receiver is sent.
 
+### Notable aircraft
+
+Seen today lists aircraft that are military, noted in the aircraft database
+(government and others), a **rare** type (seen on two days or fewer in the last
+30), a **new type** (never seen here before; from the third day the service
+runs) or **loitering**. With alerts set up, each of these reasons named in
+`ALERT_SPECIAL` sends one alert a day for each aircraft, like "RCH123
+(military) in range, C17 05-1234, 30,000 ft, 60 nm from the receiver at 0°";
+`ALERT_TYPES` adds types that always send one. Military aircraft are common
+near military airfields: take `military` out of `ALERT_SPECIAL` if they are too
+many.
+
+**Loitering** (survey, photo or patrol flights): for 30 minutes or more an
+aircraft stayed within 10 nm of one point, flew at least 30 nm doing it, kept
+within 1,500 ft of one altitude (flight training throws its altitude about),
+and the middle of the area is not within 3 nm of a runway of 2,000 ft or more
+(pattern work). The page rings it in green and its details say for how long.
+
 ### Go-arounds
 
 From the positions the receiver hears (`approach.py`, and the same rules in
@@ -225,7 +248,10 @@ the page): an aircraft on final for a runway of 4,000 ft or longer near the
 receiver (lined up within 20 degrees and 0.8 nm, 0.3 to 6 nm out, under
 1,500 ft above the airport) that climbs 500 ft above the lowest it got, at
 over 300 ft/min, within 5 minutes and without touching down, having been
-below 1,000 ft. It is listed under Seen today and sent as an alert
+below 1,000 ft. Light aircraft (ADS-B category A1, or a piston type in the
+aircraft database when there is no category), gliders and helicopters are
+left out: their practice approaches and touch-and-goes at training airports
+are not go-arounds. It is listed under Seen today and sent as an alert
 (`ALERT_GOAROUND`) like "SWA1 went around at KOKC runway 17R, B738". The
 page shows it on the Airports board as **G/A** and rings the aircraft in
 magenta for 10 minutes.

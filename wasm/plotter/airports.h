@@ -98,6 +98,14 @@ static int ga_recent(u32 addr) {
 }
 
 /* is point k of r an arrival or a departure at a nearby airport? */
+/* light aircraft and helicopters: their practice approaches and touch-and-goes are not go-arounds */
+static int ap_light(u32 addr) {
+    const ac_t *a = ac_find(addr);
+    if (!a) return 0;
+    if (a->cat[0]) return seq(a->cat, "A1") || a->cat[0] == 'B' || seq(a->cat, "A7");
+    return a->desc[0] == 'H' || a->desc[2] == 'P';
+}
+
 static void ap_check(rp_id *r, u32 k) {
     const rp_pt *p = &r->p[k], *q = &r->p[k - 1];
     float dt = p->t - q->t;
@@ -128,7 +136,8 @@ static void ap_check(rp_id *r, u32 k) {
         else if (p->alt >= 0) {
             float agl = p->alt - airports[r->fin_ap].elev;
             if (agl < r->fin_min) r->fin_min = agl;
-            if (r->fin_min < 1000 && agl > r->fin_min + 500 && rate > 300) {
+            if (r->fin_min < 1000 && agl > r->fin_min + 500 && rate > 300 && ap_light(r->addr)) r->fin_on = 0;   /* pattern work */
+            else if (r->fin_min < 1000 && agl > r->fin_min + 500 && rate > 300) {
                 double t = rp_base + p->t;
                 for (int i = 0; i < apev_n; i++) {   /* the descent was not an arrival after all */
                     apev_t *e = &apevs[i];
@@ -227,12 +236,25 @@ static float bd_x0, bd_y0, bd_x1, bd_y1, bd_row_h, bd_scroll, bd_scroll_max;
 static struct { u32 addr; float y; } bd_rows[BD_ROWS];
 static int bd_nrows;
 
+/* board text cut to the panel's width (a phone), with "..." where cut; nothing if under 3 characters fit */
+static void bd_draw(int f, float x, float y, const char *t, u32 col) {
+    float room = bd_x1 - 8 * V.dpr - x;
+    if (text_width(f, t) <= room) { draw_text(FB, V.W, V.H, f, x, y, t, col, 1); return; }
+    char c[160]; int n = 0;
+    while (t[n] && n < 150) { c[n] = t[n]; n++; }
+    while (n > 2) {
+        c[n] = '.'; c[n + 1] = '.'; c[n + 2] = '.'; c[n + 3] = 0;
+        if (text_width(f, c) <= room) { draw_text(FB, V.W, V.H, f, x, y, c, col, 1); return; }
+        n--;
+    }
+}
+
 static void board_layout(float h) {
     float u = V.dpr, w = MIN(470 * u, V.W - 20 * u);
     bd_x1 = V.W - 10 * u; bd_x0 = bd_x1 - w;
     if (show_list > 0 && !compact && sb_x0 - 8 * u > w + 10 * u) { bd_x1 = sb_x0 - 8 * u; bd_x0 = bd_x1 - w; }
     bd_y0 = toolbar_y1 + 10 * u;
-    float avail = V.H - 40 * u - bd_y0;
+    float avail = V.H - 40 * u - bd_y0 - bars_h;
     bd_scroll_max = MAX(0, h - avail);
     bd_scroll = CLAMP(bd_scroll, 0, bd_scroll_max);
     bd_y1 = bd_y0 + MIN(h, avail);
@@ -391,7 +413,7 @@ static float approach_draw(float x, float y, float w) {
             sb_init(&b, t, sizeof(t));
             if (i) { sb_s(&b, "gap "); sb_f(&b, d - fin_e[k].ac[i - 1].d, 1); sb_s(&b, " nm"); }
             sb_s(&b, b.n ? "   " : ""); fmt_alt(&b, c);
-            draw_text(FB, V.W, V.H, fs, x + 300 * u, y + 12 * u, t, RGB(60, 90, 150), 1);
+            bd_draw(fs, x + 300 * u, y + 12 * u, t, RGB(60, 90, 150));
             if (c->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
             if (bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = c->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
         }
@@ -475,17 +497,17 @@ static void draw_board(void) {
     float x = bd_x0 + 12 * u, y = bd_y0 + 20 * u - bd_scroll;
     char t[160]; sb_t b;
     sb_init(&b, t, sizeof(t)); sb_s(&b, "Arrivals and departures, last hour");
-    if (swim_state == 2) sb_s(&b, "  (FAA: reported by the FAA)");
+    if (swim_state == 2 && !compact) sb_s(&b, "  (FAA: reported by the FAA)");
     if (rp_on) { sb_s(&b, " to "); fmt_utc(&b, rp_t * 1000, 0); }
-    if (y > bd_y0) draw_text(FB, V.W, V.H, fh, x, y, t, RGB(25, 35, 70), 1);
+    if (y > bd_y0) bd_draw(fh, x, y, t, RGB(25, 35, 70));
     {   /* the airport search line */
         float sy = y + 20 * u;
         sb_init(&b, t, sizeof(t));
         u32 col = RGB(90, 95, 110);
         if (bd_q[0]) { sb_s(&b, "Airport: "); sb_s(&b, bd_q); sb_c(&b, '_'); sb_s(&b, "   Enter pins the first, Esc clears"); col = RGB(40, 80, 170); }
         else if (mode == 1) { sb_s(&b, "Showing "); sb_s(&b, airports[bd_pin].id); sb_s(&b, " only. Click its name or press Esc for all airports"); col = RGB(40, 80, 170); }
-        else sb_s(&b, "Type an airport code or name to choose one, or click a name to pin it");
-        if (sy > bd_y0 && sy < bd_y1) draw_text(FB, V.W, V.H, fs, x, sy, t, col, 1);
+        else sb_s(&b, compact ? "Tap a name to pin that airport" : "Type an airport code or name to choose one, or click a name to pin it");
+        if (sy > bd_y0 && sy < bd_y1) bd_draw(fs, x, sy, t, col);
     }
     y += hdr - 8 * u;
     if (!na && mode == 2) {
@@ -511,7 +533,7 @@ static void draw_board(void) {
         if (y > bd_y0 && y < bd_y1) {
             fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)(y - 2 * u), (int)(bd_x1 - u), (int)(y + aph - 6 * u), aps[k] == bd_pin ? RGB(220, 230, 250) : RGB(232, 237, 247), 1);
             sb_init(&b, t, sizeof(t)); sb_s(&b, a->id); sb_s(&b, "  "); sb_s(&b, a->name);
-            draw_text(FB, V.W, V.H, fb, x, y + 12 * u, t, RGB(25, 35, 70), 1);
+            bd_draw(fb, x, y + 12 * u, t, RGB(25, 35, 70));
             sb_init(&b, t, sizeof(t));
             if (have_rx) { sb_f(&b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 0); sb_s(&b, " nm   "); }
             sb_i(&b, narr[k]); sb_s(&b, " arrivals, "); sb_i(&b, ndep[k]); sb_s(&b, " departures");
@@ -523,7 +545,7 @@ static void draw_board(void) {
                 if (ra[0]) { sb_s(&b, "Landing "); sb_s(&b, ra); }
                 if (rd[0]) { sb_s(&b, ra[0] ? ", taking off " : "Taking off "); sb_s(&b, rd); }
             }
-            draw_text(FB, V.W, V.H, fs, x, y + 27 * u, t, RGB(70, 75, 95), 1);
+            bd_draw(fs, x, y + 27 * u, t, RGB(70, 75, 95));
         }
         y += aph;
         y = faa_draw_delays(aps[k], x, y - 3 * u, atis_w) + 3 * u;
@@ -562,7 +584,7 @@ static void draw_board(void) {
                 if (e->src) draw_text(FB, V.W, V.H, font_pick(1, 9 * u), x + 299 * u, y + 11 * u, "FAA", RGB(150, 110, 20), 1);   /* reported by the FAA */
                 {
                     const char *rt = ac ? route_of(ac) : swim_route(e->flight);   /* not heard here: the FAA flight plan's */
-                    if (rt[0]) draw_text(FB, V.W, V.H, fs, x + 330 * u, y + 12 * u, rt, RGB(60, 90, 150), 1);
+                    if (rt[0]) bd_draw(fs, x + 330 * u, y + 12 * u, rt, RGB(60, 90, 150));
                 }
                 if (e->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
                 if (bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = e->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
