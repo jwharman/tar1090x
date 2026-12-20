@@ -8,12 +8,23 @@
  * on short final or touching down counts as an arrival on that runway; one
  * climbing out over the runway or lifting off counts as a departure. The board
  * lists the last hour (before the replay time while the replay is on) by
- * airport, with the runways in use. */
+ * airport, with the runways in use.
+ *
+ * A go-around: an aircraft on final for a runway of 4,000 ft or longer (track
+ * within 20 degrees, within 0.8 nm of the centreline, 0.3 to 6 nm out, under
+ * 1,500 ft above the airport) that then climbs 500 ft above the lowest it got,
+ * at over 300 ft/min, within 5 minutes and without touching down, having been
+ * below 1,000 ft. The extras service uses the same rules for its alerts
+ * (extras/approach.py).
+ *
+ * A pinned airport also shows its approaches: the aircraft lined up with each
+ * runway out to 20 nm, by distance, with the time to the threshold at their
+ * speed and the gap to the one ahead. */
 
 static float sb_x0;   /* sidebar.h */
 static int swim_state;   /* swim.h */
 
-typedef struct { u32 addr; char flight[10], type[8]; u16 ap, rwy; u8 kind, end, src; double t; } apev_t;   /* kind 1 arrival, 2 departure; src 1: reported by the FAA (swim.h) */
+typedef struct { u32 addr; char flight[10], type[8]; u16 ap, rwy; u8 kind, end, src; double t; } apev_t;   /* kind 1 arrival, 2 departure, 3 go-around; src 1: reported by the FAA (swim.h) */
 #define APEV_N 512
 static apev_t apevs[APEV_N];
 static int apev_n, apev_head;
@@ -75,6 +86,17 @@ static void apev_add(const rp_id *r, u16 ap, u16 rwy, u8 end, u8 kind, double t)
     if (apev_n < APEV_N) apev_n++;
 }
 
+/* go-arounds in the last minutes, for the ring (insights.h) */
+#define GA_N 16
+static struct { u32 addr; double t; } ga_list[GA_N];
+static int ga_head;
+static void ga_note(u32 addr, double t) { ga_list[ga_head].addr = addr; ga_list[ga_head].t = t; ga_head = (ga_head + 1) % GA_N; }
+static int ga_recent(u32 addr) {
+    double now = rp_on ? rp_t : json_now;
+    for (int i = 0; i < GA_N; i++) if (ga_list[i].addr == addr && ga_list[i].t <= now + 5 && now - ga_list[i].t < 600) return 1;
+    return 0;
+}
+
 /* is point k of r an arrival or a departure at a nearby airport? */
 static void ap_check(rp_id *r, u32 k) {
     const rp_pt *p = &r->p[k], *q = &r->p[k - 1];
@@ -101,6 +123,23 @@ static void ap_check(rp_id *r, u32 k) {
         else if (q->alt >= 0 && fabs_(p->alt - q->alt) > 60) rate = (p->alt - q->alt) / dt * 60;
     }
     int landing = q->alt >= 0 && p->alt == -1, liftoff = q->alt == -1 && p->alt >= 0;
+    if (r->fin_on) {   /* on final before: a go-around if it climbs away without touching down */
+        if (p->alt == -1 || p->t - r->fin_t > 300) r->fin_on = 0;
+        else if (p->alt >= 0) {
+            float agl = p->alt - airports[r->fin_ap].elev;
+            if (agl < r->fin_min) r->fin_min = agl;
+            if (r->fin_min < 1000 && agl > r->fin_min + 500 && rate > 300) {
+                double t = rp_base + p->t;
+                for (int i = 0; i < apev_n; i++) {   /* the descent was not an arrival after all */
+                    apev_t *e = &apevs[i];
+                    if (e->addr == r->addr && e->ap == r->fin_ap && e->kind == 1 && !e->src && e->t > t - 400) e->t = -1e18;
+                }
+                apev_add(r, r->fin_ap, r->fin_rwy, r->fin_end, 3, t);
+                ga_note(r->addr, t);
+                r->fin_on = 0; r->ga_on = 1; r->ga_ap = r->fin_ap; r->ga_t = p->t;
+            }
+        }
+    }
     int cx0 = (int)((lon - ap_glon0) / AP_CELL), cy0 = (int)((lat - ap_glat0) / AP_CELL);
     for (int cy = cy0 - 1; cy <= cy0 + 1; cy++)
         for (int cx = cx0 - 1; cx <= cx0 + 1; cx++) {
@@ -130,6 +169,12 @@ static void ap_check(rp_id *r, u32 k) {
                          * climb of 1,000 ft/nm plus 1,200 ft; aircraft start turning
                          * after a few miles, so the lateral limit widens with distance. */
                         double before = -along, past = along - len;
+                        if (len >= 0.66 && align >= 0.94 && before > 0.3 && before < 6 && lat_off < 0.8 && agl < 1500 && p->alt >= 0) {
+                            if (!r->fin_on || r->fin_ap != ai || r->fin_rwy != ap_rwys[a->r0 + w] || r->fin_end != end) {
+                                r->fin_ap = (u16)ai; r->fin_rwy = (u16)ap_rwys[a->r0 + w]; r->fin_end = (u8)end; r->fin_min = agl;
+                            }
+                            r->fin_on = 1; r->fin_t = p->t; r->fin_min = MIN(r->fin_min, agl);
+                        }
                         /* the wider limits only at runways of 4,000 ft and longer: small strips
                          * keep close-in limits, so low flying near them is not taken for traffic */
                         int big = len >= 0.66;
@@ -139,6 +184,7 @@ static void ap_check(rp_id *r, u32 k) {
                             && agl < (big ? 800 + MAX(0, before) * 318 : 1100))
                             apev_add(r, (u16)ai, (u16)ap_rwys[a->r0 + w], (u8)end, 1, rp_base + p->t);
                         else if ((rate > 250 || liftoff) && along > -0.3 && past < dep_out
+                            && !(r->fin_on && r->fin_ap == ai) && !(r->ga_on && r->ga_ap == ai && p->t - r->ga_t < 300)   /* climbing away from a go-around */
                             && lat_off < 0.6 + MAX(0, past - 1) * 0.15
                             && agl < (big ? 1200 + MAX(0, past) * 1000 : 1600)
                             && (past < 3 || align > 0.94))   /* beyond 3 nm: within 20 degrees */
@@ -249,6 +295,109 @@ static int swim_atis_wrap(u32 ai, int full, float w);
 static float swim_draw_atis(u32 ai, int full, float x, float y, float w);
 static int swim_expected(u32 ai, double now, u16 *out, int max);
 static float swim_draw_expected(u32 ai, double now, float x, float y, int max);
+static int swim_cleared(u32 ai, double now, u16 *out, int max);
+static float swim_draw_cleared(u32 ai, double now, float x, float y, int max);
+static int faa_delays_at(u32 ai);                                 /* faa.h */
+static float faa_draw_delays(u32 ai, float x, float y, float w);
+
+/* ---- approaches to a pinned airport ---------------------------------------------- */
+#define FIN_ENDS 4
+#define FIN_AC 8
+static struct { u16 rwy; u8 end; int n; struct { u32 addr; float d, gs; } ac[FIN_AC]; } fin_e[FIN_ENDS];
+static int fin_ne;
+static void approach_scan(u32 ai) {
+    fin_ne = 0;
+    const airport_t *a = &airports[ai];
+    double cl = cos_(a->lat * PI / 180);
+    for (int i = 0; i < nac; i++) {
+        const ac_t *c = &acs[i];
+        if (!c->has_pos || !c->has_track || !c->has_alt || c->ground || fabs_(c->lat - a->lat) > 0.4) continue;
+        if (c->has_rate && c->rate > 800) continue;   /* climbing out */
+        double s, co; sincos_(c->track * PI / 180, &s, &co);
+        float agl = c->alt - a->elev;
+        int bw = -1, be = 0; double bd = 0, boff = 1e9;
+        for (u32 w = 0; w < a->nr; w++) {
+            const rwy_t *rw = &rwys[ap_rwys[a->r0 + w]];
+            double ex = (rw->lon2 - rw->lon1) * 60 * cl, ey = (rw->lat2 - rw->lat1) * 60, len = sqrt_(ex * ex + ey * ey);
+            if (len < 0.3) continue;
+            ex /= len; ey /= len;
+            for (int end = 0; end < 2; end++) {
+                double ux = end ? -ex : ex, uy = end ? -ey : ey;
+                if (s * ux + co * uy < 0.94) continue;   /* track within 20 degrees */
+                double tx = (c->lon - (end ? rw->lon2 : rw->lon1)) * 60 * cl, ty = (c->lat - (end ? rw->lat2 : rw->lat1)) * 60;
+                double before = -(tx * ux + ty * uy), off = fabs_(tx * uy - ty * ux);
+                if (before < 0 || before > 20 || off > 0.8 + before * 0.08 || agl > 400 + before * 400 || agl < -200) continue;
+                if (off < boff) { boff = off; bw = (int)ap_rwys[a->r0 + w]; be = end; bd = before; }
+            }
+        }
+        if (bw < 0) continue;
+        int k = 0;
+        while (k < fin_ne && !(fin_e[k].rwy == bw && fin_e[k].end == be)) k++;
+        if (k == fin_ne) { if (fin_ne == FIN_ENDS) continue; fin_e[k].rwy = (u16)bw; fin_e[k].end = (u8)be; fin_e[k].n = 0; fin_ne++; }
+        if (fin_e[k].n == FIN_AC) continue;
+        int j = fin_e[k].n++;
+        while (j > 0 && fin_e[k].ac[j - 1].d > bd) { fin_e[k].ac[j] = fin_e[k].ac[j - 1]; j--; }
+        fin_e[k].ac[j].addr = c->addr; fin_e[k].ac[j].d = (float)bd; fin_e[k].ac[j].gs = c->has_gs ? c->gs : 0;
+    }
+    for (int i = 1; i < fin_ne; i++) for (int j = i; j > 0 && fin_e[j].n > fin_e[j - 1].n; j--) {   /* the busiest first */
+        char tmp[sizeof(fin_e[0])]; copy_bytes(tmp, &fin_e[j], sizeof(tmp)); copy_bytes(&fin_e[j], &fin_e[j - 1], sizeof(tmp)); copy_bytes(&fin_e[j - 1], tmp, sizeof(tmp));
+    }
+    fin_ne = MIN(fin_ne, 2);
+}
+static float approach_height(void) {
+    float u = V.dpr, h = 0;
+    for (int k = 0; k < fin_ne; k++) h += 40 * u + fin_e[k].n * bd_row_h;
+    return h;
+}
+static const char *rwy_end_name(u16 rwy, u8 end) { return rwy < nrwy ? (end ? rwys[rwy].e2 : rwys[rwy].e1) : ""; }
+static float approach_draw(float x, float y, float w) {
+    float u = V.dpr;
+    int fb = font_pick(1, 12 * u), fn = font_pick(0, 12 * u), fs = font_pick(0, 10 * u), fl = font_pick(1, 10 * u);
+    char t[64]; sb_t b;
+    for (int k = 0; k < fin_ne; k++) {
+        float x0 = x + 74 * u, x1 = x + w - 10 * u, sy = y + 22 * u;
+        if (y + 40 * u > bd_y0 && y < bd_y1) {
+            sb_init(&b, t, sizeof(t)); sb_s(&b, "Final "); sb_s(&b, rwy_end_name(fin_e[k].rwy, fin_e[k].end));
+            draw_text(FB, V.W, V.H, fb, x, sy + 4 * u, t, RGB(30, 110, 60), 1);
+            fill_rect(FB, V.W, V.H, (int)x0, (int)(sy - u), (int)x1, (int)(sy + u), RGB(150, 160, 180), 1);
+            for (int m = 0; m <= 20; m += 5) {   /* nm from the threshold, which is on the left */
+                float tx = x0 + (x1 - x0) * m / 20.0f;
+                fill_rect(FB, V.W, V.H, (int)tx, (int)(sy - 3 * u), (int)(tx + u), (int)(sy + 3 * u), RGB(120, 130, 150), 1);
+                sb_init(&b, t, sizeof(t)); sb_i(&b, m); if (m == 20) sb_s(&b, " nm");
+                draw_text(FB, V.W, V.H, fs, tx - (m ? text_width(fs, t) / 2 : 0), sy + 13 * u, t, RGB(110, 115, 130), 1);
+            }
+            for (int i = 0; i < fin_e[k].n; i++) {
+                const ac_t *c = ac_find(fin_e[k].ac[i].addr);
+                float px = x0 + (x1 - x0) * MIN(fin_e[k].ac[i].d, 20) / 20.0f, tri[6] = { px - 5 * u, sy, px + 4 * u, sy - 5 * u, px + 4 * u, sy + 5 * u };
+                acc_poly(&ACC, tri, 3); acc_fill(&ACC, FB, c && c->addr == selected_addr ? RGB(40, 80, 170) : RGB(30, 110, 60), 1);
+                const char *nm = c ? (c->flight[0] ? c->flight : c->hex) : "";
+                draw_text(FB, V.W, V.H, fl, px - text_width(fl, nm) / 2, sy - (i & 1 ? 14 : 8) * u, nm, RGB(25, 30, 45), 1);
+            }
+        }
+        y += 40 * u;
+        for (int i = 0; i < fin_e[k].n; i++, y += bd_row_h) {
+            const ac_t *c = ac_find(fin_e[k].ac[i].addr);
+            if (!c || !(y + bd_row_h > bd_y0 + 4 * u && y < bd_y1 - 4 * u)) continue;
+            float d = fin_e[k].ac[i].d, gs = fin_e[k].ac[i].gs;
+            draw_text(FB, V.W, V.H, fb, x + 108 * u, y + 12 * u, c->flight[0] ? c->flight : c->hex, RGB(25, 30, 45), 1);
+            draw_text(FB, V.W, V.H, fn, x + 190 * u, y + 12 * u, c->type, RGB(50, 55, 70), 1);
+            sb_init(&b, t, sizeof(t)); sb_f(&b, d, 1); sb_s(&b, " nm");
+            draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
+            if (gs > 40) {   /* time to the threshold at its speed */
+                int sec = (int)(d / gs * 3600 + 0.5);
+                sb_init(&b, t, sizeof(t)); sb_i(&b, sec / 60); sb_c(&b, ':'); if (sec % 60 < 10) sb_c(&b, '0'); sb_i(&b, sec % 60);
+                draw_text(FB, V.W, V.H, fn, x + 70 * u, y + 12 * u, t, RGB(70, 75, 95), 1);
+            }
+            sb_init(&b, t, sizeof(t));
+            if (i) { sb_s(&b, "gap "); sb_f(&b, d - fin_e[k].ac[i - 1].d, 1); sb_s(&b, " nm"); }
+            sb_s(&b, b.n ? "   " : ""); fmt_alt(&b, c);
+            draw_text(FB, V.W, V.H, fs, x + 300 * u, y + 12 * u, t, RGB(60, 90, 150), 1);
+            if (c->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
+            if (bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = c->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
+        }
+    }
+    return y;
+}
 
 static void draw_board(void) {
     bd_x1 = 0; bd_nrows = 0; bd_nhdr = 0;
@@ -265,7 +414,7 @@ static void draw_board(void) {
         int k = 0;
         while (k < na && aps[k] != e->ap) k++;
         if (k == na) { if (na == 64) continue; aps[na] = e->ap; cnt[na] = narr[na] = ndep[na] = 0; na++; }
-        cnt[k]++; if (e->kind == 1) narr[k]++; else ndep[k]++;
+        cnt[k]++; if (e->kind == 1) narr[k]++; else if (e->kind == 2) ndep[k]++;
     }
     for (int i = 1; i < na; i++) for (int j = i; j > 0 && cnt[j] > cnt[j - 1]; j--) {
         u16 ta = aps[j]; aps[j] = aps[j - 1]; aps[j - 1] = ta;
@@ -313,7 +462,12 @@ static void draw_board(void) {
     for (int k = 0; k < shown_ap; k++) {
         h += aph + MAX(MIN(cnt[k], per), mode ? 1 : 0) * bd_row_h + 6 * u;
         h += swim_atis_wrap(aps[k], per > 6, atis_w) * 14 * u;
-        if (per > 6) { u16 tmp[12]; int ne = swim_expected(aps[k], t1, tmp, 12); if (ne) h += (ne + 1) * bd_row_h + 4 * u; }
+        h += faa_delays_at(aps[k]) * 14 * u;
+        if (per > 6) {
+            u16 tmp[12]; int ne = swim_expected(aps[k], t1, tmp, 12); if (ne) h += (ne + 1) * bd_row_h + 4 * u;
+            ne = swim_cleared(aps[k], t1, tmp, 12); if (ne) h += (ne + 1) * bd_row_h + 4 * u;
+            approach_scan(aps[k]); h += approach_height();
+        }
     }
     if (!na) h += 60 * u;
     board_layout(h);
@@ -361,6 +515,8 @@ static void draw_board(void) {
             sb_init(&b, t, sizeof(t));
             if (have_rx) { sb_f(&b, gc_dist_nm(rx_lat, rx_lon, a->lat, a->lon), 0); sb_s(&b, " nm   "); }
             sb_i(&b, narr[k]); sb_s(&b, " arrivals, "); sb_i(&b, ndep[k]); sb_s(&b, " departures");
+            { int ng = 0; for (int i = 0; i < apev_n; i++) { apev_t *e = &apevs[i]; if (e->ap == aps[k] && e->kind == 3 && e->t >= t0 && e->t <= t1) ng++; }
+              if (ng) { sb_s(&b, ", "); sb_i(&b, ng); sb_s(&b, ng == 1 ? " go-around" : " go-arounds"); } }
             { u16 tmp[16]; int ne = swim_expected(aps[k], t1, tmp, 16); if (ne) { sb_s(&b, ", "); sb_i(&b, ne); sb_s(&b, ne >= 16 ? "+ due" : " due"); } }
             if (ra[0] || rd[0]) {
                 sb_s(&b, "   ");
@@ -370,7 +526,9 @@ static void draw_board(void) {
             draw_text(FB, V.W, V.H, fs, x, y + 27 * u, t, RGB(70, 75, 95), 1);
         }
         y += aph;
+        y = faa_draw_delays(aps[k], x, y - 3 * u, atis_w) + 3 * u;
         y = swim_draw_atis(aps[k], per > 6, x, y - 3 * u, atis_w) + 3 * u;
+        if (per > 6) { approach_scan(aps[k]); if (fin_ne) y = approach_draw(x, y - 10 * u, atis_w + 12 * u) + 6 * u; }
         /* its latest events, newest first (they are found aircraft by aircraft, not in time order) */
         static u16 ord[APEV_N]; int no = 0;
         for (int i = 0; i < apev_n; i++) {
@@ -393,7 +551,7 @@ static void draw_board(void) {
                 const ac_t *ac = ac_find(e->addr);
                 sb_init(&b, t, sizeof(t)); fmt_utc(&b, e->t * 1000, 0);
                 draw_text(FB, V.W, V.H, fn, x, y + 12 * u, t, RGB(70, 75, 95), 1);
-                draw_text(FB, V.W, V.H, fb, x + 70 * u, y + 12 * u, e->kind == 1 ? "ARR" : "DEP", e->kind == 1 ? RGB(30, 120, 60) : RGB(40, 80, 170), 1);
+                draw_text(FB, V.W, V.H, fb, x + 70 * u, y + 12 * u, e->kind == 1 ? "ARR" : e->kind == 2 ? "DEP" : "G/A", e->kind == 1 ? RGB(30, 120, 60) : e->kind == 2 ? RGB(40, 80, 170) : RGB(200, 40, 180), 1);
                 sb_init(&b, t, sizeof(t)); sb_s(&b, ac && ac->flight[0] ? ac->flight : e->flight);
                 draw_text(FB, V.W, V.H, fb, x + 108 * u, y + 12 * u, t, RGB(25, 30, 45), 1);
                 sb_init(&b, t, sizeof(t)); sb_s(&b, ac && ac->type[0] ? ac->type : e->type);
@@ -411,7 +569,7 @@ static void draw_board(void) {
             }
             y += bd_row_h;
         }
-        if (per > 6) y = swim_draw_expected(aps[k], t1, x, y, 12);
+        if (per > 6) { y = swim_draw_expected(aps[k], t1, x, y, 12); y = swim_draw_cleared(aps[k], t1, x, y, 12); }
         y += 6 * u;
     }
 }

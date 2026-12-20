@@ -22,6 +22,8 @@ typedef struct {
     u8 db_state, db_level, military;
     rp_pt *p; u32 n, cap;
     u32 proc;                       /* points before this are checked for arrivals and departures (airports.h) */
+    u8 fin_on, fin_end; u16 fin_ap, fin_rwy; float fin_t, fin_min;   /* on final (airports.h: go-arounds) */
+    u8 ga_on; u16 ga_ap; float ga_t;   /* its last go-around */
 } rp_id;
 #define RP_IDS 4096
 #define RP_MAX_POINTS 900000u

@@ -3,8 +3,8 @@
  * D airspace, runways and airports (html/aero.bin, packed by wasm/pack-aero.js
  * from FAA and OurAirports data) and FAA obstacles (html/obstacles.bin). */
 
-enum { ML_OUTLINE = 1, ML_AIRSPACE = 2, ML_RUNWAYS = 4, ML_BANDS = 8, ML_RELIEF = 16, ML_OBST = 32, ML_AGG = 64, ML_ALL = 127 };
-#define ML_DEFAULT (ML_OUTLINE | ML_AIRSPACE | ML_RUNWAYS | ML_RELIEF | ML_OBST | ML_AGG)
+enum { ML_OUTLINE = 1, ML_AIRSPACE = 2, ML_RUNWAYS = 4, ML_BANDS = 8, ML_RELIEF = 16, ML_OBST = 32, ML_AGG = 64, ML_TFR = 128, ML_ALL = 255 };
+#define ML_DEFAULT (ML_OUTLINE | ML_AIRSPACE | ML_RUNWAYS | ML_RELIEF | ML_OBST | ML_AGG | ML_TFR)
 #define ML_NEW_V3 (ML_RELIEF | ML_OBST | ML_AGG)   /* layers added after settings v=2: on for older saved settings */
 static u32 map_layers = ML_DEFAULT;   /* Options > Map */
 

@@ -16,6 +16,7 @@ read = lambda n: open(os.path.join(HERE, "swim", n), encoding="utf-8").read()
 logs = []
 s = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
 T = lambda iso: timegm(tuple(int(v) for v in (iso[0:4], iso[5:7], iso[8:10], iso[11:13], iso[14:16], iso[17:19])))
+swim.time.time = lambda: T("2026-12-19T07:00:00")   # the fixtures' morning, so nothing has expired
 
 # flight plans: a flight into Oklahoma City is kept, one far away is not
 s.fdps(read("fdps_flight.xml"), {"FDPS_DataType": "FlightFIXM"})
@@ -50,10 +51,19 @@ s.add_event("KOKC", "A", "AAL2441", "", "", "", T("2026-12-19T06:23:00"), "KSAN"
 ev = s.snapshot()["events"]
 assert len(ev) == 1 and ev[0][5] == "17R" and ev[0][8] == "SMES", ev
 
-# tower departure events
-s.stdds("<tdes><acid>RPA3511</acid><airport>TUL</airport><runway>36R</runway><departureTime>2026-12-19T06:30:00Z</departureTime><destination>KORD</destination></tdes>", {"mex": "TDES"})
-ev = {(e[0], e[1], e[2]): e for e in s.snapshot()["events"]}
-assert ("KTUL", "D", "RPA3511") in ev and ev[("KTUL", "D", "RPA3511")][5] == "36R", ev
+# tower departure events are departure clearances (real messages): cleared to depart,
+# with the departure procedure from the clearance text and the gate from the event
+s.stdds(read("tdes_pdc.xml"), {"mex": "TDES"})
+s.stdds(read("tdes_event.xml"), {"mex": "TDES"})
+s.stdds(read("tdes_pdc_nosid.xml"), {"mex": "TDES"})
+cl = {(c[0], c[1]): c for c in s.snapshot()["cleared"]}
+assert set(cl) == {("KOKC", "SWA3242"), ("KTUL", "ENY3597")}, cl
+assert cl[("KOKC", "SWA3242")][2:] == ["B38M", "KMDW", T("2026-12-19T10:30:06"), "G", "TRUPR3"], cl
+assert cl[("KTUL", "ENY3597")][6] == "no SID" and cl[("KTUL", "ENY3597")][3] == "KMIA", cl
+assert not [e for e in s.snapshot()["events"] if e[1] == "D"], "a clearance is not a take-off"
+# once it takes off it is no longer waiting
+s.add_event("KOKC", "D", "SWA3242", "", "B38M", "17R", T("2026-12-19T10:41:00"), "KMDW", "SMES")
+assert [c[1] for c in s.snapshot()["cleared"]] == ["ENY3597"]
 
 # the digital ATIS (it comes in the TDES feed) and runway visual range
 s.stdds(read("datis.xml"), {"mex": "TDES", "msgType": "DD"})
@@ -67,6 +77,16 @@ assert not any(e[2] == "" for e in s.snapshot()["events"]), "the ATIS is not a d
 # a cancelled flight is not coming
 s.fdps(read("fdps_flight.xml").replace('arrivalPoint="KOKC"', 'arrivalPoint="KTUL"').replace('fdpsFlightStatus="ACTIVE"', 'fdpsFlightStatus="CANCELLED"'), {})
 assert s.snapshot()["flights"][0][8] == 2
+
+# kept across a restart
+import tempfile  # noqa: E402
+path = os.path.join(tempfile.mkdtemp(), "swim.json")
+s.save(path)
+s2 = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+assert s2.load(path) == 1 and s2.snapshot()["flights"] == s.snapshot()["flights"], "flights reloaded"
+assert s2.snapshot()["events"] == s.snapshot()["events"] and s2.snapshot()["airports"] == s.snapshot()["airports"]
+assert s2.snapshot()["cleared"] == s.snapshot()["cleared"]
+assert swim.Swim(aps, lambda: None, logs.append).load(path + ".missing") == 0
 
 # old ones are dropped
 s.events[("KOKC", "A", "AAL2441")]["t"] -= 3 * 3600

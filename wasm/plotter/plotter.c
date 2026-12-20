@@ -318,6 +318,8 @@ static int button_at(float x, float y) {
 #include "insights.h"
 #include "airports.h"
 #include "swim.h"
+#include "faa.h"
+#include "logbook.h"
 
 /* text lines for the info panel */
 #define MAXL 30
@@ -400,8 +402,16 @@ static void draw_info(double now) {
             const apev_t *e = ap_last_event(a->addr, tn);
             if (e) {
                 b = line_new(0, RGB(30, 110, 60));
-                sb_s(b, e->kind == 1 ? "Landed at " : "Took off from "); sb_s(b, airports[e->ap].id);
+                sb_s(b, e->kind == 1 ? "Landed at " : e->kind == 2 ? "Took off from " : "Went around at "); sb_s(b, airports[e->ap].id);
                 sb_s(b, " runway "); sb_s(b, ev_runway(e)); sb_s(b, ", "); sb_i(b, (s64)MAX(0, (tn - e->t) / 60 + 0.5)); sb_s(b, " min ago");
+            }
+        }
+        {   /* its earlier flights here (logbook.h) */
+            char hl[72]; sb_t hb;
+            for (int i = 0; i < 6; i++) {
+                sb_init(&hb, hl, sizeof(hl));
+                if (!logbook_text(i, compact ? 2 : 4, &hb)) break;
+                b = line_new(i == 0 ? 1 : 0, i == 0 ? RGB(40, 60, 110) : RGB(60, 70, 95)); sb_s(b, hl);
             }
         }
         b = line_new(0, RGB(50, 55, 70));
@@ -553,7 +563,7 @@ static void draw_tooltip(void) {
     if (a && tip_pin && a->drawn) { cursor_x = a->sx; cursor_y = a->sy; }   /* a touch preview follows the aircraft */
     if (a && (!a->drawn || fabs_(a->sx - cursor_x) > 28 * u || fabs_(a->sy - cursor_y) > 28 * u)) a = 0;   /* it moved away */
     if (a) tip_aircraft(&s, a);
-    else if (tip_addr || !fisb_tip(&s)) return;
+    else if (tip_addr || !(fisb_tip(&s) || faa_tip(&s))) return;
     if (!s.p || !s.n) return;
     int fn = font_pick(0, 11.5f * u), fb = font_pick(1, 12 * u);
     float pad = 8 * u, w = MIN(380 * u, V.W - 20 * u), lh = fonts[fn].ascent + fonts[fn].descent + 1.5f * u;
@@ -747,6 +757,7 @@ static void render_overlay(void) {
     copy_bytes(FB, BASE, (u32)V.W * (u32)V.H * 4);
     if (icon_sheet) { draw_icon_sheet(); last_overlay_ms = now_ms; return; }
     view_begin();   /* the replay's aircraft while it is on */
+    faa_draw();
     draw_aggregator(now_ms);
     draw_aircraft(now_ms);
     nui = 0;
@@ -1179,6 +1190,16 @@ void fetched(u32 id, char *buf, u32 len, int status) {
         xfree(buf);
         overlay_dirty = 1;
         break;
+    case F_FAA:
+        if (ok) faa_loaded(buf, len); else faa_state = 3;
+        xfree(buf);
+        overlay_dirty = 1;
+        break;
+    case F_LOGBOOK:
+        logbook_loaded(idx, buf, len, ok);
+        xfree(buf);
+        overlay_dirty = 1;
+        break;
     case F_COMPARE:
         if (ok) compare_loaded(buf, len); else agg_state = 3;
         xfree(buf);
@@ -1320,6 +1341,11 @@ int frame(double t) {
         if (have_rx && swim_state != 1 && (swim_state == 0 || t - swim_ms > (swim_state == 3 ? 600000 : 30000))) {
             swim_state = 1; swim_ms = t; request(F_FLIGHTS, 0, "extras/flights.json", 1);
         }
+        /* FAA delays and TFRs: every 5 minutes, every 30 if the server has none */
+        if ((map_layers & ML_TFR || show_board) && faa_state != 1 && (faa_state == 0 || t - faa_ms > (faa_state == 3 ? 1800000 : 300000))) {
+            faa_state = 1; faa_ms = t; request(F_FAA, 0, "extras/faa.json", 1);
+        }
+        logbook_pump();
         if (have_rx && (map_layers & ML_BANDS)) {
             if (band_state == 0 || (band_state != 1 && t - band_ms > 600000)) { band_state = 1; band_ms = t; request(F_RANGE, 0, "extras/range.json", 1); }
             if (!band_server && band_state == 3 && t - band_local_ms > 60000) { band_local_ms = t; bands_local(); base_dirty = 1; }
@@ -1386,7 +1412,7 @@ float *layout_debug(void) {
 /* for the tests: a line of state, and the info panel's text as last drawn */
 EXPORT(state_debug)
 const char *state_debug(void) {
-    static char t[800];
+    static char t[1600];
     sb_t b; sb_init(&b, t, sizeof(t));
     view_begin();
     int drawn = 0, first = -1;
@@ -1415,13 +1441,31 @@ const char *state_debug(void) {
     sb_s(&b, " div=");
     { int nd = 0; for (int i = 0; i < nac; i++) if (swim_diverted(&acs[i])) { if (nd++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
     sb_s(&b, " evs=");
-    for (int i = 0, nl = 0; i < apev_n && nl < 16; i++) { const apev_t *e = &apevs[i]; if (e->t < 0) continue; if (nl++) sb_c(&b, ','); sb_s(&b, e->flight); sb_c(&b, ':'); sb_c(&b, e->kind == 1 ? 'A' : 'D'); sb_s(&b, ev_runway(e)); sb_c(&b, '@'); sb_s(&b, e->ap < nairport ? airports[e->ap].id : "?"); if (e->src) sb_c(&b, '*'); }
+    for (int i = 0, nl = 0; i < apev_n && nl < 16; i++) { const apev_t *e = &apevs[i]; if (e->t < 0) continue; if (nl++) sb_c(&b, ','); sb_s(&b, e->flight); sb_c(&b, ':'); sb_c(&b, e->kind == 1 ? 'A' : e->kind == 2 ? 'D' : 'G'); sb_s(&b, ev_runway(e)); sb_c(&b, '@'); sb_s(&b, e->ap < nairport ? airports[e->ap].id : "?"); if (e->src) sb_c(&b, '*'); }
     sb_s(&b, " z="); sb_f(&b, V.z, 2); sb_s(&b, " board="); sb_i(&b, show_board); sb_c(&b, '/'); sb_i(&b, bd_nrows);
     sb_s(&b, " bq="); sb_s(&b, bd_q); sb_s(&b, " pin="); sb_s(&b, bd_pin_id);
     { u16 tmp[16]; sb_s(&b, " due="); sb_i(&b, bd_pin >= 0 ? swim_expected((u32)bd_pin, json_now, tmp, 16) : 0); }
     sb_s(&b, " atis="); sb_i(&b, swa_n); if (swa_n) { sb_c(&b, ':'); sb_s(&b, airports[swa[0].ap].id); sb_c(&b, '/'); sb_s(&b, swa[0].code); sb_c(&b, '/'); sb_s(&b, swa[0].rvr[0] ? "rvr" : "-"); }
     sb_s(&b, " hold=");
-    { int nh = 0; for (int i = 0; i < nac; i++) if (acs[i].holding) { if (nh++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } } sb_s(&b, " bh=");
+    { int nh = 0; for (int i = 0; i < nac; i++) if (acs[i].holding) { if (nh++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
+    sb_s(&b, " faa="); sb_i(&b, faa_state); sb_c(&b, '/'); sb_i(&b, fdl_n); sb_c(&b, '/'); sb_i(&b, tfr_n);
+    sb_s(&b, " tfr=");
+    { int nt = 0; for (int i = 0; i < nac; i++) { int st = faa_tfr_state(&acs[i]); if (st) { if (nt++) sb_c(&b, ','); sb_s(&b, acs[i].flight); sb_c(&b, ':'); sb_i(&b, st); } } }
+    sb_s(&b, " ga=");
+    { int ng = 0; for (int i = 0; i < nac; i++) if (ga_recent(acs[i].addr)) { if (ng++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
+    if (bd_pin >= 0 && ap_ready) {
+        u16 tmp[16];
+        sb_s(&b, " clr="); sb_i(&b, swim_cleared((u32)bd_pin, json_now, tmp, 16));
+        sb_s(&b, " dl="); sb_i(&b, faa_delays_at((u32)bd_pin));
+        approach_scan((u32)bd_pin);
+        sb_s(&b, " fin=");
+        for (int k = 0; k < fin_ne; k++) {
+            if (k) sb_c(&b, ';');
+            sb_s(&b, rwy_end_name(fin_e[k].rwy, fin_e[k].end)); sb_c(&b, ':');
+            for (int i = 0; i < fin_e[k].n; i++) { const ac_t *c = ac_find(fin_e[k].ac[i].addr); if (i) sb_c(&b, ','); sb_s(&b, c ? c->flight : "?"); }
+        }
+    }
+    sb_s(&b, " bh=");
     for (int i = 0; i < bd_nhdr && i < 4; i++) { if (i) sb_c(&b, ','); sb_s(&b, airports[bd_hdr[i].ap].id); sb_c(&b, '@'); sb_i(&b, (s64)((bd_hdr[i].y0 + bd_hdr[i].y1) / 2)); }
     return t;
 }

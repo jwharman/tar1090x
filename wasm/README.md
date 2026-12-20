@@ -276,7 +276,31 @@ flights in the air planned to land there within two hours, by the FAA's
 estimate. A pinned airport lists up to 12 of them under **Arriving next**,
 soonest first, with the estimated time, type, distance to go when the
 receiver has the aircraft, and route; click one to select it. A flight leaves
-the list once it is seen landing there.
+the list once it is seen landing there. Under it, **Departing next** lists the
+aircraft the tower has cleared to depart (the FAA's tower departure events)
+and that have not been seen taking off, with the clearance time, gate,
+departure procedure and destination.
+
+A pinned airport also shows its **approaches**: for each runway with aircraft
+lined up on it (up to two), a strip from the threshold out to 20 nm with the
+aircraft on it, and a row for each with the time to the threshold at its
+ground speed, its distance, the gap to the aircraft ahead and its altitude.
+An aircraft counts when its track is within 20 degrees of the runway's, it is
+within 0.8 nm of the extended centre line (more further out) and no higher
+than 400 ft plus 400 ft for each mile out, and it is not climbing.
+
+With the extras service's FAA data (on by default, no account needed), each
+airport's ground stops, ground delay programs, delays and closures go under
+its heading: red for a ground stop or closure, amber for delays, grey for a
+closure to some traffic only.
+
+A **go-around** shows on the board as **G/A** (magenta) and the heading counts
+them: an aircraft on final for a runway of 4,000 ft or longer (within
+20 degrees and 0.8 nm of the centre line, 0.3 to 6 nm out, under 1,500 ft
+above the airport) that climbs 500 ft above the lowest it got, at over
+300 ft/min, within 5 minutes and without touching down, having been below
+1,000 ft. Its descent is then not counted as an arrival nor its climb as a
+departure. The info panel says "Went around at KOKC runway 17R".
 
 Movements are found in the positions the page holds (the trail history at page
 load, then live). An aircraft tracking within 25 degrees of a runway counts as:
@@ -329,6 +353,30 @@ Two kinds get a ring around the icon instead of a star:
   shows after 3 minutes of circling and not during replay.
 - **Diverting** (orange): with FAA SWIM in tar1090x-extras, the FAA gave the
   flight a new destination while it was in the air.
+- **Inside a TFR** (red), or **heading into a TFR** within 2 minutes at its
+  track and speed (dashed red): with the extras service's FAA data, the
+  aircraft is in a temporary flight restriction in force and between its
+  floor and ceiling. Not during replay.
+- **Went around** (magenta), for 10 minutes after a go-around.
+
+## FAA TFRs and airport delays
+
+With the extras service (extras/README.md), Options > Map > **FAA TFRs and
+airport delays** (on by default) draws temporary flight restrictions in force
+in red and those starting within 24 hours dashed in orange, labelled with
+their type ("TFR VIP") from zoom 6.5. Airports with a ground stop, ground delay
+program, delays or a closure get a red or amber badge from zoom 5 (labelled
+"GROUND STOP", "GROUND DELAY", "DELAYS" or "CLOSED" from zoom 7). Hovering a
+TFR or a badge shows the details: the TFR's altitudes, times and NOTAM text,
+or the airport's delays. The page fetches `extras/faa.json` every 5 minutes.
+
+## Flight history
+
+With the extras service, the selected aircraft's details end with its flights
+at this receiver: "Seen here: 12 flights in 30 days" and the latest four
+(two on a phone), each with its date and times, callsign and, with FAA SWIM,
+its origin and destination. The page fetches `extras/history/<xx>.json` (by
+the first two characters of the hex address) when an aircraft is selected.
 
 The statistics panel has a **Seen today** tab: the number of aircraft seen
 since midnight, the most common types and operators (from the first three

@@ -12,8 +12,18 @@ const html = path.join(__dirname, '..', 'html');
 const RX = { lat: 36.1612, lon: -97.0857 };   /* Stillwater (KSWO): runway 17/35 runs north-south at -97.087 */
 const NOW = 1700000000;
 
+const later = { on: false };   /* the aircraft for the last checks: on final, and in or near a TFR */
+const live = (hex, flight, lat, lon, alt, track, gs) => ({ hex, type: 'adsb_icao', flight, alt_baro: alt, gs, track, baro_rate: 0, category: 'A3',
+    lat, lon, seen_pos: 0.4, seen: 0.2, rssi: -20, messages: 100, mlat: [], tisb: [] });
 function aircraftJson(t) {
     const list = [];
+    if (later.on) {
+        /* FIN1 and FIN2 on final for runway 35 at KSWO (threshold 36.1525, -97.0866; field 964 ft), 4 and 9 nm out */
+        list.push(live('f00001', 'FIN1    ', 36.1525 - 4 / 60, -97.0866, 964 + 1250, 0, 120), live('f00002', 'FIN2    ', 36.1525 - 9 / 60, -97.0866, 964 + 2800, 0, 140));
+        /* TFR1 inside the TFR, TFR2 4 nm south of it flying north at 180 kt, TFR3 over it above the ceiling */
+        list.push(live('e00001', 'TFR1    ', RX.lat + 0.9, RX.lon - 0.3, 3000, 90, 100), live('e00002', 'TFR2    ', RX.lat + 0.9 - 0.05 - 4 / 60, RX.lon - 0.3, 3000, 0, 180),
+            live('e00003', 'TFR3    ', RX.lat + 0.9, RX.lon - 0.28, 9000, 90, 200));
+    }
     for (let i = 0; i < 12; i++) {
         list.push({
             hex: (0xa00000 + i).toString(16), type: 'adsb_icao', flight: 'TEST' + i + '  ',
@@ -44,6 +54,10 @@ const snap = (k) => {
         const j = k - 75;
         ac.push(['b00003', 964 + 2600 + j * 125, 150, 180, 36.152 - 0.0417 - j * 0.00347, -97.0866, 0.5, 'E75L', 'DEP2', 10]);
     }
+    if (k >= 96 && k < 120) {   /* GA1: down final for runway 35 to 270 ft above the field, then climbing away at 1,500 ft/min */
+        const j = k - 96, alt = j <= 16 ? 964 + 1200 - j * 58 : 964 + 1200 - 16 * 58 + (j - 16) * 125;
+        ac.push(['b00005', alt, 120, 0, 36.152 - 0.06 + j * 0.00278, -97.0866, 0.5, 'B738', 'GA1', 10]);
+    }
     if (k >= 20 && k < 40) {   /* LVL1: level 1,000 ft above the field on the runway 35 centre line, altitude jittering 25 ft */
         const j = k - 20;
         ac.push(['b00004', 1975 + (j % 2) * 25, 120, 0, 36.152 - 0.08 + j * 0.00278, -97.0866, 0.5, 'C172', 'LVL1', 10]);
@@ -61,7 +75,17 @@ const flights = { t: NOW, src: 'FAA SWIM',
         ['EXP1', 'b00011', 'PC12', 'KAMA', 'KSWO', NOW - 3600, 1, NOW + 900, 0, '', '', ''], ['EXP2', '', 'C182', 'KICT', 'KSWO', NOW - 600, 1, NOW + 1500, 2, '', '', ''],
         ['EXP3', '', 'SR22', 'KADM', 'KSWO', 0, 0, NOW + 1500, 0, '', '', ''], ['ARR1', 'b00001', 'C172', 'KOKC', 'KSWO', NOW - 3000, 1, NOW - 530, 1, '', '35']],
     airports: [['KSWO', 'C', NOW - 600, 'SWO ATIS INFO C 0553Z. 17008KT 3SM BR OVC008 A3001. RWY 17 IN USE.', '17 1800']],
-    events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KOKC', 'D', 'DEP1', '', '', '', NOW - 400, 'KDFW', 'FDPS'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']] };
+    events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KOKC', 'D', 'DEP1', '', '', '', NOW - 400, 'KDFW', 'FDPS'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']],
+    /* cleared to depart: CLR1 is waiting; DEP9 has gone */
+    cleared: [['KSWO', 'CLR1', 'C172', 'KOKC', NOW - 120, 'A3', 'no SID'], ['KSWO', 'DEP9', 'BE58', 'KTUL', NOW - 900, '', '']] };
+/* FAA airport status and TFRs (tar1090x-extras' faa.py) */
+const box = (lat, lon, d) => [lat + d, lon - d, lat + d, lon + d, lat - d, lon + d, lat - d, lon - d];
+const faaJson = { t: NOW,
+    delays: [['KSWO', 'G', 'Ground delay program, average 45 minutes: low ceilings'], ['KSWO', 'N', 'AD AP CLSD TO NON SKED TRANSIENT GA ACFT'], ['KOKC', 'S', 'Ground stop until 5:30 pm CST: thunderstorms']],
+    tfrs: [['6/1111', 'VIP', 'Near Stillwater, OK', NOW - 3600, NOW + 3600, 0, 4999, 1, 'TEMPORARY FLIGHT RESTRICTIONS', box(RX.lat + 0.9, RX.lon - 0.3, 0.05)],
+        ['6/2222', 'SECURITY', 'Later, OK', NOW + 7200, NOW + 9000, 0, 3000, 0, '', box(RX.lat - 0.9, RX.lon, 0.05)]] };
+const histFile = (pre) => ({ days: 30, aircraft: Object.fromEntries(['a00000', 'a00001', 'a00002', 'a00003', 'a00004', 'a00005', 'a00006', 'a00007', 'a00008', 'a00009', 'a0000a', 'a0000b', 'f00001', 'f00002']
+    .filter((h) => h.startsWith(pre)).map((h) => [h, [[NOW - 60, NOW, 'TEST', '', ''], [NOW - 86400, NOW - 82800, 'TEST', 'KOKC', 'KSWO']]])) });
 const compare = { source: 'TestAgg', t: NOW, radius_nm: 100, aggregator: 15, here: 12, only_here: 0,
     missing: [['d00001', 'GONE1', RX.lat + 0.3, RX.lon - 0.3, 9000, 90, 200], ['d00002', 'GONE2', RX.lat - 0.3, RX.lon + 0.2, 4000, 270, 180], ['d00003', '', RX.lat + 0.1, RX.lon + 0.4, 12000, 45, 300]] };
 
@@ -94,6 +118,8 @@ async function run() {
             else if (url === 'extras/seen.json') deliver(id, JSON.stringify(seen));
             else if (url === 'extras/compare.json') deliver(id, JSON.stringify(compare));
             else if (url === 'extras/flights.json') deliver(id, JSON.stringify(flights));
+            else if (url === 'extras/faa.json') deliver(id, JSON.stringify(faaJson));
+            else if (url.startsWith('extras/history/')) deliver(id, JSON.stringify(histFile(url.slice(15, 17))));
             else deliver(id, null, 404);
         }
     };
@@ -234,11 +260,37 @@ async function run() {
     X.key(82, 0); X.frame(t += 16);
 
     // saved settings carry the new options
-    assert.ok(/&v=4/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
+    assert.ok(/&v=5/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
     const used = X.memory.buffer.byteLength / 1048576;
     // holding: HOLD1 has flown circles for over three minutes; the straight-flying aircraft have not
     step(130);
     assert.strictEqual(sv('hold'), 'HOLD1', 'HOLD1 is holding: ' + sv('hold'));
+
+    // a go-around: GA1 came down final and climbed away without landing; not an arrival, nor a departure
+    const evs2 = sv('evs').split(',');
+    assert.ok(evs2.includes('GA1:G35@KSWO'), 'GA1 went around on 35: ' + sv('evs'));
+    assert.ok(!evs2.some((e) => /^GA1:[AD]/.test(e)), 'and is neither an arrival nor a departure: ' + sv('evs'));
+
+    // the FAA's delays and TFRs; aircraft in or heading into the TFR in force
+    later.on = true;
+    step(3);
+    assert.ok(served.includes('extras/faa.json'), 'asks for faa.json');
+    assert.strictEqual(sv('faa'), '2/3/2', 'three delays and two TFRs: ' + sv('faa'));
+    assert.strictEqual(sv('tfr'), 'TFR1:2,TFR2:1', 'TFR1 inside, TFR2 heading in, TFR3 above it: ' + sv('tfr'));
+
+    // a pinned airport: its delays, who is cleared to depart, and who is on final
+    X.key(68, 0); X.frame(t += 16);
+    type('swo'); X.key(13, 0); X.frame(t += 16);
+    assert.strictEqual(sv('pin'), 'KSWO', 'pinned again: ' + state());
+    assert.strictEqual(sv('dl'), '2', 'two delay lines: ' + state());
+    assert.strictEqual(sv('clr'), '1', 'CLR1 cleared to depart, DEP9 gone: ' + state());
+    assert.ok(/^35:FIN1,FIN2$/.test(sv('fin')), 'FIN1 then FIN2 on final for 35: ' + sv('fin'));
+    X.key(27, 0); X.key(27, 0); X.frame(t += 16);
+
+    // an aircraft's earlier flights here, in the info panel
+    X.key(78, 0); X.frame(t += 16); step(1);
+    assert.ok(served.some((u) => u.startsWith('extras/history/')), 'asks for its history: ' + served.filter((u) => u.startsWith('extras/h')));
+    assert.ok(/Seen here: 2 flights in 30 days/.test(info()) && /KOKC - KSWO/.test(info()), 'history in the info panel:\n' + info());
     console.log(`plotter insights tests passed (${sv('ev')} airport events, ${sv('obst')} obstacles, memory ${used.toFixed(1)} MB)`);
 }
 

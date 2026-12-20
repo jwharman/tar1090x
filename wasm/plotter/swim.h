@@ -4,7 +4,8 @@
  *   {"t": <unix s>, "src": "FAA SWIM",
  *    "flights": [[callsign, hex, type, from, to, dep_t, dep_actual, arr_t, arr_actual, dep_rwy, arr_rwy, diverted_from], ...],
  *    "events":  [[airport, "A" or "D", callsign, hex, type, runway, t, other_airport, source], ...],
- *    "airports": [[airport, ATIS letters, ATIS time, ATIS text, low runway visual ranges "17R 1800"], ...]}
+ *    "airports": [[airport, ATIS letters, ATIS time, ATIS text, low runway visual ranges "17R 1800"], ...],
+ *    "cleared": [[airport, callsign, type, destination, clearance time, gate, departure procedure], ...]}
  *
  * Flights are the FAA's flight plans (SFDPS), and are the authority for the
  * route shown (origin - destination) ahead of the route API. Events are
@@ -15,7 +16,9 @@
  * destination) gets an orange ring and "diverted from" in its route.
  * Flights in the air whose plan ends at an airport are its "Arriving next"
  * list on the board, by the FAA's estimated time; the ATIS and any runway
- * visual range below 6,000 ft go under the airport's heading.
+ * visual range below 6,000 ft go under the airport's heading. Aircraft the
+ * tower has cleared to depart (tower departure events) that have not taken
+ * off yet are its "Departing next" list.
  * Without the service the file is a 404 and nothing changes. */
 
 typedef struct { char cs[9], type[6], from[5], to[5], div[5], route[40]; u32 hex; double arr_t; u8 used, dep_act, arr_act; } swf_t;
@@ -28,6 +31,10 @@ typedef struct { u16 ap; char code[8], rvr[48], text[620]; double t; } swa_t;   
 static swa_t swa[SWA_N];
 static int swa_n;
 static int swim_early;   /* loaded before the airports were: load again once they are */
+typedef struct { u16 ap; char cs[9], type[6], to[5], gate[8], sid[10]; double t; } swc_t;   /* cleared to depart */
+#define SWC_N 96
+static swc_t swc[SWC_N];
+static int swc_n;
 
 static u32 swf_hash(const char *cs) { u32 h = 2166136261u; for (; *cs; cs++) h = (h ^ (u8)*cs) * 16777619u; return h; }
 static swf_t *swf_find(const char *cs, int create) {
@@ -112,10 +119,35 @@ static void swim_loaded(const char *buf, u32 len) {
     js_t j; char key[16]; int f1 = 1;
     js_init(&j, buf, len);
     if (!js_eat(&j, '{')) { swim_state = 3; return; }
-    zero_bytes(swf, sizeof(swf)); swf_count = 0; swa_n = 0;
+    zero_bytes(swf, sizeof(swf)); swf_count = 0; swa_n = 0; swc_n = 0;
     while (js_member(&j, &f1, key, sizeof(key))) {
         if (seq(key, "t") && js_peek(&j) != 'n') { swim_t = js_num(&j); continue; }
         int flights = seq(key, "flights"), events = seq(key, "events");
+        if (seq(key, "cleared") && js_eat(&j, '[')) {
+            int fa = 1;
+            while (js_elem(&j, &fa)) {
+                if (!js_eat(&j, '[')) { js_skip(&j); continue; }
+                char id[8] = ""; swc_t c; zero_bytes(&c, sizeof(c));
+                int f3 = 1, idx = 0;
+                while (js_elem(&j, &f3)) {
+                    int ch = js_peek(&j);
+                    if (ch == 'n') js_skip(&j);
+                    else if (idx == 4 && ch != '"') c.t = js_num(&j);
+                    else if (ch != '"') js_skip(&j);
+                    else if (idx == 0) js_str(&j, id, sizeof(id));
+                    else if (idx == 1) js_str(&j, c.cs, sizeof(c.cs));
+                    else if (idx == 2) js_str(&j, c.type, sizeof(c.type));
+                    else if (idx == 3) js_str(&j, c.to, sizeof(c.to));
+                    else if (idx == 5) js_str(&j, c.gate, sizeof(c.gate));
+                    else if (idx == 6) js_str(&j, c.sid, sizeof(c.sid));
+                    else js_skip(&j);
+                    idx++;
+                }
+                int ai = ap_ready ? airport_by_id(id) : -1;
+                if (ai >= 0 && c.cs[0] && swc_n < SWC_N) { c.ap = (u16)ai; swc[swc_n++] = c; }
+            }
+            continue;
+        }
         if (seq(key, "airports") && js_eat(&j, '[')) {
             int fa = 1;
             while (js_elem(&j, &fa)) {
@@ -277,6 +309,52 @@ static float swim_draw_expected(u32 ai, double now, float x, float y, int max) {
             draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
         }
         if (f->route[0]) draw_text(FB, V.W, V.H, fs, x + 326 * u, y + 12 * u, f->route, RGB(60, 90, 150), 1);
+        if (ac && ac->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
+        if (ac && bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = ac->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
+    }
+    return y + 4 * u;
+}
+
+/* aircraft cleared to depart from ai that have not been seen taking off, the earliest first */
+static int swim_cleared(u32 ai, double now, u16 *out, int max) {
+    if (!swc_n || rp_on || now <= 0 || max <= 0) return 0;
+    int n = 0;
+    for (int i = 0; i < swc_n && n < max; i++) {
+        const swc_t *c = &swc[i];
+        if (c->ap != ai || now - c->t > 5400) continue;
+        int gone = 0;
+        for (int k = 0; k < apev_n && !gone; k++) { const apev_t *e = &apevs[k]; if (e->ap == ai && e->kind == 2 && e->t > c->t - 600 && seq(e->flight, c->cs)) gone = 1; }
+        if (!gone) out[n++] = (u16)i;   /* the file is in time order */
+    }
+    return n;
+}
+
+static float swim_draw_cleared(u32 ai, double now, float x, float y, int max) {
+    static u16 ix[16];
+    int n = swim_cleared(ai, now, ix, MIN(max, 16));
+    if (!n) return y;
+    float u = V.dpr;
+    int fb = font_pick(1, 12 * u), fn = font_pick(0, 12 * u), fs = font_pick(0, 11 * u);
+    if (y + bd_row_h > bd_y0 && y < bd_y1) draw_text(FB, V.W, V.H, fs, x, y + 12 * u, "Departing next (cleared by the tower)", RGB(90, 95, 110), 1);
+    y += bd_row_h;
+    char t[64]; sb_t b;
+    for (int i = 0; i < n; i++, y += bd_row_h) {
+        const swc_t *c = &swc[ix[i]];
+        const ac_t *ac = 0;
+        for (int k = 0; k < nac && !ac; k++) if (seq(acs[k].flight, c->cs)) ac = &acs[k];
+        if (!(y + bd_row_h > bd_y0 + 4 * u && y < bd_y1 - 4 * u)) continue;
+        sb_init(&b, t, sizeof(t)); fmt_utc(&b, c->t * 1000, 0);
+        draw_text(FB, V.W, V.H, fn, x, y + 12 * u, t, RGB(70, 75, 95), 1);
+        draw_text(FB, V.W, V.H, fb, x + 70 * u, y + 12 * u, "CLR", RGB(40, 80, 170), 1);
+        draw_text(FB, V.W, V.H, fb, x + 108 * u, y + 12 * u, c->cs, RGB(25, 30, 45), 1);
+        draw_text(FB, V.W, V.H, fn, x + 190 * u, y + 12 * u, c->type, RGB(50, 55, 70), 1);
+        sb_init(&b, t, sizeof(t));
+        if (c->gate[0]) { sb_s(&b, "gate "); sb_s(&b, c->gate); }
+        draw_text(FB, V.W, V.H, fn, x + 240 * u, y + 12 * u, t, RGB(50, 55, 70), 1);
+        sb_init(&b, t, sizeof(t));
+        if (c->sid[0]) { sb_s(&b, c->sid); sb_s(&b, "  "); }
+        if (c->to[0]) { sb_s(&b, "to "); sb_s(&b, c->to); }
+        draw_text(FB, V.W, V.H, fs, x + 326 * u, y + 12 * u, t, RGB(60, 90, 150), 1);
         if (ac && ac->addr == selected_addr) fill_rect(FB, V.W, V.H, (int)(bd_x0 + u), (int)y, (int)(bd_x0 + 4 * u), (int)(y + bd_row_h), RGB(40, 80, 170), 1);
         if (ac && bd_nrows < BD_ROWS) { bd_rows[bd_nrows].addr = ac->addr; bd_rows[bd_nrows].y = y; bd_nrows++; }
     }

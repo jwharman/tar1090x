@@ -9,9 +9,13 @@ SWIM_<FEED>_URL, _VPN, _USER, _QUEUE and _PASSWORD:
          and diversions (a flight in the air given a new destination airport)
   STDDS  SMES surface movement events (landings and take-offs with the
          runway, at airports with surface radar), TDES tower departure
-         events (take-offs with the runway) and the digital ATIS, and APDS
-         runway visual range; terminal tracks, surface positions and the rest
-         of STDDS are ignored
+         events (departure clearances: the aircraft, its gate, departure
+         procedure and destination) and the digital ATIS, and APDS runway
+         visual range; terminal tracks, surface positions and the rest of
+         STDDS are ignored
+
+What it holds is saved to a file every few minutes (save, load), so a restart
+keeps the flight plans and the board does not start empty.
 
 Needs the Solace Python client (pip install solace-pubsubplus), which
 extras/install.sh puts in /opt/tar1090x-extras-venv. Each feed runs in its
@@ -125,6 +129,7 @@ class Swim:
         self.on_divert = on_divert   # called with the flight's dict, its old and new destination
         self.atis = {}        # airport -> {"code", "t", "text"}
         self.rvr = {}         # airport -> ({runway: feet}, time)
+        self.cleared = {}     # (airport, callsign) -> {"t", "type", "to", "gate", "sid"}: cleared to depart
         self.lock = threading.Lock()
         self.flights = {}     # callsign -> dict
         self.events = {}      # (airport, kind, callsign) -> dict
@@ -287,17 +292,53 @@ class Swim:
                 old.update(rw)
                 self.rvr[ap] = (old, time.time())
         elif mex == "TDES":
-            self.keep_sample("tdes", body)
-            root = ET.fromstring(body)
-            cs = text(root, "acid") or text(root, "callsign") or text(root, "aircraftId")
-            ap = text(root, "airport") or text(root, "departureAirport") or text(root, "origin")
-            rwy = text(root, "runway") or text(root, "departureRunway")
-            t = iso_t(text(root, "departureTime") or text(root, "time") or text(root, "eventTime"))
-            if cs and ap:
-                if len(ap) == 3:
-                    ap = "K" + ap
-                self.add_event(ap, "D", cs, text(root, "acAddress").lower(), text(root, "aircraftType"),
-                               rwy.split("/")[0], t, text(root, "destination") or text(root, "arrivalAirport"), "TDES")
+            self.tdes(body)
+
+    # tags of tower departure events read here; a message with others is kept as a sample
+    TDES_KNOWN = {"TowerDepartureEventMessage", "eventTime", "flightID", "aircraftID", "beaconCode", "aircraftType",
+                  "computerID", "departureAirport", "clearanceDeliveryTime", "parkingGate", "enhancedData", "eramGufi",
+                  "sfdpsGufi", "destinationAirport"}
+
+    def tdes(self, body):
+        """Tower departure events (TDES): the tower's departure clearances. Two kinds come:
+        TowerDepartureEventMessage (the aircraft, airport, clearance time, gate) and
+        TDLSCSPMessage, the clearance text itself, from which the departure procedure is
+        read ("CLEARED TRUPR3 DEPARTURE"). Either one marks the aircraft as cleared to
+        depart; a take-off time, should a message ever carry one, is a departure."""
+        root = ET.fromstring(body)
+        kind = local(root.tag)
+        cs = text(root, "aircraftID")
+        ap = text(root, "departureAirport") or text(root, "airportID")
+        if len(ap) == 3:
+            ap = "K" + ap
+        if not cs or not ap or not self.near_airport(ap):
+            return
+        if kind == "TowerDepartureEventMessage":
+            extra = sorted({local(e.tag) for e in root.iter()} - self.TDES_KNOWN)
+            if extra:
+                self.keep_sample("tdes-" + "-".join(extra)[:60], body)
+            t = iso_t(text(root, "clearanceDeliveryTime") or text(root, "eventTime"))
+            for e in root.iter():   # a take-off time, if this kind of message has one
+                n = local(e.tag).lower()
+                if ("takeoff" in n or "wheelsup" in n or n == "departuretime") and e.text:
+                    self.add_event(ap, "D", cs, "", text(root, "aircraftType"), text(root, "departureRunway"), iso_t(e.text.strip()),
+                                   text(root, "destinationAirport"), "TDES")
+        elif kind == "TDLSCSPMessage":
+            m = re.match(r"(\d\d)(\d\d)(\d{4})(\d\d)(\d\d)(\d\d)$", text(root, "time"))
+            t = timegm((int(m[3]), int(m[1]), int(m[2]), int(m[4]), int(m[5]), int(m[6]))) if m else time.time()
+        else:
+            return
+        with self.lock:
+            c = self.cleared.setdefault((ap, cs), {"t": t, "type": "", "to": "", "gate": "", "sid": ""})
+            c["t"] = min(c["t"], t) if abs(c["t"] - t) < 3 * 3600 else t
+            c["type"] = text(root, "aircraftType") or c["type"]
+            c["to"] = text(root, "destinationAirport") or c["to"]
+            c["gate"] = text(root, "parkingGate") or c["gate"]
+            sid = re.search(r"CLEARED (\w+) DEPARTURE", text(root, "dataBody"))
+            if sid:
+                c["sid"] = sid.group(1)
+            elif "NO SID" in text(root, "dataBody"):
+                c["sid"] = "no SID"
 
     @staticmethod
     def rwy_end(rwy, cs, ap, kind, root):
@@ -388,6 +429,13 @@ class Swim:
                 del self.events[k]
             for k in [k for k, a in self.atis.items() if now - a["t"] > 3 * 3600]:
                 del self.atis[k]
+            for k in [k for k, c in self.cleared.items() if now - c["t"] > 2 * 3600]:
+                del self.cleared[k]
+            # cleared to depart, not yet seen taking off
+            left = {(e["ap"], e["cs"]) for e in self.events.values() if e["kind"] == "D"}
+            cleared = [[ap, cs, c["type"], c["to"], round(c["t"]), c["gate"], c["sid"]]
+                       for (ap, cs), c in sorted(self.cleared.items(), key=lambda kv: kv[1]["t"])
+                       if (ap, cs) not in left and not self.flights.get(cs, {}).get("dep_act")]
             # arr_actual: 1 landed, 0 not yet, 2 cancelled or dropped (not coming)
             gone = lambda f: 2 if f.get("status") in ("CANCELLED", "DROPPED") and not f["arr_act"] else f["arr_act"]
             flights = [[f["cs"], f["hex"], f["type"], f["from"], f["to"], round(f["dep_t"]), f["dep_act"],
@@ -404,4 +452,45 @@ class Swim:
             events = [[e["ap"], e["kind"], e["cs"], e["hex"], e["type"], e["rwy"], round(e["t"]), e["other"], e["src"]]
                       for e in sorted(self.events.values(), key=lambda e: e["t"])]
         return {"t": round(now), "src": "FAA SWIM", "feeds": sorted(self.connected), "flights": flights, "events": events,
-                "airports": airports}
+                "airports": airports, "cleared": cleared}
+
+    # ---- kept across restarts ----------------------------------------------------------------
+    def save(self, path):
+        with self.lock:
+            st = {"t": time.time(), "flights": self.flights, "events": list(self.events.values()),
+                  "atis": [[k[0], k[1], v] for k, v in self.atis.items()],
+                  "rvr": {ap: [rw, t] for ap, (rw, t) in self.rvr.items()},
+                  "cleared": [[k[0], k[1], v] for k, v in self.cleared.items()]}
+            data = json.dumps(st, separators=(",", ":"))
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(data)
+        os.replace(tmp, path)
+
+    def load(self, path):
+        """what save() wrote, less what has gone stale since"""
+        try:
+            with open(path) as f:
+                st = json.load(f)
+        except FileNotFoundError:
+            return 0
+        except Exception as e:
+            self.log(f"SWIM: {path} not read: {e}")
+            return 0
+        now = time.time()
+        with self.lock:
+            for cs, f in st.get("flights", {}).items():
+                if now - f.get("seen", 0) <= KEEP_FLIGHT_S:
+                    self.flights[cs] = f
+            for e in st.get("events", []):
+                if now - e.get("t", 0) <= KEEP_EVENT_S:
+                    self.events[(e["ap"], e["kind"], e["cs"])] = e
+            for ap, kind, v in st.get("atis", []):
+                if now - v.get("t", 0) <= 3 * 3600:
+                    self.atis[(ap, kind)] = v
+            for ap, (rw, t) in st.get("rvr", {}).items():
+                self.rvr[ap] = (rw, t)
+            for ap, cs, v in st.get("cleared", []):
+                if now - v.get("t", 0) <= 2 * 3600:
+                    self.cleared[(ap, cs)] = v
+        return len(self.flights)

@@ -13,6 +13,15 @@ as <instance>/extras/<file>:
                 seen here for the first time
   compare.json  only when COMPARE_URL is set: what an aggregator sees around the
                 receiver against what this receiver hears
+  flights.json  only when FAA SWIM is set up (swim.py): FAA flight plans,
+                reported arrivals and departures, ATIS, departure clearances
+  faa.json      FAA airport delays and temporary flight restrictions (faa.py),
+                public data, unless FAA_STATUS and FAA_TFR are 0
+  history/<xx>.json  each aircraft's recent flights here (HISTORY_DAYS, default
+                30), by the first two characters of its hex address
+
+Go-arounds near the receiver (approach.py) go in seen.json and, like FAA SWIM
+diversions, can be sent as alerts.
 
 It can also send alerts for emergency squawks (7500, 7600, 7700) and for a watch
 list, to ntfy, a Discord or Slack webhook, or email. Nothing is sent anywhere
@@ -53,6 +62,10 @@ RANGE_DAYS = int(env("EXTRAS_RANGE_DAYS", "7") or 7)
 
 ALERT_EMERGENCY = env("ALERT_EMERGENCY", "1") == "1"
 ALERT_DIVERT = env("ALERT_DIVERT", "1") == "1"   # FAA SWIM diversions
+ALERT_GOAROUND = env("ALERT_GOAROUND", "1") == "1"
+FAA_STATUS = env("FAA_STATUS", "1") == "1"      # airport delays from nasstatus.faa.gov
+FAA_TFR = env("FAA_TFR", "1") == "1"            # TFRs from tfr.faa.gov
+HISTORY_DAYS = int(env("HISTORY_DAYS", "30") or 0)
 ALERT_WATCH = [w.strip().upper() for w in env("ALERT_WATCH").replace(";", ",").split(",") if w.strip()]
 ALERT_NTFY = env("ALERT_NTFY")
 ALERT_WEBHOOK = env("ALERT_WEBHOOK")
@@ -240,6 +253,112 @@ class Extras:
         self.load_state()
         self.swim = None
         self.start_swim()
+        self.goarounds = None
+        for start in (self.start_faa, self.start_goarounds):
+            try:
+                start()
+            except Exception as e:
+                log(f"{start.__name__[6:]} not started: {e}")
+        self.load_history()
+
+    def start_faa(self):
+        if not (FAA_STATUS or FAA_TFR):
+            return
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import faa
+        import swim
+        if self.rx is None:
+            self.read_receiver()
+        self.faa = faa.Faa(swim.load_airports(HTML), lambda: self.rx, log, write_json, USER_AGENT, FAA_STATUS, FAA_TFR)
+        self.faa.start()
+
+    def start_goarounds(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import approach
+        if self.rx is None:
+            self.read_receiver()
+        rws = approach.load_runways(HTML, self.rx)
+        if rws:
+            self.goarounds = approach.GoArounds(rws, self.went_around)
+
+    def went_around(self, hexid, flight, ap, rwy, t):
+        """an aircraft that went around: Seen today, and an alert"""
+        info = dict(self.day_hex.get(hexid) or {}, flight=flight or (self.day_hex.get(hexid) or {}).get("flight", ""))
+        self.flag(hexid, info, ["go-around"], t)
+        log(f"go-around: {flight or hexid} at {ap} runway {rwy}")
+        if ALERT_GOAROUND:
+            name = flight or info.get("reg") or hexid
+            text = f"{name} went around at {ap} runway {rwy}"
+            if info.get("type"):
+                text += f", {info['type']}"
+            send_alert(f"wasm1090: {name} go-around", text, hexid.lstrip("~"))
+
+    # ---- each aircraft's flights here, by day ------------------------------------------------
+    def load_history(self):
+        """history/<day>.json in STATE: {hex: [[first seen, last seen, callsign, from, to], ...]}"""
+        self.hist_today, self.hist_past = {}, {}
+        self.hist_written = 0
+        if HISTORY_DAYS <= 0:
+            return
+        folder = os.path.join(STATE, "history")
+        days = sorted(glob.glob(os.path.join(folder, "????-??-??.json")))
+        for path in days[-HISTORY_DAYS:]:
+            day = os.path.basename(path)[:-5]
+            try:
+                with open(path) as f:
+                    d = json.load(f)
+            except Exception as e:
+                log("history not read:", path, e)
+                continue
+            if day == self.day:
+                self.hist_today = d
+            else:
+                for h, segs in d.items():
+                    self.hist_past.setdefault(h, []).extend(segs)
+        for path in days[:-HISTORY_DAYS]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def hist_note(self, hexid, flight, t):
+        if HISTORY_DAYS <= 0 or hexid.startswith("~"):
+            return
+        segs = self.hist_today.setdefault(hexid, [])
+        s = segs[-1] if segs else None
+        if s is None or t - s[1] > 1200 or (flight and s[2] and flight != s[2]):
+            s = [round(t), round(t), flight, "", ""]
+            segs.append(s)
+        s[1] = round(t)
+        if flight and not s[2]:
+            s[2] = flight
+        if s[2] and not s[3] and self.swim:
+            f = self.swim.flights.get(s[2])
+            if f:
+                s[3], s[4] = f.get("from", ""), f.get("to", "")
+
+    def save_history(self, day=None):
+        if HISTORY_DAYS <= 0:
+            return
+        folder = os.path.join(STATE, "history")
+        os.makedirs(folder, exist_ok=True)
+        tmp = os.path.join(folder, "today.tmp")
+        with open(tmp, "w") as f:
+            json.dump(self.hist_today, f, separators=(",", ":"))
+        os.replace(tmp, os.path.join(folder, (day or self.day) + ".json"))
+
+    def write_history(self):
+        """history/<xx>.json for the page: newest flight first, at most 40 per aircraft"""
+        if HISTORY_DAYS <= 0:
+            return
+        shards = {}
+        for h in set(self.hist_past) | set(self.hist_today):
+            segs = self.hist_past.get(h, []) + self.hist_today.get(h, [])
+            shards.setdefault(h[:2], {})[h] = sorted(segs, key=lambda s: -s[0])[:40]
+        os.makedirs(os.path.join(OUT, "history"), exist_ok=True)
+        for k, v in shards.items():
+            write_json(os.path.join("history", k + ".json"), {"days": HISTORY_DAYS, "aircraft": v})
+        self.hist_written = time.time()
 
     def start_swim(self):
         """FAA SWIM flight plans and arrivals/departures (swim.py), when SWIM_* is set"""
@@ -262,6 +381,9 @@ class Extras:
         if self.rx is None:
             self.read_receiver()
         self.swim = swim.Swim(airports, lambda: self.rx, log, os.path.join(STATE, "swim-samples"), self.diverted)
+        n = self.swim.load(os.path.join(STATE, "swim.json"))
+        if n:
+            log(f"SWIM: {n} flight plans kept from before the restart")
         self.swim.start()
         log("SWIM:", ", ".join(feeds))
 
@@ -297,6 +419,16 @@ class Extras:
 
     def save_state(self):
         os.makedirs(STATE, exist_ok=True)
+        if getattr(self, "swim", None):
+            try:
+                self.swim.save(os.path.join(STATE, "swim.json"))
+            except Exception as e:
+                log("SWIM state not saved:", e)
+        if hasattr(self, "hist_today"):
+            try:
+                self.save_history()
+            except Exception as e:
+                log("history not saved:", e)
         st = {"day": self.day, "day_hex": self.day_hex, "interesting": self.interesting[-200:],
               "range": self.range_days, "type_days": self.type_days, "known_since": self.known_since}
         tmp = os.path.join(STATE, "state.json.tmp")
@@ -322,6 +454,18 @@ class Extras:
         d = today()
         if d == self.day:
             return
+        try:
+            self.save_history(self.day)
+        except Exception as e:
+            log("history not saved:", e)
+        for h, segs in self.hist_today.items():
+            self.hist_past.setdefault(h, []).extend(segs)
+        self.hist_today = {}
+        cut = time.time() - HISTORY_DAYS * 86400
+        for h in list(self.hist_past):
+            self.hist_past[h] = [x for x in self.hist_past[h] if x[1] >= cut]
+            if not self.hist_past[h]:
+                del self.hist_past[h]
         self.type_days[self.day] = self.type_counts()
         self.day = d
         self.day_hex, self.interesting, self.interesting_keys = {}, [], set()
@@ -407,6 +551,10 @@ class Extras:
                 info["flight"] = flight
             alt = a.get("alt_baro")
             alt_ft = 0 if alt == "ground" else alt if isinstance(alt, (int, float)) else None
+            if min(a.get("seen", 99), a.get("seen_pos", 99)) < 30:
+                self.hist_note(hexid, flight, now)
+            if self.goarounds:
+                self.goarounds.update(a, now)
             gs = a.get("gs")
             dyn = []
             if info.get("flight", "").strip("0") == "":
@@ -555,6 +703,11 @@ class Extras:
                     write_json("flights.json", self.swim.snapshot())
                 except Exception as e:
                     log("flights.json:", e)
+            if HISTORY_DAYS > 0 and (t - self.hist_written >= 600 or once):
+                try:
+                    self.write_history()
+                except Exception as e:
+                    log("history:", e)
             if COMPARE_URL and t - self.compare_at >= COMPARE_INTERVAL:
                 self.compare_at = t
                 threading.Thread(target=self.compare, daemon=True).start()

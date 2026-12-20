@@ -70,6 +70,7 @@ os.environ.update({
     "EXTRAS_OUT": out, "EXTRAS_STATE": state, "EXTRAS_HTML": html,
     "ALERT_NTFY": f"http://127.0.0.1:{port}/topic", "ALERT_WATCH": "N1", "ALERT_LINK": "https://example.test/wasm1090/",
     "COMPARE_URL": f"http://127.0.0.1:{port}/v2/lat/{{lat}}/lon/{{lon}}/dist/{{nm}}", "COMPARE_NAME": "TestAgg", "COMPARE_RADIUS_NM": "250",
+    "FAA_STATUS": "0", "FAA_TFR": "0",   # tests/test_faa.py covers these; nothing goes to the FAA from here
 })
 spec = importlib.util.spec_from_file_location("extras", os.path.join(HERE, "..", "extras", "tar1090x-extras.py"))
 ex = importlib.util.module_from_spec(spec); spec.loader.exec_module(ex)
@@ -115,8 +116,31 @@ time.sleep(1)
 assert sent[-1][1] == "wasm1090: RCH123 diverting" and "diverting to KOKC (was KDOV), from KTIK" in sent[-1][2], sent[-1]
 assert any(e["why"] == ["diverting"] and e["hex"] == "ae1234" for e in x.interesting), x.interesting[-1]
 sent.pop()
+# a go-around (approach.py finds them): Seen today and an alert
+x.went_around("a00001", "N1", "KOKC", "17R", time.time())
+time.sleep(1)
+assert sent[-1][1] == "wasm1090: N1 go-around" and "N1 went around at KOKC runway 17R, C172" in sent[-1][2], sent[-1]
+assert any(e["why"] == ["go-around"] and e["hex"] == "a00001" for e in x.interesting)
+sent.pop()
+# flight history: one flight per aircraft so far, in its shard for the page
+hist = json.load(open(os.path.join(out, "history", "ae.json")))
+assert set(hist["aircraft"]) == {"ae1234", "ae5678"} and hist["aircraft"]["ae1234"][0][2] == "RCH123", hist
+# a gap of more than 20 minutes starts another flight
+t0 = x.hist_today["a00001"][0][1]
+x.hist_note("a00001", "N1", t0 + 1500)
+x.hist_note("a00001", "N1", t0 + 1600)
+assert [s_[0] for s_ in x.hist_today["a00001"]] == [x.hist_today["a00001"][0][0], round(t0 + 1500)], x.hist_today["a00001"]
+x.write_history()
+assert len(json.load(open(os.path.join(out, "history", "a0.json")))["aircraft"]["a00001"]) == 2
 # state survives a restart
 x.save_state()
 y = ex.Extras()
 assert len(y.day_hex) == 4 and "ae1234" in y.known and y.range_days, "state reloaded"
+assert len(y.hist_today["a00001"]) == 2, "history reloaded"
+# the next day: today's flights become the past, and are still in the page's file
+y.day = "2000-01-01"
+y.roll_day()
+assert not y.hist_today and len(y.hist_past.get("a00001", [])) == 2, (y.hist_today, y.hist_past.get("a00001"))
+y.write_history()
+assert len(json.load(open(os.path.join(out, "history", "a0.json")))["aircraft"]["a00001"]) == 2
 print(f"tar1090x-extras tests passed ({len(seen['interesting'])} interesting, {len(sent)} alerts)")

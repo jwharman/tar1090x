@@ -1,18 +1,21 @@
 # tar1090x-extras
 
 An optional service for the WebAssembly plotter (`/wasm1090/`). It reads
-readsb's `aircraft.json` every second and writes three small files that the
-page fetches as `extras/<file>`:
+readsb's `aircraft.json` every second and writes small files that the page
+fetches as `extras/<file>`:
 
 | File | What the page does with it |
 | --- | --- |
 | `range.json` | **Range by altitude band** covers the last seven days instead of the page's last hour |
 | `seen.json` | **Seen today** counts the whole day, and "rare type" and "first time seen" marks become possible |
 | `compare.json` | **Aircraft only the aggregator sees**, and an aggregator line in the statistics panel (only when the comparison is turned on) |
-| `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, and arrivals and departures the FAA reported on the Airports board (only when SWIM is set up) |
+| `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, arrivals and departures the FAA reported, the ATIS and departure clearances on the Airports board (only when SWIM is set up) |
+| `faa.json` | **FAA airport delays and TFRs**: ground stops, ground delay programs and delays on the board and as map badges; temporary flight restrictions drawn on the map (public FAA data, no account) |
+| `history/<xx>.json` | **Seen here**: each aircraft's flights at this receiver over the last 30 days, in its details panel |
 
-It can also send **alerts** for emergency squawks (7500, 7600, 7700) and for a
-watch list to ntfy, a Discord or Slack webhook, or email.
+It can also send **alerts** for emergency squawks (7500, 7600, 7700), a watch
+list, go-arounds and FAA diversions to ntfy, a Discord or Slack webhook, or
+email.
 
 Without the service the page still works: those features fall back to what the
 page has seen itself, and the requests for these files get a 404.
@@ -67,6 +70,10 @@ because it can hold an SMTP password.
 | `EXTRAS_RANGE_DAYS` | `7` | days of range history |
 | `ALERT_EMERGENCY` | `1` | alert on squawks 7500, 7600, 7700 and readsb's emergency field |
 | `ALERT_DIVERT` | `1` | alert when the FAA gives a flight in the air a new destination (needs FAA SWIM) |
+| `ALERT_GOAROUND` | `1` | alert when an aircraft goes around at an airport near the receiver |
+| `FAA_STATUS` | `1` | fetch FAA airport delays (nasstatus.faa.gov) every 5 minutes; `0` off |
+| `FAA_TFR` | `1` | fetch FAA TFRs (tfr.faa.gov) every 15 minutes; `0` off |
+| `HISTORY_DAYS` | `30` | days of each aircraft's flights kept for "Seen here"; `0` off |
 | `ALERT_WATCH` | empty | registrations, callsigns or hex codes, comma separated |
 | `ALERT_NTFY` | empty | an ntfy topic URL, e.g. `https://ntfy.sh/<a-long-random-name>` |
 | `ALERT_WEBHOOK` | empty | a Discord or Slack incoming webhook URL |
@@ -132,10 +139,17 @@ authority for routes and for arrivals and departures:
   visual ranges are shown only when below 6,000 ft.
 - **Arrivals and departures.** Landings and take-offs the FAA reports go on the
   Airports board marked **FAA**, with the FAA's time and runway: surface
-  movement events (SMES, at airports with surface radar), tower departure
-  events (TDES) and actual times in flight plans. The board still shows the
-  ones the page works out from positions, and merges the two when they are
-  the same movement.
+  movement events (SMES, at airports with surface radar) and actual times in
+  flight plans. The board still shows the ones the page works out from
+  positions, and merges the two when they are the same movement.
+- **Departing next.** Tower departure events (TDES) are the tower's departure
+  clearances: the aircraft, its gate, its departure procedure (read from the
+  clearance text, "CLEARED TRUPR3 DEPARTURE") and destination. A pinned
+  airport lists the aircraft cleared and not yet seen taking off.
+- **Kept across restarts.** Flight plans, reported movements, the ATIS and
+  clearances are saved to `/var/lib/tar1090x-extras/swim.json` every
+  5 minutes and when the service stops, so after a restart the board does not
+  start empty.
 
 Setting it up:
 
@@ -178,6 +192,50 @@ sudo bash -c 'set -a; . /etc/default/tar1090x-extras; /opt/tar1090x-extras-venv/
 
 (stop the service first, or it shares the messages with the capture).
 
+### FAA airport status and TFRs
+
+Public FAA data, fetched without an account (`FAA_STATUS`, `FAA_TFR`):
+
+- **Airport status** (nasstatus.faa.gov, every 5 minutes): ground stops,
+  ground delay programs, arrival and departure delays and closures. They go
+  under the airport on the Airports board (red for a ground stop or a
+  closure, amber for delays, grey for "closed to" some traffic), and as a
+  red or amber badge by the airport on the map, with the details on hover.
+- **Temporary flight restrictions** (tfr.faa.gov, every 15 minutes): the
+  shapes, and for TFRs within 600 nm of the receiver their altitudes, times
+  and NOTAM text (fetched again only when a TFR changes). TFRs in force are
+  drawn in red, those starting within 24 hours dashed in orange; hovering
+  shows the details. An aircraft inside one in force and within its
+  altitudes gets a red ring, and one heading into it within 2 minutes a
+  dashed red ring. A ceiling given above the ground is taken from the
+  elevation of the nearest airport. Options > Map > "FAA TFRs and airport
+  delays" turns both off on the page.
+
+Both fetch the FAA's national lists with the User-Agent `tar1090x-extras/1.0`;
+nothing about the receiver is sent.
+
+### Go-arounds
+
+From the positions the receiver hears (`approach.py`, and the same rules in
+the page): an aircraft on final for a runway of 4,000 ft or longer near the
+receiver (lined up within 20 degrees and 0.8 nm, 0.3 to 6 nm out, under
+1,500 ft above the airport) that climbs 500 ft above the lowest it got, at
+over 300 ft/min, within 5 minutes and without touching down, having been
+below 1,000 ft. It is listed under Seen today and sent as an alert
+(`ALERT_GOAROUND`) like "SWA1 went around at KOKC runway 17R, B738". The
+page shows it on the Airports board as **G/A** and rings the aircraft in
+magenta for 10 minutes.
+
+### Flight history
+
+Each aircraft's flights at this receiver: a flight is a stretch of reception
+with gaps under 20 minutes and one callsign, with the FAA flight plan's
+origin and destination when FAA SWIM is set up. Kept for `HISTORY_DAYS`
+(30) days in `/var/lib/tar1090x-extras/history/<day>.json`, and written for
+the page every 10 minutes as `history/<first two hex characters>.json`. The
+page shows "Seen here: 12 flights in 30 days" and the latest few in the
+selected aircraft's details.
+
 ## What counts as interesting
 
 From the aircraft database tar1090 serves: military, flagged as interesting,
@@ -191,7 +249,8 @@ once per reason per day.
 ## Files it keeps
 
 `/var/lib/tar1090x-extras/state.json` (the range history, the day's aircraft,
-30 days of type counts) and `known.txt` (every address seen), saved every
+30 days of type counts), `known.txt` (every address seen), `swim.json` (FAA
+SWIM data, when set up) and `history/` (each day's flights), saved every
 5 minutes and when the service stops. `/run/tar1090x-extras/` holds the output
 files.
 
@@ -209,6 +268,7 @@ sudo systemctl restart lighttpd
 ```sh
 python3 tests/test_extras.py
 python3 tests/test_swim.py
+python3 tests/test_faa.py
 ```
 
 It runs the service once against made-up readsb files and a small aircraft

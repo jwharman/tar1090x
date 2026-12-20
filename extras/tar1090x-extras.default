@@ -13,6 +13,8 @@
 ALERT_EMERGENCY=1
 # 1: alert when the FAA gives a flight in the air a new destination (needs FAA SWIM, below)
 ALERT_DIVERT=1
+# 1: alert when an aircraft goes around at an airport near the receiver
+ALERT_GOAROUND=1
 # watch list: registrations, callsigns or hex codes, comma separated
 ALERT_WATCH=
 # ntfy topic URL, for example https://ntfy.sh/<a-long-random-topic-name>
@@ -32,6 +34,16 @@ SMTP_TLS=starttls
 ALERT_COOLDOWN_MIN=30
 # the map's address, so a message can link to the aircraft, e.g. https://example.com/wasm1090/
 ALERT_LINK=
+
+# ---- FAA public data: no account needed ----
+# airport delays and ground stops from nasstatus.faa.gov, every 5 minutes (1 on, 0 off)
+FAA_STATUS=1
+# temporary flight restrictions from tfr.faa.gov, every 15 minutes (1 on, 0 off)
+FAA_TFR=1
+# These fetch the FAA's national lists; nothing about this receiver is sent.
+
+# days of each aircraft's flights kept for the page's "Seen here" history (0: off)
+#HISTORY_DAYS=30
 
 # ---- aggregator comparison: off until COMPARE_URL is set ----
 # This sends the receiver's position (from receiver.json) to the aggregator
