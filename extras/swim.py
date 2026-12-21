@@ -717,10 +717,26 @@ class Swim:
 
     # ---- TFDM and TBFM: counted and examples kept until their formats are known --------------
     def sampled(self, name, body, props):
+        """a message from a feed not read yet: counted by kind, and by the airport (TFDM) or centre
+        (TBFM) it is from, with a few examples of each kind kept. TFDM names its kind in
+        MESSAGE_TYPE; TBFM in DATA_CAT and DATA_GROUP and, for a flight, its airType. Empty
+        heartbeats are only counted."""
         m = re.search(r"<(?:[\w.-]+:)?([A-Za-z][\w.-]*)[\s>/]", body[body.find("?>") + 2 if "?>" in body[:200] else 0:][:600])
-        kind = (props.get("msgType") or props.get("type") or props.get("mex") or "") + ":" + (m.group(1) if m else "unknown")
+        root = m.group(1) if m else ""
+        if name == "TBFM":
+            at = re.search(r'airType="(\w+)"', body[:2000])
+            kind = "-".join(x for x in (props.get("DATA_CAT", ""), props.get("DATA_GROUP", ""), at.group(1) if at else "") if x) or root
+            where = props.get("ARTCC", "")
+        else:
+            kind = props.get("MESSAGE_TYPE") or props.get("msgType") or root or "unknown"
+            where = props.get("AERODROME", "")
         k = self.kinds.setdefault(name, {})
         k[kind] = k.get(kind, 0) + 1
+        if where:
+            w = self.kinds.setdefault(name + " from", {})
+            w[where] = w.get(where, 0) + 1
+        if not body.strip() or kind in ("Heartbeat", "hb-hb"):
+            return
         self.keep_sample(name.lower() + "_" + re.sub(r"[^A-Za-z0-9_.-]", "_", kind)[:60],
                          "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + body)
 
@@ -975,7 +991,8 @@ class Swim:
                     if time.time() - self.stats_logged.get(name, time.time()) > 900:
                         self.log(f"SWIM {name}: {self.counts[name]} messages, {self.skipped.get(name, 0)} not about this area"
                                  + (f", other kinds {dict(sorted(self.stdds_kinds.items()))}" if name == "STDDS" and self.stdds_kinds else "")
-                                 + (f", kinds {dict(sorted(self.kinds[name].items()))}" if self.kinds.get(name) else ""))
+                                 + (f", kinds {dict(sorted(self.kinds[name].items()))}" if self.kinds.get(name) else "")
+                                 + (f", from {dict(sorted(self.kinds[name + ' from'].items()))}" if self.kinds.get(name + " from") else ""))
                         self.stats_logged[name] = time.time()
                     self.stats_logged.setdefault(name, time.time())
                     try:

@@ -256,7 +256,8 @@ swim.time.time = lambda: T("2026-12-19T07:00:00")
 # TFDM and TBFM: counted by kind, examples kept
 import tempfile
 z = swim.Swim(aps, lambda: (35.4, -97.6), logs.append, samples=tempfile.mkdtemp())
-z.sampled("TBFM", '<?xml version="1.0"?><ns2:tbfmMeteringPublication xmlns:ns2="x"><tma/></ns2:tbfmMeteringPublication>', {"msgType": "MI"})
-assert z.kinds == {"TBFM": {"MI:tbfmMeteringPublication": 1}}, z.kinds
-assert os.listdir(z.samples) == ["tbfm_MI_tbfmMeteringPublication_1.xml"], os.listdir(z.samples)
+z.sampled("TBFM", '<?xml version="1.0"?><ns2:tbfmMeteringPublication xmlns:ns2="x"><tma/></ns2:tbfmMeteringPublication>', {"DATA_CAT": "air", "DATA_GROUP": "flt", "ARTCC": "ZFW"})
+z.sampled("TFDM", " ", {"MESSAGE_TYPE": "Heartbeat", "AERODROME": "KDAY"})
+assert z.kinds == {"TBFM": {"air-flt": 1}, "TBFM from": {"ZFW": 1}, "TFDM": {"Heartbeat": 1}, "TFDM from": {"KDAY": 1}}, z.kinds
+assert os.listdir(z.samples) == ["tbfm_air-flt_1.xml"], ("no heartbeat kept", os.listdir(z.samples))
 print(f"swim tests passed ({len(aps)} airports)")
