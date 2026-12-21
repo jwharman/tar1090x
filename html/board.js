@@ -644,7 +644,7 @@ function renderRunways(ap, atis, t) {
         if (!w || w.dir == null) return '';
         const hd = (parseInt(name, 10) || 0) * 10, d = (w.dir - hd) * Math.PI / 180;
         const head = Math.round(w.spd * Math.cos(d)), cross = Math.round(w.spd * Math.sin(d));
-        return `${head >= 0 ? 'head' : 'tail'} ${Math.abs(head)} · cross ${Math.abs(cross)}${cross ? (cross > 0 ? 'R' : 'L') : ''}`;
+        return `${head >= 0 ? 'headwind' : 'tailwind'} ${Math.abs(head)} kt · crosswind ${Math.abs(cross)} kt${cross ? (cross > 0 ? ' from R' : ' from L') : ''}`;
     };
     const list = (set) => [...set].map((n) => `<div><span class="use ${set === use.arr ? 'a' : 'd'}">${esc(n)}</span> <span class="comp">${comp(n)}</span></div>`).join('');
     info.innerHTML = (windSvg ? `<div class="windrow">${windSvg}<span>wind ${pad3(w.dir)}° ${w.spd}${w.gust ? 'G' + w.gust : ''} kt</span></div>` : '')
