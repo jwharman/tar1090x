@@ -211,7 +211,7 @@ for (const b of document.querySelectorAll('.mapbtns button')) {
     b.onclick = () => { const ap = st.B && st.B.ap; if (ap && st.X) st.X.view_to(ap.lat, ap.lon, b.dataset.z === '15' ? fitZoom(ap) : +b.dataset.z); };
 }
 document.addEventListener('click', (e) => {
-    const tr = e.target.closest('tr[data-hex]');
+    const tr = e.target.closest('tr[data-hex], g[data-key]');
     if (tr) { select(tr.dataset.hex, tr.dataset.key); return; }
     if (e.target.closest('.atis-text')) e.target.closest('.atis-text').classList.toggle('open');
 });
@@ -833,6 +833,54 @@ function renderTimeline(boards, t) {
     $('#tl-legend').textContent = 'filled: happened · outline: expected';
 }
 
+// TBFM's arrival sequence: each runway's arrivals at their scheduled landing time (STA), a line back to
+// TBFM's estimate (ETA) when they differ, coloured by the delay TBFM gives them; landed flights leave it
+const SEQ_BEFORE = 300, SEQ_AFTER = 40 * 60;
+function seqColour(d) { return d == null ? '#8892a6' : d < 60 ? '#38d27a' : d < 300 ? '#ffc94a' : '#ff6b5c'; }
+function sequence(boards, t) {
+    const lanes = new Map();
+    for (const r of boards.arrs) {
+        const m = r.mt;
+        if (!m || r.act || !m.rwy) continue;
+        const sta = m.staR || 0, eta = m.etaR || 0, at = sta || eta;
+        if (!at || at < t - SEQ_BEFORE || at > t + SEQ_AFTER) continue;
+        if (!lanes.has(m.rwy)) lanes.set(m.rwy, []);
+        lanes.get(m.rwy).push({ r, sta, eta, at, delay: m.delay });
+    }
+    for (const l of lanes.values()) l.sort((a, b) => a.at - b.at);
+    return [...lanes].sort((a, b) => a[0].localeCompare(b[0]));
+}
+function renderSequence(boards, t) {
+    const card = $('#seq-card'), lanes = sequence(boards, t);
+    card.hidden = !lanes.length;
+    if (!lanes.length) { $('#seq').innerHTML = ''; return; }
+    const W = Math.max(300, Math.round($('#seq').clientWidth || 400)), x0 = 8, x1 = W - 8,   // drawn at the card's width, in pixels
+    X = (s) => x0 + (s - (t - SEQ_BEFORE)) / (SEQ_BEFORE + SEQ_AFTER) * (x1 - x0);
+    let n = 0, late = 0;
+    const html = lanes.map(([rwy, list]) => {
+        let svg = `<line x1="${x0}" y1="40" x2="${x1}" y2="40" stroke="#2c3650" stroke-width="2"/>`;
+        for (let m = 0; m <= SEQ_AFTER / 60; m += 10) {
+            const x = X(t + m * 60);
+            svg += `<line x1="${x}" y1="36" x2="${x}" y2="44" stroke="#4a5674"/><text x="${x}" y="58" font-size="10" text-anchor="middle" fill="#8892a6" font-family="monospace">${m ? `+${m}` : 'now'}</text>`;
+        }
+        list.forEach((f, i) => {
+            const x = X(f.at), c = seqColour(f.delay), sel = st.sel && (st.sel === f.r.hex || st.selKey === f.r.cs);
+            const tip = `${f.r.cs} ${f.r.type || ''} runway ${rwy}: scheduled ${hhmm(f.sta) || '-'}, estimated ${hhmm(f.eta) || '-'}`
+                + `${f.delay != null && f.delay >= 60 ? `, ${Math.round(f.delay / 60)} min delay` : ''}${f.r.mt.fix ? ` · meter fix ${f.r.mt.fix}` : ''}`;
+            let g = '';
+            if (f.sta && f.eta && Math.abs(f.sta - f.eta) >= 30) g += `<line x1="${X(f.eta).toFixed(1)}" y1="40" x2="${x.toFixed(1)}" y2="40" stroke="${c}" stroke-width="3" opacity=".55"/>`;
+            g += `<circle cx="${x.toFixed(1)}" cy="40" r="${sel ? 6 : 4.5}" fill="${c}" stroke="${sel ? '#fff' : '#0b0f18'}" stroke-width="1.5"/>`;
+            g += `<text x="${x.toFixed(1)}" y="${[12, 22, 32][i % 3]}" font-size="10" text-anchor="middle" fill="#e8ecf4" font-family="monospace" font-weight="700">${esc(f.r.cs)}</text>`;
+            svg += `<g data-hex="${esc(f.r.hex || '')}" data-key="${esc(f.r.cs)}" style="cursor:pointer"><title>${esc(tip)}</title>${g}</g>`;
+            n++; if (f.delay != null && f.delay >= 300) late++;
+        });
+        const next = list.find((f) => f.at >= t - 60);
+        return `<div class="lane"><div class="lane-h"><span>Runway ${esc(rwy)}</span><span class="muted">${list.length} in the next ${SEQ_AFTER / 60} min${next ? ` · next ${esc(next.r.cs)} ${esc(hhmm(next.at))}` : ''}</span></div><svg viewBox="0 0 ${W} 62">${svg}</svg></div>`;
+    }).join('');
+    if ($('#seq')._html !== html) { $('#seq').innerHTML = html; $('#seq')._html = html; }
+    $('#seq-note').textContent = `TBFM · ${n} scheduled${late ? ` · ${late} delayed 5+ min` : ''}`;
+}
+
 function renderFinals(ap, boards) {
     const box = $('#finals'), fins = (st.B && st.B.fin) || [];
     if (!fins.length) { box.innerHTML = '<p class="muted">Nobody lined up on a runway within 20 nm</p>'; return; }
@@ -989,6 +1037,7 @@ function render() {
         renderRunways(ap, atis, t);
         renderStatus(ap);
         renderTimeline(boards, t);
+        renderSequence(boards, t);
         renderFinals(ap, boards);
         renderGround(ap, boards);
         renderSelected(ap, boards, t);

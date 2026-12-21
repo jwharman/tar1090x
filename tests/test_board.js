@@ -24,4 +24,18 @@ w = parseAtis('OKC ATIS INFO B 0552Z. 23003KT 10SM FEW250 03/M04 A3021. LDG AND 
 assert.deepStrictEqual(w.sky, [['FEW', 25000, '']]); assert.strictEqual(w.cat, 'VFR'); assert.strictEqual(w.temp, 3); assert.strictEqual(w.dew, -4);
 assert.deepStrictEqual(w.arr, ['17R']); assert.deepStrictEqual(w.dep, ['17R']);
 
+// TBFM's arrival sequence: lanes by runway in landing order; landed, unmetered and far-off flights left out
+const seqSrc = src.slice(src.indexOf('const SEQ_BEFORE'), src.indexOf('function renderSequence'));
+const sequence = new Function(seqSrc + ';return sequence')();
+const T = 1_800_000_000, mt = (rwy, staR, etaR, delay) => ({ rwy, staR, etaR, delay, fix: 'BOOVE', flags: '' });
+const lanes = sequence({ arrs: [
+    { cs: 'AAL2', mt: mt('17C', T + 600, T + 540, 60) },
+    { cs: 'AAL1', mt: mt('17C', T + 300, T + 300, 0) },
+    { cs: 'ENY3', mt: mt('18R', 0, T + 900, null) },          // an estimate only
+    { cs: 'SKW4', mt: mt('17C', T + 200, T + 200, 0), act: T - 30 },   // landed
+    { cs: 'UAL5', mt: mt('17L', T + 3 * 3600, T + 3 * 3600, 0) },     // hours away
+    { cs: 'DAL6' },                                          // not metered
+] }, T);
+assert.deepStrictEqual(lanes.map(([r, l]) => [r, l.map((f) => f.r.cs)]), [['17C', ['AAL1', 'AAL2']], ['18R', ['ENY3']]], JSON.stringify(lanes.map(([r, l]) => [r, l.map((f) => f.r.cs)])));
+
 console.log('board tests passed');

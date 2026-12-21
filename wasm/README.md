@@ -416,6 +416,11 @@ flight information display:
   list or panels, just the zoom buttons), on the airport with its runways
   and taxiways from OpenStreetMap and the aircraft on it. **Airport**,
   **Pattern** and **Approaches** zoom out step by step.
+- **Arrival sequence** (where the FAA's TBFM meters arrivals): a lane for each
+  runway, 5 minutes back to 40 ahead, with each arrival at its scheduled landing
+  time, a line back to TBFM's estimate, and its colour by the delay TBFM gives it
+  (green under a minute, amber under 5, red more; grey with no schedule). Click
+  one to select it.
 - **Final approach**: a strip for each runway with aircraft lined up on it
   (as on the Airports board, for up to four runways), with the time to the
   threshold and the gap to the aircraft ahead.
