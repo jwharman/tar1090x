@@ -552,17 +552,25 @@ function renderHeader(ap, boards, t) {
 function renderAtis(ap) {
     const row = ((st.FL && st.FL.airports) || []).find((a) => sameAp(a[0], st.id));
     const box = $('#atis');
-    if (!row || !row[3]) { box.innerHTML = `<p class="muted">${st.FL ? 'No ATIS for this airport' : st.noFL ? 'No ATIS: the FAA SWIM feeds (extras service) are not set up' : 'Loading&hellip;'}</p>`; return null; }
+    if (!row || !row[3]) { box._html = ''; box.innerHTML = `<p class="muted">${st.FL ? 'No ATIS for this airport' : st.noFL ? 'No ATIS: the FAA SWIM feeds (extras service) are not set up' : 'Loading&hellip;'}</p>`; return null; }
     const w = parseAtis(row[3], ap);
     const letters = row[1] || '?';
     const wind = w.wind ? (w.wind.spd === 0 ? 'calm' : `${w.wind.dir == null ? 'VRB' : pad3(w.wind.dir) + '°'} ${w.wind.spd} kt${w.wind.gust ? ` gust ${w.wind.gust}` : ''}`) : '';
     const sky = w.sky.length ? w.sky.map((s) => `${s[0]} ${s[1].toLocaleString('en-US')}${s[2]}`).join(', ') : w.clear ? 'clear' : '';
     const items = [['Wind', wind], ['Visibility', w.vis ? `${w.vis} SM${w.wx ? ' ' + w.wx : ''}` : ''], ['Sky', sky],
         ['Temp / dew', w.temp != null ? `${w.temp}° / ${w.dew}° C` : ''], ['Altimeter', w.alt ? `${w.alt} inHg` : '']].filter((x) => x[1]);
-    box.innerHTML = `<div class="atis-top"><div class="atis-letter${letters.length > 2 ? ' two' : ''}" title="ATIS information">${esc(letters)}</div>`
+    const html = `<div class="atis-top"><div class="atis-letter${letters.length > 2 ? ' two' : ''}" title="ATIS information">${esc(letters)}</div>`
         + `<dl class="wx">${items.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}${k === 'Sky' && w.cat ? `<span class="cat ${w.cat}">${w.cat}</span>` : ''}</dd>`).join('')}</dl></div>`
         + `<div class="atis-text" title="Click to show all">${esc(row[3])}</div>`
         + `<small>issued ${hhmm(row[2])}${row[2] ? ` (${Math.round((Date.now() / 1000 - row[2]) / 60)} min ago)` : ''}</small>`;
+    // rewrite only on a change, and keep the reader's place in a long ATIS (scrolled, or opened in full)
+    if (box._html !== html) {
+        const old = box.querySelector('.atis-text'), same = old && old.textContent === row[3];
+        const top = old ? old.scrollTop : 0, open = old && old.classList.contains('open');
+        box.innerHTML = html; box._html = html;
+        const nu = box.querySelector('.atis-text');
+        if (same) { if (open) nu.classList.add('open'); nu.scrollTop = top; }
+    }
     return { w, row };
 }
 const pad3 = (n) => String(n).padStart(3, '0');
