@@ -51,6 +51,8 @@ FEEDS = ("FDPS", "STDDS", "TFMS", "TFDM", "TBFM")
 TRACK_KEEP_S = {"tais": 20, "tfms": 150}   # a track not updated for this long is dropped
 KEEP_FLIGHT_S = 3 * 3600      # a flight plan not updated for this long is dropped
 KEEP_EVENT_S = 2 * 3600
+AHEAD_S = 600                 # an "actual" time later than this from now is not one (FDPS has sent one 10 h ahead)
+DIVERT_BACK_S = 600           # a diverted flight goes back to its first destination only when that is all the FAA names for this long
 NEAR_NM = 330                 # airports and aircraft this close to the receiver are kept
 
 
@@ -197,8 +199,8 @@ class Swim(NasMixin):
         return c[ident]
 
     def add_event(self, ap, kind, cs, hexid, typ, rwy, t, other, src):
-        if not cs or not t or not self.near_airport(ap):
-            return
+        if not cs or not t or t - time.time() > AHEAD_S or not self.near_airport(ap):
+            return   # a take-off or landing in the future has not happened
         key = (ap, kind, cs)
         with self.lock:
             e = self.events.get(key)
@@ -287,10 +289,19 @@ class Swim(NasMixin):
             if status:
                 f["status"] = status
             # a diversion: the destination of a flight in the air changes from one airport to another
-            if f["dep_act"] and not f["arr_act"] and f["to"] and arr_ap and arr_ap != f["to"] \
+            to_ap = arr_ap
+            if f["div"] and arr_ap == f["to"]:
+                f["back_t"] = 0                              # the new destination again
+            elif f["dep_act"] and not f["arr_act"] and f["to"] and arr_ap and arr_ap != f["to"] \
                     and dep_ap and dep_ap == f["from"] and arr_ap in self.airports and f["to"] in self.airports:
                 if arr_ap == f["div"]:
-                    f["div"], f["div_t"] = "", 0             # back to the first destination
+                    # the first destination again. For a while after a diversion the FAA's messages
+                    # name either airport, so it goes back only when the first is all they name
+                    f["back_t"] = f.get("back_t") or now
+                    if now - f["back_t"] >= DIVERT_BACK_S:
+                        f["div"], f["div_t"], f["back_t"] = "", 0, 0
+                    else:
+                        to_ap = f["to"]
                 elif not f["div"]:
                     f["div"], f["div_t"] = f["to"], now
                     self.log(f"SWIM: {cs} diverting to {arr_ap} (was {f['to']})")
@@ -300,7 +311,7 @@ class Swim(NasMixin):
                         except Exception as e:
                             self.log(f"SWIM: diversion not reported: {e}")
             f["from"] = dep_ap or f["from"]
-            f["to"] = arr_ap or f["to"]
+            f["to"] = to_ap or f["to"]
             for el, k in ((dep, "dep"), (arr, "arr")):
                 if el is None:
                     continue
@@ -308,7 +319,7 @@ class Swim(NasMixin):
                 if rt is None:
                     continue
                 act, est = child(rt, "actual"), child(rt, "estimated")
-                if act is not None and act.get("time"):
+                if act is not None and act.get("time") and iso_t(act.get("time")) - now <= AHEAD_S:
                     f[k + "_t"], f[k + "_act"] = iso_t(act.get("time")), 1
                 elif est is not None and est.get("time") and not f[k + "_act"]:
                     f[k + "_t"] = iso_t(est.get("time"))
@@ -419,13 +430,14 @@ class Swim(NasMixin):
                     if not t:
                         continue
                     k = "dep" if tag == "etd" else "arr"
-                    if kind == "ACTUAL":
+                    if kind == "ACTUAL" and t - now <= AHEAD_S:
                         f[k + "_t"], f[k + "_act"] = t, 1
                     elif not f[k + "_act"] and (kind != "SCHEDULED" or not f[k + "_t"]):
                         f[k + "_t"] = t
                     if tag == "etd" and kind == "CONTROLLED":
                         f["edct"] = t            # an EDCT: the time a delay program gave it
-                elif tag in ("timeOfDeparture", "timeOfArrival") and el.text and el.get("estimated") == "false":
+                elif tag in ("timeOfDeparture", "timeOfArrival") and el.text and el.get("estimated") == "false" \
+                        and iso_t(el.text.strip()) - now <= AHEAD_S:
                     k = "dep" if tag == "timeOfDeparture" else "arr"
                     f[k + "_t"], f[k + "_act"] = iso_t(el.text.strip()), 1
             f["seen"] = now
@@ -1308,7 +1320,7 @@ class Swim(NasMixin):
                         f["div"], f["div_t"] = "", 0   # found before return legs were told apart: not trusted
                     self.flights[cs] = f
             for e in st.get("events", []):
-                if now - e.get("t", 0) <= KEEP_EVENT_S:
+                if now - e.get("t", 0) <= KEEP_EVENT_S and e.get("t", 0) - now <= AHEAD_S:
                     self.events[(e["ap"], e["kind"], e["cs"])] = e
             for ap, kind, v in st.get("atis", []):
                 if now - v.get("t", 0) <= 3 * 3600:

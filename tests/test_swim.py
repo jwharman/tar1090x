@@ -54,6 +54,24 @@ assert len(diverts) == 1, ("another flight id is another flight", diverts)
 s.fdps(FL.replace('<flightStatus', '<gufi codeSpace="urn:uuid">bbbb</gufi><flightStatus', 1).replace('arrivalPoint="KOKC"', 'arrivalPoint="KICT"'),
        {"FDPS_DataType": "FlightFIXM"})
 assert diverts[-1] == ("SWA615", "KTUL", "KICT"), diverts
+# after a diversion the FAA's messages name either airport for a while (N90BL "diverted" 205
+# times): the flight stays diverted and it is reported once
+G = FL.replace('<flightStatus', '<gufi codeSpace="urn:uuid">bbbb</gufi><flightStatus', 1)
+to_tul, to_ict = G.replace('arrivalPoint="KOKC"', 'arrivalPoint="KTUL"'), G.replace('arrivalPoint="KOKC"', 'arrivalPoint="KICT"')
+n, t0 = len(diverts), swim.time.time()
+for i, m in enumerate([to_tul, to_ict, to_tul, to_ict, to_tul]):
+    swim.time.time = lambda i=i: t0 + 60 * i
+    s.fdps(m, {"FDPS_DataType": "FlightFIXM"})
+    f = [x for x in s.snapshot()["flights"] if x[0] == "SWA615"][0]
+    assert f[4] == "KICT" and f[11] == "KTUL", ("still diverted", i, f)
+assert len(diverts) == n, ("no new diversion while the messages alternate", diverts[n:])
+# when the first destination is all they name for 10 minutes, the flight goes back to it
+for dt in (300, 700):
+    swim.time.time = lambda dt=dt: t0 + 240 + dt
+    s.fdps(to_tul, {"FDPS_DataType": "FlightFIXM"})
+f = [x for x in s.snapshot()["flights"] if x[0] == "SWA615"][0]
+assert f[4] == "KTUL" and f[11] == "", ("back to the first destination", f)
+swim.time.time = lambda: t0
 # put SWA615 back as it was for what follows
 s.flights.pop("SWA615")
 s.fdps(FL, {"FDPS_DataType": "FlightFIXM"})
@@ -73,6 +91,21 @@ s.add_event("KOKC", "A", "AAL2441", "", "", "", T("2026-12-19T06:23:00"), "KSAN"
 ev = s.snapshot()["events"]
 assert len(ev) == 1 and ev[0][5] == "17R" and ev[0][8] == "SMES", ev
 
+# an "actual" take-off 10 hours ahead (FDPS sent one for WUP664) has not happened: no event,
+# and the flight plan keeps it as a time, not as a departure
+ahead = FL.replace('aircraftIdentification="SWA615"', 'aircraftIdentification="WUP664"') \
+          .replace('departurePoint="KBNA"', 'departurePoint="KOKC"').replace('arrivalPoint="KOKC"', 'arrivalPoint="KRIC"') \
+          .replace('<actual time="2026-12-19T05:21:00Z"/>', '<actual time="2026-12-19T17:00:00Z"/>')
+assert ahead.count("WUP664") and ahead.count("17:00:00Z"), "the fixture changed"
+s.fdps(ahead, {"FDPS_DataType": "FlightFIXM"})
+snap = s.snapshot()
+assert not [e for e in snap["events"] if e[2] == "WUP664"], snap["events"]
+f = [x for x in snap["flights"] if x[0] == "WUP664"][0]
+assert f[6] == 0, ("not departed", f)
+s.add_event("KOKC", "D", "WUP665", "", "", "", T("2026-12-19T17:00:00"), "KRIC", "TFMS")
+assert not [e for e in s.snapshot()["events"] if e[2] == "WUP665"], "no event in the future from any feed"
+s.flights.pop("WUP664")
+
 # tower departure events are departure clearances (real messages): cleared to depart,
 # with the departure procedure from the clearance text and the gate from the event
 s.stdds(read("tdes_pdc.xml"), {"mex": "TDES"})
@@ -84,8 +117,11 @@ assert cl[("KOKC", "SWA3242")][2:] == ["B38M", "KMDW", T("2026-12-19T10:30:06"),
 assert cl[("KTUL", "ENY3597")][6] == "no SID" and cl[("KTUL", "ENY3597")][3] == "KMIA", cl
 assert not [e for e in s.snapshot()["events"] if e[1] == "D"], "a clearance is not a take-off"
 # once it takes off it is no longer waiting
+swim.time.time = lambda: T("2026-12-19T10:42:00")   # the clearances' morning: a take-off in the future would not count
 s.add_event("KOKC", "D", "SWA3242", "", "B38M", "17R", T("2026-12-19T10:41:00"), "KMDW", "SMES")
+swim.time.time = lambda: T("2026-12-19T07:00:00")
 assert [c[1] for c in s.snapshot()["cleared"]] == ["ENY3597"]
+s.events.pop(("KOKC", "D", "SWA3242"))   # in the future at 07:00: a reload would drop it
 
 # the digital ATIS (it comes in the TDES feed) and runway visual range
 s.stdds(read("datis.xml"), {"mex": "TDES", "msgType": "DD"})
@@ -112,7 +148,7 @@ assert swim.Swim(aps, lambda: None, logs.append).load(path + ".missing") == 0
 
 # old ones are dropped
 s.events[("KOKC", "A", "AAL2441")]["t"] -= 3 * 3600
-assert len(s.snapshot()["events"]) == 1
+assert not [e for e in s.snapshot()["events"] if e[2] == "AAL2441"]
 
 # settings: a feed is used only when all of its settings are given
 os.environ.update({"SWIM_FDPS_URL": "tcps://x:55443", "SWIM_FDPS_VPN": "FDPS", "SWIM_FDPS_USER": "u", "SWIM_FDPS_QUEUE": "q"})
@@ -152,6 +188,7 @@ assert u.tracon_near["S46"] is False
 # timeout, a ground stop and an airport's runways and rates
 t = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
 t.near_airport = lambda a: a in aps   # all of them, for this test
+swim.time.time = lambda: T("2026-12-20T22:00:00")   # the TFMS fixtures' evening: their actual times are past
 for k in ("FlightTimes_1", "departureInformation_1", "arrivalInformation_1", "flightPlanCancellation_1", "GS_1", "APTC_1"):
     t.tfms(read(f"tfms_{k}.xml"), {})
 f = t.flights["ENY3714"]
@@ -180,6 +217,7 @@ t2 = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
 t2.load(path)
 assert t2.programs.keys() == t.programs.keys() and t2.aptc == t.aptc
 assert not logs, logs
+swim.time.time = lambda: T("2026-12-19T07:00:00")
 # surface surveillance (ASDE-X): the fused tracks at airports nearby, a partial update moving a known one
 s3 = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
 A = read("asdex.xml")
