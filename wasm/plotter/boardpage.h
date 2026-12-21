@@ -16,6 +16,9 @@
  *                    spaces: {"KOKC":["Will Rogers World",35.39,-97.6],...}
  *   select_hex(n, c) select the aircraft whose hex code is in q_buf (empty:
  *                    none); c 1 also centres the map on it
+ *
+ * The aircraft list takes in, as source "FAA", what the FAA's surface radar
+ * sees at the airport and this receiver does not hear (surface.h).
  *   view_to(lat, lon, zoom)
  *
  * The page hears which aircraft is selected on the map through the page
@@ -166,6 +169,28 @@ const char *board_json(u32 n) {
         sb_c(&b, ','); sb_js(&b, c->mlat ? "mlat" : c->tisb ? "tisb" : c->src);
         sb_c(&b, ']');
     }
+    /* and those the FAA's surface radar sees here that this receiver does not */
+    for (int i = 0; i < srf_n && now_ms - srf_loaded_ms < 60000; i++) {
+        const srf_t *g = &srfs[i];
+        if (!same_ap(g->ap, slen(g->ap), a->id) || srf_local(g, 0)) continue;   /* listed above */
+        if (b.n > sizeof(bj_out) - 800) break;
+        double lat, lon; srf_pos(g, &lat, &lon);
+        int dir = (same_ap(g->to, slen(g->to), a->id) ? LA_ARR : 0) | (same_ap(g->from, slen(g->from), a->id) ? LA_DEP : 0);
+        char route[16]; sb_t r; sb_init(&r, route, sizeof(route));
+        if (g->from[0] || g->to[0]) { sb_s(&r, g->from[0] ? g->from : "?"); sb_s(&r, " - "); sb_s(&r, g->to[0] ? g->to : "?"); }
+        if (!first) sb_c(&b, ',');
+        first = 0;
+        sb_c(&b, '['); sb_js(&b, g->hex); sb_c(&b, ','); sb_js(&b, g->flight); sb_s(&b, ",\"\","); sb_js(&b, g->type); sb_s(&b, ",\"\",");
+        sb_f(&b, lat, 5); sb_c(&b, ','); sb_f(&b, lon, 5); sb_c(&b, ',');
+        if (!g->air) sb_s(&b, "\"ground\""); else if (g->has_alt) sb_f(&b, g->alt, 0); else sb_s(&b, "null");
+        sb_c(&b, ','); if (g->has_spd) sb_f(&b, g->spd, 0); else sb_s(&b, "null");
+        sb_c(&b, ','); if (g->has_hdg) sb_f(&b, g->hdg, 0); else sb_s(&b, "null");
+        sb_s(&b, ",null,"); sb_i(&b, dir); sb_s(&b, ",\"\","); sb_js(&b, route); sb_s(&b, ",0,\"\",");
+        sb_f(&b, (now_ms - srf_loaded_ms) / 1000 + g->age, 0);
+        sb_c(&b, ','); sb_f(&b, gc_dist_nm(a->lat, a->lon, lat, lon), 2);
+        sb_c(&b, ','); sb_f(&b, (lon - a->lon) * 60 * cl, 3); sb_c(&b, ','); sb_f(&b, (lat - a->lat) * 60, 3);
+        sb_s(&b, ",\"\",0,\"FAA\"]");
+    }
     sb_s(&b, "]}");
     return bj_out;
 }
@@ -200,7 +225,10 @@ void select_hex(u32 n, int centre) {
     if (!qbuf[0]) { selected_addr = 0; overlay_dirty = 1; return; }
     int non; u32 addr = parse_hex(qbuf, &non) | (non ? NONICAO : 0);
     ac_t *a = ac_find(addr);
-    if (!a) return;
+    if (!a) {   /* one only the FAA's surface radar sees: ringed on the map */
+        for (int i = 0; i < srf_n; i++) if (srfs[i].addr == addr) { selected_addr = embed_sel_last = addr; overlay_dirty = 1; break; }
+        return;
+    }
     selected_addr = addr;
     embed_sel_last = addr;   /* the page asked: no need to tell it */
     view_begin();

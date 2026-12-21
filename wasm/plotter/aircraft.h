@@ -332,7 +332,7 @@ static dbfile_t types_db;
 static char db_folder[64] = "db2";
 static int types_requested;
 
-enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS, F_OUTLINE, F_AERO, F_STATS, F_OBST, F_RANGE, F_SEEN, F_COMPARE, F_RELIEF, F_FLIGHTS, F_FAA, F_LOGBOOK, F_FILED };
+enum { F_AIRCRAFT = 1, F_RECEIVER, F_BASEMAP, F_DB, F_TYPES, F_OSM, F_HIST, F_HIST_LIST, F_ROUTES, F_FSTATIONS, F_OUTLINE, F_AERO, F_STATS, F_OBST, F_RANGE, F_SEEN, F_COMPARE, F_RELIEF, F_FLIGHTS, F_FAA, F_LOGBOOK, F_FILED, F_SURFACE };
 #define NOSTORE 0x80000000u
 static void request(u32 kind, u32 idx, const char *url, int nostore) {
     js_fetch((nostore ? NOSTORE : 0) | (kind << 24) | idx, url, slen(url));

@@ -132,6 +132,7 @@ async function run() {
         X.fetched(id, q, b.length, status);
     };
     const served = [];
+    let surface = { t: NOW, src: 'test', airports: {} };   /* extras/surface.json, the FAA's surface radar: filled in below */
     const pump = () => {
         while (queue.length) {
             const [id, url] = queue.shift();
@@ -146,6 +147,7 @@ async function run() {
             else if (url === 'extras/compare.json') deliver(id, JSON.stringify(compare));
             else if (url === 'extras/flights.json') deliver(id, JSON.stringify(flights));
             else if (url === 'extras/faa.json') deliver(id, JSON.stringify(faaJson));
+            else if (url === 'extras/surface.json') deliver(id, surface ? JSON.stringify(surface) : null, surface ? 200 : 404);
             else if (url === 'extras/routes/f0.json') deliver(id, JSON.stringify({ aircraft: { f00009: ['EMG1', 'KDFW.AKUNA7.BYP..OKM..KMCI',
                 [['OLDFX', NOW - 3600], ['BYP', NOW + 600], ['OKM', NOW + 1500]],
                 [['KDFW', 32.8968, -97.038], ['BYP', 33.9, -97.0], ['OKM', 35.67, -97.1], ['XYZ', 37.0, -96.0], ['KMCI', 39.2976, -94.7139]], { tracon: 'OKC', asg: 9000, sp: '17R', rules: 'IFR' }] } }));
@@ -368,6 +370,26 @@ async function run() {
         q((len) => X.select_hex(len, 0), ''); X.frame(t += 16);
         assert.strictEqual(sv('sel'), '-', 'and nothing');
         assert.ok(!/"ap"/.test(cstr(q(X.board_json, 'NOPE'))), 'no such airport');
+
+        // the FAA's surface radar: asked for once zoomed in, its aircraft drawn in teal and listed, unless heard here
+        const { lat, lon } = j.ap;
+        surface = { t: NOW, src: 'test', airports: { KSWO: [
+            ['GND1', 'a0b0c1', 'B738', lat + 0.004, lon + 0.002, 1000, 12, 170, 'KSWO', 'KDFW', 0, 0.5],
+            ['NOHEX', '', 'E170', lat - 0.004, lon - 0.003, 1000, 0, 90, 'KDAL', 'KSWO', 0, 1],
+            ['FIN1', fin1, 'B738', lat + 0.01, lon, 1500, 140, 350, '', 'KSWO', 1, 0],   /* heard here: left out */
+        ] } };
+        X.view_to(lat, lon, 15); t += 30000; step(2);   /* asked for again within 30 s; then every 3 s while one is in view */
+        assert.ok(served.includes('extras/surface.json'), 'asks for surface.json zoomed in');
+        const k = JSON.parse(cstr(q(X.board_json, 'KSWO'))), faa = k.ac.filter((a) => a[22] === 'FAA');
+        assert.deepStrictEqual(faa.map((a) => a[1]).sort(), ['GND1', 'NOHEX'], 'the two not heard here: ' + JSON.stringify(faa));
+        const g = faa.find((a) => a[1] === 'GND1');
+        assert.ok(g[0] === 'a0b0c1' && g[3] === 'B738' && g[7] === 'ground' && g[8] === 12 && g[11] === 2 && g[13] === 'KSWO - KDFW' && g[17] < 0.5 && g.length === 23, 'GND1: ' + JSON.stringify(g));
+        assert.ok(k.ac.every((a) => a.length === 23), 'all rows complete');
+        const teal = count((r, gg, b) => Math.abs(r - 70) < 12 && Math.abs(gg - 200) < 12 && Math.abs(b - 185) < 12);
+        assert.ok(teal > 40, 'drawn in teal: ' + teal);
+        q((len) => X.select_hex(len, 0), 'a0b0c1'); X.frame(t += 16);
+        q((len) => X.select_hex(len, 0), ''); X.frame(t += 16);
+        surface = { t: NOW, src: 'test', airports: {} };
     }
 
     // an aircraft's earlier flights here, in the info panel; EMG1 is nearest the centre, and its panel helps

@@ -210,7 +210,7 @@ document.addEventListener('click', (e) => {
 });
 function select(hex, key) {
     st.sel = hex || `key:${key}`;
-    if (st.X) { const a = hex ? liveByHex(hex) : null; st.X.select_hex(writeQ(hex || ''), a && a.lat != null ? 1 : 0); }
+    if (st.X) { const a = hex ? liveByHex(hex) : null; st.X.select_hex(writeQ(/^~?[0-9a-f]{6}$/i.test(hex || '') ? hex : ''), a && a.lat != null ? 1 : 0); }
     render();
 }
 function writeQ(s) { const b = new TextEncoder().encode(s); new Uint8Array(st.X.memory.buffer, st.X.q_buf(), b.length).set(b); return b.length; }
@@ -219,7 +219,8 @@ function writeQ(s) { const b = new TextEncoder().encode(s); new Uint8Array(st.X.
 function liveList() {
     if (!st.B || !st.B.ac) return [];
     return st.B.ac.map((r) => ({
-        hex: r[0], flight: (r[1] || '').trim(), reg: r[2], type: r[3], typeLong: r[4], lat: r[5], lon: r[6], alt: r[7], gs: r[8], track: r[9],
+        // source FAA: seen by the FAA's surface radar (ASDE-X, ASSC), not by this receiver; a few have no address
+        hex: r[0] || (r[22] === 'FAA' ? `faa-${r[1]}` : ''), flight: (r[1] || '').trim(), reg: r[2], type: r[3], typeLong: r[4], lat: r[5], lon: r[6], alt: r[7], gs: r[8], track: r[9],
         rate: r[10], dir: r[11], squawk: r[12], route: r[13], emerg: r[14], cat: r[15], seen: r[16], dist: r[17], ex: r[18], ey: r[19],
         desc: r[20], mil: r[21], src: r[22],
     }));
@@ -697,7 +698,7 @@ function renderGround(ap, boards) {
         const what = s.kind === 'rwy' ? `<span class="pill rwy">Runway ${esc(s.rwy)}</span>` : s.kind === 'cross' ? `<span class="pill taxi">Crossing ${esc(s.rwy)}</span>`
             : s.kind === 'taxi' ? `<span class="pill taxi">Taxiing</span>` : '<span class="pill done">Parked</span>';
         const plan = d && !d.act ? `to ${d.to || '?'}` : r && r.act ? `from ${r.from || '?'}` : a.route ? a.route : '';
-        return `<tr data-hex="${esc(a.hex)}"${st.sel === a.hex ? ' class="sel"' : ''}><td class="fl">${esc(a.flight || a.reg || a.hex)}</td><td class="ac">${esc(a.type || '')}</td><td>${what}</td><td class="gs">${a.gs ? Math.round(a.gs) + ' kt' : ''}</td><td class="gs">${esc(plan)}</td></tr>`;
+        return `<tr data-hex="${esc(a.hex)}"${st.sel === a.hex ? ' class="sel"' : ''}><td class="fl">${esc(a.flight || a.reg || a.hex)}${a.src === 'FAA' ? '<span class="src" title="Seen by the FAA\'s surface radar, not by this receiver">FAA</span>' : ''}</td><td class="ac">${esc(a.type || '')}</td><td>${what}</td><td class="gs">${a.gs ? Math.round(a.gs) + ' kt' : ''}</td><td class="gs">${esc(plan)}</td></tr>`;
     }).join('')}</table>`;
 }
 
@@ -730,12 +731,14 @@ function renderSelected(ap, boards, t) {
         if (a.gs != null) rows.push(['Speed / track', `${Math.round(a.gs)} kt${a.track != null ? ' · ' + Math.round(a.track) + '°' : ''}`]);
         if (a.dist != null && ap) rows.push([`From ${ap.id}`, `${a.dist.toFixed(1)} nm ${compass(Math.atan2(a.ex, a.ey) * 180 / Math.PI)}`]);
         if (a.squawk) rows.push(['Squawk', a.squawk + (a.emerg ? ' EMERGENCY' : '')]);
-        rows.push(['Address', `${a.hex}${a.src ? ' · ' + a.src : ''}${a.seen > 5 ? ` · seen ${Math.round(a.seen)} s ago` : ''}`]);
+        if (a.src === 'FAA') rows.push(['Seen by', `the FAA's surface radar${/^faa-/.test(a.hex) ? '' : ` · ${a.hex}`}${a.seen > 5 ? ` · ${Math.round(a.seen)} s ago` : ''}`]);
+        else rows.push(['Address', `${a.hex}${a.src ? ' · ' + a.src : ''}${a.seen > 5 ? ` · seen ${Math.round(a.seen)} s ago` : ''}`]);
     }
     const s = (d && d.status) || (r && r.status);
     $('#sel').innerHTML = `<div class="big"><span class="fl">${al && al.name ? `<span class="al" style="background:${al.col}">${al.code}</span>` : ''}${esc(cs)}</span>${s ? `<span class="pill ${s.cls}">${esc(s.text)}</span>` : ''}</div>`
         + `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`
-        + (a ? `<p><a href="./?icao=${encodeURIComponent(a.hex.replace('~', ''))}">Open on the map &rarr;</a></p>` : '<p class="muted">Not received here right now</p>');
+        + (a && a.src === 'FAA' ? '<p class="muted">Not received here: its position is from the FAA\'s surface radar</p>'
+            : a ? `<p><a href="./?icao=${encodeURIComponent(a.hex.replace('~', ''))}">Open on the map &rarr;</a></p>` : '<p class="muted">Not received here right now</p>');
 }
 
 function renderFoot() {
@@ -743,6 +746,7 @@ function renderFoot() {
     const parts = ['Movements are worked out from the positions this receiver sees'];
     if (FL) parts.push(`FAA SWIM: ${(FL.feeds || []).join(', ') || 'not connected'} (updated ${hhmm(FL.t)})`);
     else parts.push(st.noFL ? 'no FAA SWIM data (extras service)' : 'loading the FAA data');
+    if (LIVE.some((a) => a.src === 'FAA')) parts.push('aircraft in teal: the FAA\'s surface radar');
     if (st.FAA) parts.push('FAA airport status');
     $('#foot').innerHTML = `${esc(parts.join(' · '))}. Times are ${st.utc ? 'UTC' : 'local to this browser'}. <a href="./">Map</a> · <a href="classic.html">Classic map</a>`;
 }

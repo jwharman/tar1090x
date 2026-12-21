@@ -18,6 +18,8 @@ as <instance>/extras/<file>:
                   by the first two hex digits
   flights.json  only when FAA SWIM is set up (swim.py): FAA flight plans,
                 reported arrivals and departures, ATIS, departure clearances
+  surface.json  only when FAA SWIM is set up: the aircraft the FAA's surface
+                radar sees at airports near the receiver, every 3 s
   faa.json      FAA airport delays and temporary flight restrictions (faa.py),
                 public data, unless FAA_STATUS and FAA_TFR are 0
   history/<xx>.json  each aircraft's recent flights here (HISTORY_DAYS, default
@@ -869,7 +871,7 @@ class Extras:
                                     "only_here": len(mine - set(theirs)), "missing": missing[:600]})
 
     def run(self, once=False):
-        last_seen = last_state = last_range = last_swim = 0
+        last_seen = last_state = last_range = last_swim = last_surface = 0
         while True:
             t = time.time()
             if t - self.rx_read > 600:
@@ -890,6 +892,12 @@ class Extras:
             if (self.dirty_range and t - last_range >= 60) or once:
                 last_range = t
                 self.write_range()
+            if self.swim and (t - last_surface >= 3 or once):   # surface surveillance: every few seconds
+                last_surface = t
+                try:
+                    write_json("surface.json", self.swim.surface_snapshot())
+                except Exception as e:
+                    log("surface.json:", e)
             if self.swim and (t - last_swim >= 30 or once):
                 last_swim = t
                 try:

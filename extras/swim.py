@@ -142,6 +142,7 @@ class Swim:
         self.tais_ac = {}      # hex -> what the approach control has on it (TAIS)
         self.stats_logged = {}
         self.skipped = {}      # messages passed over as not about the receiver's area, by feed
+        self.surface = {}     # airport -> ASDE-X track number -> what surface surveillance has on it (asdex)
         self.stdds_kinds = {}  # STDDS message kinds not read, counted
         self.aptc = {}        # airport -> {"arr", "dep", "aar", "adr", "wx", "t"}: runways in use and rates (TFMS)
         self.programs = {}    # (airport, "S" | "G") -> ground stop or delay program (TFMS)
@@ -535,6 +536,14 @@ class Swim:
     # ---- STDDS -------------------------------------------------------------------------------
     def stdds(self, body, props):
         mex = props.get("mex", "")
+        if mex == "SMES" and "asdexMsg" in body[:300]:
+            self.asdex(body)
+            return
+        if mex == "SMES" and "SurfaceMovementEventMessage" not in body:   # other kinds (safety logic hold bars...): counted
+            m = re.search(r"<(?:\w+:)?(\w+)[\s>]", body[body.find("?>") + 2 if "?>" in body[:100] else 0:][:300])
+            k = "SMES:" + (m.group(1) if m else "unknown")
+            self.stdds_kinds[k] = self.stdds_kinds.get(k, 0) + 1
+            return
         if mex == "SMES" and "SurfaceMovementEventMessage" in body:
             root = ET.fromstring(body)
             cs, ap = text(root, "callsign"), text(root, "airport")
@@ -620,6 +629,78 @@ class Swim:
                 c["sid"] = sid.group(1)
             elif "NO SID" in text(root, "dataBody"):
                 c["sid"] = "no SID"
+
+    # ---- surface surveillance (ASDE-X and ASSC) ------------------------------------------------
+    def asdex(self, body):
+        """an asdexMsg: surface surveillance's tracks at one airport, about once a second each.
+        A full report names the aircraft (callsign, address, type, origin and destination);
+        the ones after it give the track number and the new position only. The fused
+        tracks (positionReport) cover every target, with or without ADS-B; the adsbReport
+        ones repeat ADS-B aircraft under other track numbers and are left out."""
+        m = re.search(r"<airport>(\w+)</airport>", body[:400])
+        if not m or not self.near_airport(m.group(1)):
+            self.skipped["STDDS"] = self.skipped.get("STDDS", 0) + 1   # most of the country: not parsed
+            return
+        if "<positionReport" not in body:
+            return
+        ap, now = m.group(1), time.time()
+        root = ET.fromstring(body)
+        with self.lock:
+            tracks = self.surface.setdefault(ap, {})
+            for rep in root:
+                if local(rep.tag) != "positionReport":
+                    continue
+                tc = child(rep, "track")
+                trk = (tc.text or "").strip() if tc is not None else ""
+                if not trk:
+                    continue
+                full = rep.get("full") == "true"
+                s = tracks.get(trk)
+                if s is None:
+                    if not full:
+                        continue   # who it is comes in the next full report
+                    s = tracks[trk] = {"cs": "", "hex": "", "type": "", "tgt": "", "from": "", "to": "", "air": 0}
+                if full:
+                    fid, info, enh = child(rep, "flightId"), child(rep, "flightInfo"), child(rep, "enhancedData")
+                    cs = text(fid, "aircraftId")
+                    s["cs"] = "" if cs in ("UNKN", "") else cs
+                    s["hex"] = text(fid, "acAddress").lower() or s["hex"]
+                    s["tgt"], s["type"] = text(info, "tgtType"), text(info, "acType") or s["type"]
+                    s["from"], s["to"] = text(enh, "departureAirport") or s["from"], text(enh, "destinationAirport") or s["to"]
+                pos = child(rep, "position")
+                if pos is not None:
+                    try:
+                        s["lat"], s["lon"] = float(text(pos, "latitude")), float(text(pos, "longitude"))
+                    except ValueError:
+                        pass
+                    alt = text(pos, "altitude")
+                    if alt:
+                        s["alt"] = float(alt)
+                        s["air"] = 1 if child(pos, "flightLevel") is not None else 0   # surveillance gives a flight level once airborne
+                mv = child(rep, "movement")
+                if mv is not None:
+                    try:
+                        s["spd"], s["hdg"] = float(text(mv, "speed")), float(text(mv, "heading"))
+                    except ValueError:
+                        pass
+                s["t"] = iso_t(text(rep, "time")) or now
+                s["seen"] = now
+
+    def surface_snapshot(self):
+        """surface.json: {"t", "src", "airports": {"KDFW": [[callsign, hex, type, lat, lon, alt ft,
+        speed kt, heading, from, to, airborne 0/1, age s], ...]}}; vehicles and unnamed targets left out"""
+        now, out = time.time(), {}
+        with self.lock:
+            for ap, tracks in self.surface.items():
+                for k in [k for k, s in tracks.items() if now - s["seen"] > 20]:
+                    del tracks[k]
+                rows = [[s["cs"], s["hex"], s["type"], round(s["lat"], 5), round(s["lon"], 5),
+                         round(s["alt"]) if "alt" in s else None, round(s["spd"]) if "spd" in s else None,
+                         round(s["hdg"]) if "hdg" in s else None, s["from"], s["to"], s["air"], round(now - s["t"], 1)]
+                        for s in tracks.values() if "lat" in s and (s["cs"] or s["hex"]) and s["tgt"] != "vehicle"]
+                if rows:
+                    out[ap] = rows
+        return {"t": round(now, 1), "src": "FAA SWIM STDDS SMES", "airports": out}
 
     @staticmethod
     def rwy_end(rwy, cs, ap, kind, root):

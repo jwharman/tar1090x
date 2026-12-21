@@ -10,6 +10,7 @@ fetches as `extras/<file>`:
 | `seen.json` | **Seen today** counts the whole day, and "rare type" and "first time seen" marks become possible |
 | `compare.json` | **Aircraft only the aggregator sees**, and an aggregator line in the statistics panel (only when the comparison is turned on) |
 | `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, arrivals and departures the FAA reported, the ATIS and departure clearances on the Airports board (only when SWIM is set up) |
+| `surface.json` | **FAA SWIM**: the aircraft the FAA's surface radar sees at airports near the receiver, every 3 s (only with an STDDS subscription that includes SMES) |
 | `faa.json` | **FAA airport delays and TFRs**: ground stops, ground delay programs and delays on the board and as map badges; temporary flight restrictions drawn on the map (public FAA data, no account) |
 | `routes/<xx>.json` | **Filed route and next fixes**: the FAA's filed route and the fixes ahead with estimated times, in the aircraft's details, and the route drawn on the map for the selected aircraft (only when SWIM is set up) |
 | `history/<xx>.json` | **Seen here**: each aircraft's flights at this receiver over the last 30 days, in its details panel |
@@ -152,6 +153,16 @@ authority for routes and for arrivals and departures:
   movement events (SMES, at airports with surface radar) and actual times in
   flight plans. The board still shows the ones the page works out from
   positions, and merges the two when they are the same movement.
+- **Aircraft on the ground.** At airports with surface radar (ASDE-X or
+  ASSC: DFW, IAH, MCI and the other big ones), SMES also sends the radar's
+  tracks, about once a second each: position, speed and heading, and in
+  every few reports the callsign, address, type, origin and destination.
+  The service keeps those within 330 nm of the receiver, aircraft only (no
+  vehicles, nothing unnamed), and writes them to `surface.json` every 3 s.
+  The map draws them in teal, zoomed in, where the receiver does not hear
+  the aircraft itself, and the board page lists them on the ground (gate,
+  taxiing, on a runway). Receivers rarely hear aircraft on the ground more
+  than a few miles away, so this is what fills in a distant airport.
 - **Departing next.** Tower departure events (TDES) are the tower's departure
   clearances: the aircraft, its gate, its departure procedure (read from the
   clearance text, "CLEARED TRUPR3 DEPARTURE") and destination. A pinned
@@ -191,8 +202,8 @@ Setting it up:
    - **SFDPS**, Flight data (FIXM), for the en-route centres (ARTCCs) around
      the receiver, for example ZFW, ZKC and ZME for Oklahoma, or all of them
      (the service keeps only what concerns the receiver's area).
-   - **STDDS**, with SMES (surface movement events) for airports with
-     surface radar, TDES (tower departure events, which also carry the
+   - **STDDS**, with SMES (surface movement events and the surface radar's
+     tracks) for airports with surface radar, TDES (tower departure events, which also carry the
      digital ATIS) and airport data (for runway visual range) for your
      airports, and Terminal Automation Information (TAIS): each approach
      control's flight data for the aircraft it works (address, callsign,

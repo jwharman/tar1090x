@@ -433,6 +433,14 @@ runways, the movements found in the positions, the aircraft on final, and the
 aircraft near the airport or flying to or from it. It reads the FAA data from
 the same `extras/flights.json` download the module asks for, and
 `extras/faa.json`. Without the extras service it shows what the receiver saw.
+
+At airports with surface radar (ASDE-X or ASSC), the extras service's
+`extras/surface.json` adds what the FAA's radar sees: zoomed in (from zoom
+11), the map, the main one too, draws those aircraft in teal where the
+receiver does not hear them (`plotter/surface.h`, asked for every 3 s while
+one is in view), and the page lists them **FAA** on the ground, with their
+taxi and runway status. A receiver rarely hears aircraft on the ground at an
+airport more than a few miles away; this fills them in.
 Without an airport in the link it opens on the airport chosen last, else the
 busiest one near the receiver. Its map settings are kept apart from the main
 map's.

@@ -180,4 +180,22 @@ t2 = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
 t2.load(path)
 assert t2.programs.keys() == t.programs.keys() and t2.aptc == t.aptc
 assert not logs, logs
+# surface surveillance (ASDE-X): the fused tracks at airports nearby, a partial update moving a known one
+s3 = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+A = read("asdex.xml")
+s3.stdds(A, {"mex": "SMES"})
+s3.stdds(A.replace("<airport>KDFW</airport>", "<airport>KBOS</airport>"), {"mex": "SMES"})   # far away: not read
+s3.stdds(A.replace("positionReport", "adsbReport"), {"mex": "SMES"})                          # the ADS-B copies: left out
+sf = s3.surface_snapshot()
+assert list(sf["airports"]) == ["KDFW"], sf
+rows = {r[0]: r for r in sf["airports"]["KDFW"]}
+assert set(rows) == {"ENY3378", "AAL1951"}, ("named aircraft only, no vehicle, no UNKN", rows)
+e = rows["ENY3378"]
+assert e[1:3] == ["a1fc3b", "E170"] and e[3:5] == [32.873, -97.0333] and e[5:8] == [569, 17, 355] and e[8:11] == ["KFAR", "KDFW", 0], e
+assert rows["AAL1951"][10] == 1 and rows["AAL1951"][1] == "", ("airborne, no address", rows["AAL1951"])
+assert e[11] == 1.0, "a second old"
+assert s3.skipped.get("STDDS") == 1, s3.skipped
+swim.time.time = lambda: T("2026-12-19T07:00:30")
+assert not s3.surface_snapshot()["airports"], "tracks not heard for 20 s are dropped"
+swim.time.time = lambda: T("2026-12-19T07:00:00")
 print(f"swim tests passed ({len(aps)} airports)")
