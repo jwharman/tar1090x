@@ -85,11 +85,27 @@ To install from a checkout instead (your own changes, for example), run
 `sudo ./install.sh test` and then `sudo bash wasm/wasm1090-lighttpd.sh` in
 the checkout.
 
-Two optional server parts add more:
+To serve the map at the site root (`http://<your-pi>/`) instead of
+`/wasm1090/`, install it as tar1090's `webroot` instance and skip
+`wasm1090-lighttpd.sh`:
+
+```sh
+echo "/run/readsb webroot" | sudo tee /etc/default/tar1090_instances
+sudo bash -c "$(wget -nv -O - https://github.com/jwharman/wasm1090/raw/main/install.sh)"
+```
+
+The install includes the **OpenStreetMap tile cache**
+([osm-cache/README.md](osm-cache/README.md)), which gives the map its streets,
+town and city names and terrain shading from zoom 6. It fetches each tile from
+OpenFreeMap once and keeps it on disk, up to half the free space at the first
+install and at most 20 GB. With less than 2 GB free, or with `OSM_CACHE=no`
+in the environment of the install command, it is left out and the map keeps
+its built-in Natural Earth base map.
+
+An optional server part adds more:
 
 | Part | Adds | Setup |
 | --- | --- | --- |
-| OpenStreetMap tile cache | Street-level map detail and terrain shading. Without it, the map uses its built-in Natural Earth base map. | [osm-cache/README.md](osm-cache/README.md) |
 | wasm1090-extras | Seven days of range by altitude, the day's counts and rare types, flight history, alerts to ntfy, Discord, Slack or email, aggregator comparison, FAA delays and TFRs, and FAA SWIM | [extras/README.md](extras/README.md) (`sudo bash extras/install.sh`) |
 
 ## Documentation

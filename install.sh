@@ -473,6 +473,44 @@ if [[ $lighttpd == yes ]]; then
     fi
 fi
 
+# OpenStreetMap tile cache (osm-cache/README.md): the map's streets, place names and
+# terrain shading from zoom 6, fetched from OpenFreeMap once and kept on disk. Its size
+# limit is set at the first install from the free space (half of it, at most 20 GB) and
+# kept after that. OSM_CACHE=no skips it.
+if useSystemd && [[ "${OSM_CACHE:-yes}" != no ]] && command -v python3 &>/dev/null; then
+    osm_unit=/etc/systemd/system/tar1090-osm-cache.service
+    if [[ -f "$osm_unit" ]]; then
+        osm_gb=$(grep -o -P '^Environment=OSM_CACHE_MAX_GB=\K[0-9]+' "$osm_unit" || echo 20)
+    else
+        osm_free=$(df -P -BG /var/cache | awk 'NR==2 { sub("G", "", $4); print $4 }')
+        osm_gb=$(( osm_free / 2 ))
+        (( osm_gb > 20 )) && osm_gb=20
+    fi
+    if (( osm_gb >= 1 )); then
+        mkdir -p "$ipath/osm-cache"
+        cp osm-cache/tile-cache.py "$ipath/osm-cache/"
+        sed -e "s#^Environment=OSM_CACHE_MAX_GB=.*#Environment=OSM_CACHE_MAX_GB=$osm_gb#" \
+            -e "s#/usr/local/share/tar1090/osm-cache/#$ipath/osm-cache/#" \
+            osm-cache/tar1090-osm-cache.service > "$osm_unit"
+        systemctl daemon-reload
+        systemctl enable tar1090-osm-cache &>/dev/null
+        systemctl restart tar1090-osm-cache
+        echo "OpenStreetMap tile cache: up to $osm_gb GB in /var/cache/tar1090-osm"
+        if [[ $lighttpd == yes ]]; then
+            cp osm-cache/88-tar1090-osm.conf /etc/lighttpd/conf-available/
+            ln -sf ../conf-available/88-tar1090-osm.conf /etc/lighttpd/conf-enabled/88-tar1090-osm.conf
+            # another config may load mod_proxy already, and lighttpd refuses it twice
+            if lighttpd -tt -f /etc/lighttpd/lighttpd.conf 2>&1 | grep -q mod_proxy; then
+                sed -i -e 's/^server.modules.*mod_proxy.*/#\0/' /etc/lighttpd/conf-available/88-tar1090-osm.conf
+            fi
+        elif [[ $nginx == yes ]]; then
+            echo "For the tile cache in nginx, add the location in osm-cache/README.md (nginx)"
+        fi
+    else
+        echo "Skipping the OpenStreetMap tile cache: less than 2 GB free on /var/cache (the map uses its Natural Earth base map)"
+    fi
+fi
+
 if useSystemd && systemctl show lighttpd 2>/dev/null | grep -qs -F -e 'UnitFileState=enabled' -e 'ActiveState=active'; then
     echo "Restarting lighttpd ..."
     systemctl restart lighttpd || ! pgrep systemd

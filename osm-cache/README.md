@@ -15,6 +15,10 @@ of the repository.
 
 ## Install (lighttpd)
 
+wasm1090's `install.sh` installs and updates this for you (the steps below,
+with the size limit set from the free disk space); `OSM_CACHE=no` skips it.
+By hand:
+
 ```sh
 sudo mkdir -p /usr/local/share/tar1090/osm-cache
 sudo cp tile-cache.py /usr/local/share/tar1090/osm-cache/
