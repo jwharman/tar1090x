@@ -186,3 +186,16 @@ td.ac { font-family: var(--mono); }
     #pick { flex: 1; } #pick input { flex: 1; }
     .apname .name { font-size: 16px; }
 }
+
+/* traffic management on the status card */
+ul.tmi { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12.5px; line-height: 1.35; }
+ul.tmi li { padding: 3px 0 3px 8px; border-left: 3px solid #3a4a6e; margin: 3px 0; }
+ul.tmi li b { font-weight: 600; color: #e8ecf4; margin-right: 2px; }
+ul.tmi li.k-meter { border-color: #4fe0e8; }
+ul.tmi li.k-cfg { border-color: #5c6578; }
+ul.tmi li.k-warn { border-color: #ffc94a; }
+ul.tmi li.k-bad { border-color: #ff5d5d; }
+ul.tmi li.k-adv { border-color: #8892a6; }
+ul.tmi details summary { cursor: pointer; color: #c6cde0; }
+ul.tmi pre { white-space: pre-wrap; font-size: 11px; max-height: 220px; overflow: auto; background: #0b0f18; padding: 6px; border-radius: 6px; margin: 4px 0 0; }
+.tmi-none { margin-top: 6px; font-size: 12px; }

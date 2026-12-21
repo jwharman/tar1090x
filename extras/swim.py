@@ -813,7 +813,8 @@ class Swim(NasMixin):
             got = {local(c.tag): (c.text or "").strip() for c in part}
             if p == "flt":
                 if "typ" in got:
-                    f["type"] = got["typ"].split("/")[0]
+                    # "B738/L", or with a weight class first: "H/B772/L"
+                    f["type"] = next((x for x in got["typ"].split("/") if len(x) >= 2), "")
                 for k in ("etd", "std"):
                     if k in got:
                         f[k] = iso_t(got[k])

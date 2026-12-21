@@ -176,6 +176,13 @@ function fitZoom(ap) {
     return Math.max(11, Math.min(16.5, z));
 }
 
+// TBFM metering (metering.json) and the rest of the FAA's traffic management data (nas.json): optional
+async function pollNas() {
+    for (const [k, url] of [['MT', 'extras/metering.json'], ['NAS', 'extras/nas.json']]) {
+        try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) st[k] = await r.json(); } catch (e) { /* none */ }
+    }
+    render();
+}
 async function pollFaa() {
     try { const r = await fetch('extras/faa.json', { cache: 'no-store' }); if (r.ok) { st.FAA = await r.json(); render(); } } catch (e) { /* none */ }
 }
@@ -187,7 +194,7 @@ function choose(id, auto) {
     if (st.X && st.B && st.B.ready === 1 && id.length === 3) {   // OKC -> KOKC when that is the airport
         try { const j = JSON.parse(query(st.X.board_json, `K${id}`)); if (j.ap) id = j.ap.id; } catch (e) { /* keep it */ }
     }
-    st.id = id; st.sel = ''; st.viewSet = ''; st.lastDep = st.lastArr = '';
+    st.id = id; st.sel = ''; st.selKey = ''; st.viewSet = ''; st.lastDep = st.lastArr = '';
     if (st.X) st.X.select_hex(writeQ(''), 0);
     $('#pickin').value = '';
     if (!auto) { try { localStorage.setItem('wasm1090-board-ap', id); } catch (e) { /* private mode */ } }
@@ -199,7 +206,7 @@ function choose(id, auto) {
 }
 $('#pick').onsubmit = (e) => { e.preventDefault(); choose($('#pickin').value); };
 $('#tzbtn').onclick = () => { st.utc = !st.utc; try { localStorage.setItem('wasm1090-board-utc', st.utc ? '1' : '0'); } catch (e) { /* */ } render(); };
-$('#sel-close').onclick = () => { st.sel = ''; if (st.X) st.X.select_hex(writeQ(''), 0); render(); };
+$('#sel-close').onclick = () => { st.sel = ''; st.selKey = ''; if (st.X) st.X.select_hex(writeQ(''), 0); render(); };
 for (const b of document.querySelectorAll('.mapbtns button')) {
     b.onclick = () => { const ap = st.B && st.B.ap; if (ap && st.X) st.X.view_to(ap.lat, ap.lon, b.dataset.z === '15' ? fitZoom(ap) : +b.dataset.z); };
 }
@@ -210,6 +217,7 @@ document.addEventListener('click', (e) => {
 });
 function select(hex, key) {
     st.sel = hex || `key:${key}`;
+    st.selKey = key || '';   // the row's flight: one aircraft can be on both boards, arriving and leaving again
     if (st.X) { const a = hex ? liveByHex(hex) : null; st.X.select_hex(writeQ(/^~?[0-9a-f]{6}$/i.test(hex || '') ? hex : ''), a && a.lat != null ? 1 : 0); }
     render();
 }
@@ -351,6 +359,36 @@ function buildBoards(ap) {
         else if (e[0] === 1) { const r = get(arr, e[1], e[2]); r.type = r.type || e[3]; r.rwy = r.rwy || e[4]; if (!r.act || Math.abs(r.act - e[5]) < 1800) r.act = Math.max(r.act || 0, e[5]); r.seen = 1; }
         else if (e[0] === 3) { const r = get(arr, e[1], e[2]); r.ga = Math.max(r.ga || 0, e[5]); r.gaRwy = e[4]; }
     }
+    // TBFM: an arrival's meter fix, runway and scheduled times; a departure's, when this airport's
+    // departures are metered to theirs. [callsign, from, to, type, fix, gate, runway, STA fix, ETA fix,
+    // STA runway, ETA runway, delay s, flags, centres]
+    const t0 = now();
+    for (const m of (st.MT && st.MT.flights) || []) {
+        const here = sameAp(m[2], id) ? arr : sameAp(m[1], id) ? dep : null;
+        if (!here) continue;
+        const when = m[9] || m[10] || m[7] || m[8];
+        if (!here.has(m[0]) && (here === dep || !when || when < t0 - 1800 || when > t0 + 5 * 3600)) continue;   // new rows only for arrivals due soon
+        const r = get(here, m[0], '');
+        r.mt = { fix: m[4], gate: m[5], rwy: m[6], sta: m[7], eta: m[8], staR: m[9], etaR: m[10], delay: m[11], flags: m[12], by: m[13] };
+        r.type = r.type || m[3];
+        if (here === arr) { r.from = r.from || m[1]; if (!r.eta) r.eta = m[9] || m[10]; r.plan = 1; wantName(m[1]); }
+    }
+    // TFDM, the tower's flight data: [callsign, airport, D|A, from, to, state, off-block, runway time,
+    // earliest runway time, taxi s, queue s, runway, fix, delay s, why, tmi]
+    for (const f of (st.NAS && st.NAS.tfdm && st.NAS.tfdm.flights) || []) {
+        if (!sameAp(f[1], id)) continue;
+        const here = f[2] === 'D' ? dep : arr;
+        if (!here.has(f[0]) && !(f[2] === 'D' && f[6] > t0 - 3600 && f[6] < t0 + 5 * 3600)) continue;
+        const r = get(here, f[0], '');
+        r.td = { state: f[5], obt: f[6], rwyT: f[7], earliest: f[8], taxi: f[9], queue: f[10], rwy: f[11], fix: f[12], delay: f[13], why: f[14], tmi: f[15] };
+        if (f[2] === 'D') { r.to = r.to || f[4]; if (!r.est) r.est = f[6]; r.plan = 1; wantName(f[4]); }
+        else { r.from = r.from || f[3]; if (!r.eta) r.eta = f[7]; }
+    }
+    // a ground stop's or delay program's slots: [element, callsign, from, to, controlled departure, controlled arrival, type, exempt]
+    for (const sl of (st.NAS && st.NAS.flow && st.NAS.flow.slots) || []) {
+        if (sameAp(sl[2], id) && dep.has(sl[1]) && sl[4] && !sl[7]) { const r = dep.get(sl[1]); r.slot = sl; if (!r.edct) r.edct = sl[4]; }
+        if (sameAp(sl[3], id) && arr.has(sl[1])) arr.get(sl[1]).slot = sl;
+    }
     const fin = {};
     for (const [rwy, list] of B.fin || []) for (const [hex, d, gs] of list) fin[hex] = { rwy, d, gs };
     for (const a of LIVE) {
@@ -390,7 +428,7 @@ function buildBoards(ap) {
     for (const r of arr.values()) {
         const a = r.live, g = a && ap && onGround(a, ap);
         if (a && !r.type) r.type = a.type;
-        let eta = r.eta;
+        let eta = (r.mt && (r.mt.staR || r.mt.etaR)) || r.eta;
         if (a && !g && a.gs > 60 && a.dist != null) { r.etaCalc = t + (fin[a.hex] ? fin[a.hex].d : a.dist * 1.15 + 4) / a.gs * 3600 + 60; if (!eta || fin[a.hex]) eta = r.etaCalc; }
         r.when = r.act || eta || r.ga || 0;
         r.fin = a ? fin[a.hex] : null;
@@ -399,6 +437,8 @@ function buildBoards(ap) {
         else if (!a) { if (!r.when || r.when < t - 25 * 60 || r.when > t + 5 * 3600) continue; }
         else if (!r.plan && !r.fin && !(a.dir & 1)) continue;
         r.status = arrStatus(r, a, g, ap, t);
+        const mn = meterNote(r);
+        if (mn && !r.status.past && !['final', 'rwy', 'taxi', 'ga', 'bad'].includes(r.status.cls)) r.status.sub = [r.status.sub, mn].filter(Boolean).join(' · ');
         arrs.push(r);
     }
     const byWhen = (x, y) => (x.when || 9e12) - (y.when || 9e12);
@@ -427,6 +467,17 @@ function depStatus(r, a, g, ap, t) {
         let sub = r.rwy ? `runway ${r.rwy}` : '';
         if (a && !g && a.dist != null && a.dist < 80) sub = `${fmtAlt(a.alt)} · ${Math.round(a.dist)} nm ${compass(Math.atan2(a.ex, a.ey) * 180 / Math.PI)}${a.rate > 300 ? ' · climbing' : ''}`;
         return { text: `Departed ${hhmm(r.act)}`, cls: t - r.act < 300 ? 'go' : 'done', sub, done: t - r.act >= 300, past: 1 };
+    }
+    const td = r.td;
+    if (td && !r.act && !(a && g)) {
+        const parts = [td.rwyT ? `runway ${hhmm(td.rwyT)}${td.rwy ? ' ' + td.rwy : ''}` : td.rwy ? `runway ${td.rwy}` : '',
+            td.queue >= 120 ? `queue ${Math.round(td.queue / 60)} min` : '', td.delay >= 60 ? `delay ${Math.round(td.delay / 60)} min${td.tmi ? ' (' + td.tmi + ')' : ''}` : ''].filter(Boolean);
+        if (/TAXI_OUT/.test(td.state)) return { text: 'Taxiing', cls: 'taxi', sub: parts.join(' · ') || tdState(td.state) };
+        if (td.state === 'AT_STAND' && td.obt && td.obt < t + 1800) return { text: 'At gate', cls: 'ok', sub: [r.gate ? `gate ${r.gate}` : '', ...parts].filter(Boolean).join(' · ') };
+        if (parts.length && !(r.edct && r.edct > t - 300)) {
+            const s = r.clr ? { text: 'Cleared', cls: 'ok' } : r.est && t > r.est + 15 * 60 ? { text: 'Delayed', cls: 'warn' } : r.est && r.est - t < 20 * 60 ? { text: 'Departing soon', cls: 'ok' } : { text: 'Scheduled', cls: 'sched' };
+            return { ...s, sub: parts.join(' · ') };
+        }
     }
     if (r.edct && r.edct > t - 300) return { text: `EDCT ${hhmm(r.edct)}`, cls: 'warn', sub: r.est ? `${Math.round((r.edct - r.est) / 60)} min delay program` : 'delay program' };
     if (r.clr) return { text: 'Cleared', cls: 'ok', sub: [r.sid, r.gate ? `gate ${r.gate}` : ''].filter(Boolean).join(' · ') || `at ${hhmm(r.clr)}` };
@@ -492,7 +543,9 @@ function timeCell(r, kind, t) {
         else if (r.clr) note = 'cleared';
     } else {
         if (r.act) note = 'landed';
-        else if (r.fin || (r.etaCalc && (!r.eta || r.live))) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : 'estimated'; }
+        else if (r.fin) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : 'estimated'; }
+        else if (r.mt && (r.mt.staR || r.mt.etaR)) { main = r.mt.staR || r.mt.etaR; note = r.mt.staR ? 'scheduled' : 'TBFM estimate'; }
+        else if (r.etaCalc && (!r.eta || r.live)) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : 'estimated'; }
         else if (r.eta) note = 'FAA estimate';
     }
     return `<td class="t">${main ? hhmm(main) : '—'}<small>${note}</small></td>`;
@@ -506,12 +559,12 @@ function renderBoards(ap, boards, t) {
     const dh = boards.deps.map((r, i) => {
         const prevDone = i > 0 && boards.deps[i - 1].status.past && !r.status.past;
         return `<tr ${rowAttrs(r, t)}${prevDone ? ' style="border-top:2px solid #3a4a6e"' : ''}>${timeCell(r, 'D', t)}${flightCell(r)}${apCell(r.to)}${typeCell(r)}`
-            + `<td class="hide-m">${esc(r.gate || '')}</td><td class="hide-s ac">${esc(r.rwy || '')}${r.sid ? `<span class="two">${esc(r.sid)}</span>` : ''}</td>${statusCell(r.status)}</tr>`;
+            + `<td class="hide-m">${esc(r.gate || '')}</td><td class="hide-s ac">${esc(r.rwy || (r.td && r.td.rwy) || '')}${r.sid || (r.td && r.td.fix) ? `<span class="two">${esc(r.sid || 'via ' + r.td.fix)}</span>` : ''}</td>${statusCell(r.status)}</tr>`;
     }).join('') || `<tr class="empty"><td colspan="7">${emptyText('departures')}</td></tr>`;
     const ah = boards.arrs.map((r, i) => {
         const prevDone = i > 0 && boards.arrs[i - 1].status.past && !r.status.past;
         return `<tr ${rowAttrs(r, t)}${prevDone ? ' style="border-top:2px solid #3a4a6e"' : ''}>${timeCell(r, 'A', t)}${flightCell(r)}${apCell(r.from)}${typeCell(r)}`
-            + `<td class="hide-m ac">${esc((!r.act && r.fin && r.fin.rwy) || r.rwy || '')}</td>${statusCell(r.status)}</tr>`;
+            + `<td class="hide-m ac">${esc((!r.act && r.fin && r.fin.rwy) || r.rwy || (!r.act && r.mt && r.mt.rwy) || (r.td && r.td.rwy) || '')}${!r.act && r.mt && r.mt.fix ? `<span class="two" title="TBFM meter fix">${esc(r.mt.fix)}</span>` : ''}</td>${statusCell(r.status)}</tr>`;
     }).join('') || `<tr class="empty"><td colspan="6">${emptyText('arrivals')}</td></tr>`;
     if (dh !== st.lastDep) { $('#dep-rows').innerHTML = dh; st.lastDep = dh; }
     if (ah !== st.lastArr) { $('#arr-rows').innerHTML = ah; st.lastArr = ah; }
@@ -667,7 +720,92 @@ function renderStatus(ap) {
     if (row && row[4]) h += `<p class="rvr">Runway visual range: ${esc(row[4])} ft</p>`;
     const edct = ((st.FL && st.FL.flights) || []).filter((f) => sameAp(f[3], st.id) && f[12] > now() - 300).length;
     if (edct) h += `<p><span class="chip D">${edct} flight${edct === 1 ? '' : 's'} with an EDCT</span></p>`;
-    box.innerHTML = h;
+    h += trafficManagement(ap);
+    if (box._html !== h) {   // rewritten only on a change, with any advisory the reader opened kept open
+        const open = new Set([...box.querySelectorAll('details[open] summary')].map((x) => x.textContent));
+        box.innerHTML = h; box._html = h;
+        for (const x of box.querySelectorAll('details summary')) if (open.has(x.textContent)) x.parentNode.open = true;
+    }
+}
+
+// what the FAA's traffic managers have in place for this airport: metering (TBFM), the tower's
+// configuration and restrictions (TFDM), ground stops, delay programs, restrictions, reroutes,
+// advisories and deicing (TFMS), from metering.json and nas.json
+function trafficManagement(ap) {
+    const id = st.id, t = now(), N = st.NAS, items = [];
+    if (!id || (!N && !st.MT)) return '';
+    const codes = id.length === 4 && id[0] === 'K' ? [id, id.slice(1)] : [id];
+    const names = (s) => codes.some((c) => new RegExp(`(^|[^A-Z0-9])${c}([^A-Z0-9]|$)`).test(s || ''));
+    const until = (x) => (x ? `until ${hhmm(x)}` : '');
+    const add = (cls, label, text, title) => items.push(`<li class="k-${cls}"${title ? ` title="${esc(title)}"` : ''}><b>${esc(label)}</b> ${esc(text)}</li>`);
+    // TBFM: is arrival metering on, and how many flights it has delayed
+    const mta = st.MT && Object.entries(st.MT.airports || {}).find(([k]) => sameAp(k, id));
+    const mfl = ((st.MT && st.MT.flights) || []).filter((m) => sameAp(m[2], id) && (m[9] || m[7]) > t);
+    if (mta && mta[1].metering.length) {
+        const late = mfl.filter((m) => m[11] >= 60), worst = Math.max(0, ...late.map((m) => m[11]));
+        add('meter', 'Arrival metering', `by ${mta[1].metering.join(', ')}${mfl.length ? ` · ${mfl.length} flights scheduled` : ''}${late.length ? ` · ${late.length} delayed, up to ${Math.round(worst / 60)} min` : ''}`,
+            mta[1].cfg ? `TBFM configuration ${mta[1].cfg}` : '');
+    } else if (mfl.length) add('meter', 'TBFM', `${mfl.length} arrivals scheduled, metering off`);
+    if (mta && mta[1].aar) add('meter', 'TBFM arrival rate', `${mta[1].aar} an hour`);
+    // TFDM: the tower's configuration, rates, demand, gridlock, closures
+    const tda = N && N.tfdm && Object.entries(N.tfdm.airports || {}).find(([k]) => sameAp(k, id));
+    if (tda) {
+        const a = tda[1];
+        if (a.cfg || a.aar || a.adr) add('cfg', 'Tower configuration', [a.cfg ? `${a.cfg}${a.cfg_t ? ' since ' + hhmm(a.cfg_t) : ''}` : '', a.aar ? `arrivals ${a.aar}/h` : '', a.adr ? `departures ${a.adr}/h` : ''].filter(Boolean).join(' · '),
+            Object.entries(a.arr_rwy || {}).map(([r, v]) => `arrivals ${r} ${v}/h`).concat(Object.entries(a.dep_rwy || {}).map(([r, v]) => `departures ${r} ${v}/h`)).join(', '));
+        const next = (a.demand || []).filter((d) => d[0] < t + 3600 && d[1] > t);
+        if (next.length) add('cfg', 'Demand next hour', `${next.reduce((n, d) => n + d[2], 0)} arrivals · ${next.reduce((n, d) => n + d[3], 0)} departures`);
+        if (a.gridlock && a.gridlock !== 'NO_PREDICTED_GRIDLOCK') add('bad', 'Gridlock', a.gridlock.toLowerCase().replace(/_/g, ' '));
+        for (const c of a.closures || []) add('bad', `Closed ${c[4] || ''}`.trim(), `${(c[5] || []).join(', ').replace(/_/g, ' ') || c[0]}${c[3] ? ' ' + until(c[3]) : ''}`);
+    }
+    if (!N) return items.length ? `<ul class="tmi">${items.join('')}</ul>` : '';
+    // ground stops and delay programs at this airport, with their numbers
+    for (const p of (N.flow && N.flow.programs) || []) {
+        if (!names(p.element)) continue;
+        const what = { GS: 'Ground stop', GDP: 'Delay program', AFP: 'Airspace flow program' }[p.kind] || p.kind;
+        add('bad', `${what}${p.state && p.state !== 'ACTUAL' ? ' (' + p.state.toLowerCase() + ')' : ''}`,
+            [until(p.end), p.affected != null ? `${p.affected} flights held` : '', p.delay_avg != null ? `average ${Math.round(p.delay_avg)} min` : '', p.delay_max != null ? `longest ${Math.round(p.delay_max)} min` : ''].filter(Boolean).join(' · '));
+    }
+    // the tower's restrictions: APREQs, miles in trail, programs elsewhere that hold its departures
+    const tdr = N.tfdm && Object.entries(N.tfdm.restrictions || {}).find(([k]) => sameAp(k, id));
+    // (alike ones together: a tower can have a few dozen APREQs to one airport)
+    const groups = new Map();
+    for (const r of (tdr ? tdr[1] : [])) {
+        const v = r.mit ? `${r.mit} miles in trail` : r.minit ? `${r.minit} min in trail` : '';
+        const k = [r.type, r.element, v, r.restriction, r.type === 'GS' || r.type === 'GDP' ? r.name : ''].join('|');
+        const g = groups.get(k) || { r, v, n: 0, names: new Set(), end: 0, ufn: false };
+        g.n++; g.names.add(r.name); g.ufn = g.ufn || r.ufn; g.end = Math.max(g.end, r.end || 0);
+        groups.set(k, g);
+    }
+    for (const { r, v, n, names: nm, end, ufn } of groups.values()) {
+        const label = r.type === 'GS' ? 'Ground stop elsewhere' : r.type === 'GDP' ? 'Delay program elsewhere' : r.type === 'APREQ' ? 'Call for release' : r.type;
+        const what = r.type === 'GS' || r.type === 'GDP' ? r.name : r.element ? `to ${r.element}` : r.name;
+        add('warn', label, [what, n > 1 ? `${n} programs` : '', v, r.restriction.toLowerCase(), ufn ? 'until further notice' : until(end)].filter(Boolean).join(' · '),
+            [[...nm].sort().join(', '), r.reason, r.by ? `requested by ${r.by}` : ''].filter(Boolean).join(' · '));
+    }
+    // restrictions TFMS has naming this airport
+    for (const r of (N.flow && N.flow.restrictions) || []) {
+        if (!names(r.airports) && !names(r.elements)) continue;
+        if (r.start > t + 3 * 3600) continue;
+        const v = r.cat === 'MIT' ? `${r.value} miles in trail` : r.cat === 'MINIT' ? `${r.value} min in trail` : r.cat;
+        add('warn', v, `${r.type.toLowerCase()} ${r.elements}${r.airports && r.airports !== r.elements && r.airports !== 'ALL' ? ' to ' + r.airports : ''} · ${r.start > t ? 'from ' + hhmm(r.start) + ' ' : ''}${until(r.stop)}`,
+            [r.reason, r.qualifier !== 'NONE' ? r.qualifier : '', `by ${r.facility}`, r.remarks].filter(Boolean).join(' · '));
+    }
+    for (const r of (N.flow && N.flow.reroutes) || []) {
+        if (!(r.routes || []).some((x) => names(x[0]) || names(x[1])) && !names(r.name)) continue;
+        add('warn', 'Reroute', `${r.name}${r.end ? ' · ' + until(r.end) : ''}`, [r.reason, r.traffic].filter(Boolean).join(' · '));
+    }
+    for (const [k, d] of Object.entries((N.flow && N.flow.deicing) || {})) {
+        if (!names(k)) continue;
+        add('cfg', 'Deicing', { 0: 'ended', 1: 'expected', 2: 'in progress' }[d[0]] || `status ${d[0]}`, d[2]);
+    }
+    for (const a of (N.flow && N.flow.advisories) || []) {
+        if (!names(a.title) || t - a.sent > 6 * 3600) continue;
+        items.push(`<li class="k-adv"><details><summary>${esc(hhmm(a.sent))} ${esc(a.title.replace(/^ATCSCC ADVZY /, 'Advisory '))}</summary><pre>${esc(a.text)}</pre></details></li>`);
+    }
+    const hb = Object.entries(N.holdbars || {}).find(([k]) => sameAp(k, id));
+    if (hb) { const n = Object.values(hb[1]).reduce((x, l) => x + l.length, 0); add('cfg', 'Runway status lights', `${n} hold bar${n === 1 ? '' : 's'} lit`, 'Runway safety logic hold bars lit now (ASDE-X)'); }
+    return items.length ? `<ul class="tmi">${items.join('')}</ul>` : '<p class="muted tmi-none">No traffic management in place</p>';
 }
 
 function renderTimeline(boards, t) {
@@ -714,6 +852,18 @@ function ago(sec) {
     const m = Math.max(0, Math.round(sec / 60));
     return m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${pad(m % 60)} min ago`;
 }
+// TBFM's metering of an arrival, in a few words: "BRDJE +3 min", or on time
+function meterNote(r) {
+    const m = r.mt;
+    if (!m || r.act || !m.fix || (!m.sta && !m.staR)) return '';
+    const d = m.delay;
+    return `meter ${m.fix}${d == null ? '' : d >= 60 ? ` +${Math.round(d / 60)} min` : ' on time'}${/F/.test(m.flags) ? ' · frozen' : ''}`;
+}
+const TD_STATE = { SCHEDULED: 'Scheduled', AT_STAND: 'At the gate', RAMP_TAXI_OUT: 'Taxiing out (ramp)', AMA_TAXI_OUT: 'Taxiing out',
+    RAMP_TAXI_IN: 'Taxiing in (ramp)', AMA_TAXI_IN: 'Taxiing in', EN_ROUTE: 'En route', IN_QUEUE: 'In the departure queue' };
+const tdState = (s) => TD_STATE[s] || (s ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : '');
+const minutes = (sec) => (sec == null ? '' : sec < 90 ? `${Math.round(sec)} s` : `${Math.round(sec / 60)} min`);
+
 function renderGround(ap, boards) {
     const box = $('#ground');
     if (!ap) { box.innerHTML = ''; return; }
@@ -751,9 +901,11 @@ function renderSelected(ap, boards, t) {
     if (!st.sel) { card.hidden = true; return; }
     const hex = st.sel.startsWith('key:') ? '' : st.sel, key = st.sel.startsWith('key:') ? st.sel.slice(4) : '';
     const a = hex ? liveByHex(hex) : null;
-    const d = boards.deps.find((r) => (hex && (r.hex === hex || (r.live && r.live.hex === hex))) || (key && r.cs === key));
-    const r = [...boards.arrs, ...(boards.parked || [])].find((x) => (hex && (x.hex === hex || (x.live && x.live.hex === hex))) || (key && x.cs === key));
-    const cs = (a && a.flight) || (d && d.cs) || (r && r.cs) || hex;
+    const same = (x) => (hex && (x.hex === hex || (x.live && x.live.hex === hex))) || (key && x.cs === key);
+    const keyed = (x) => st.selKey && x.cs === st.selKey && same(x) || (st.selKey && !hex && x.cs === st.selKey);
+    let d = boards.deps.find(keyed), r = [...boards.arrs, ...(boards.parked || [])].find(keyed);
+    if (!d && !r) { d = boards.deps.find(same); r = [...boards.arrs, ...(boards.parked || [])].find(same); }
+    const cs = (st.selKey && [d, r].some((x) => x && x.cs === st.selKey) ? st.selKey : '') || (a && a.flight) || (d && d.cs) || (r && r.cs) || hex;
     if (!cs) { card.hidden = true; return; }
     card.hidden = false;
     const al = airline(cs);
@@ -778,6 +930,27 @@ function renderSelected(ap, boards, t) {
         if (a.src === 'FAA') rows.push(['Seen by', `the FAA's surface radar${/^faa-/.test(a.hex) ? '' : ` · ${a.hex}`}${a.seen > 5 ? ` · ${Math.round(a.seen)} s ago` : ''}`]);
         else rows.push(['Address', `${a.hex}${a.src ? ' · ' + a.src : ''}${a.seen > 5 ? ` · seen ${Math.round(a.seen)} s ago` : ''}`]);
     }
+    const m = (r && r.mt) || (d && d.mt);
+    if (m && (m.sta || m.staR || m.eta || m.etaR)) {
+        rows.push([d && !r ? `Metering at ${d.to || 'arrival'} (TBFM)` : 'Metering (TBFM)', [m.fix ? `${m.fix}${m.sta ? ' ' + hhmm(m.sta) : m.eta ? ' est. ' + hhmm(m.eta) : ''}` : '',
+            m.delay != null ? (m.delay >= 60 ? `${Math.round(m.delay / 60)} min delay` : 'no delay') : '', /F/.test(m.flags) ? 'frozen' : '', /S/.test(m.flags) ? 'suspended' : ''].filter(Boolean).join(' · ')]);
+        if (m.staR || m.etaR) rows.push(['Runway (TBFM)', `${m.rwy || '?'} · ${m.staR ? 'scheduled ' + hhmm(m.staR) : ''}${m.etaR ? (m.staR ? ', ' : '') + 'estimated ' + hhmm(m.etaR) : ''}`]);
+        if (m.gate && r && !d) rows.push(['Arrival gate (TBFM)', m.gate.replace(/_/g, ' ').toLowerCase()]);
+    }
+    const td = (d && d.td) || (r && r.td);
+    if (td) {
+        rows.push(['Tower (TFDM)', [tdState(td.state), td.rwy ? `runway ${td.rwy}` : '', td.fix ? (d ? 'via ' : 'from ') + td.fix : ''].filter(Boolean).join(' · ')]);
+        if (td.obt && d) rows.push(['Off the gate', hhmm(td.obt)]);
+        if (td.rwyT) rows.push([d ? 'Takes off (TFDM)' : 'Lands (TFDM)', `${hhmm(td.rwyT)}${td.earliest && td.earliest !== td.rwyT ? ` · earliest ${hhmm(td.earliest)}` : ''}`]);
+        if (td.taxi != null || td.queue) rows.push([d ? 'Taxi out' : 'Taxi in', [minutes(td.taxi), td.queue ? `${minutes(td.queue)} in the queue` : ''].filter(Boolean).join(' · ')]);
+        if (td.delay) rows.push(['Delay (TFDM)', [minutes(td.delay), td.tmi, td.why].filter(Boolean).join(' · ')]);
+    }
+    const sl = (d && d.slot) || (r && r.slot);
+    if (sl) rows.push([sl[6] === 'GS' ? 'Ground stop slot' : 'Program slot', `${sl[0]}: off ${hhmm(sl[4])}, arrives ${hhmm(sl[5])}`]);
+    const fca = st.NAS && st.NAS.flow && st.NAS.flow.captured && st.NAS.flow.captured[cs];
+    if (fca) rows.push(['Flow constrained areas', Object.entries(fca).map(([n, v]) => `${n}${v[0] ? ' ' + hhmm(v[0]) : ''}`).join(', ')]);
+    const amd = st.NAS && st.NAS.flow && st.NAS.flow.amendments && st.NAS.flow.amendments[cs];
+    if (amd) rows.push(['Reroute amendment', `${amd.status.toLowerCase()} · ${amd.route}`]);
     if (!a && !d && r && r.act && (boards.parked || []).includes(r)) rows.push(['On the ground', `probably: landed ${hhmm(r.act)}${r.rwy ? ' on ' + r.rwy : ''}, ${ago(now() - r.act)}, and not seen leaving`]);
     const s = (d && d.status) || (r && r.status);
     $('#sel').innerHTML = `<div class="big"><span class="fl">${al && al.name ? `<span class="al" style="background:${al.col}">${al.code}</span>` : ''}${esc(cs)}</span>${s ? `<span class="pill ${s.cls}">${esc(s.text)}</span>` : ''}</div>`
@@ -793,6 +966,8 @@ function renderFoot() {
     else parts.push(st.noFL ? 'no FAA SWIM data (extras service)' : 'loading the FAA data');
     if (LIVE.some((a) => a.src === 'FAA')) parts.push('aircraft in teal: the FAA\'s surface radar');
     if (st.FAA) parts.push('FAA airport status');
+    if (st.MT && (st.MT.flights || []).length) parts.push('metering: TBFM');
+    if (st.NAS && st.NAS.tfdm && (st.NAS.tfdm.flights || []).some((f) => sameAp(f[1], st.id))) parts.push('tower flight data: TFDM');
     $('#foot').innerHTML = `${esc(parts.join(' · '))}. Times are ${st.utc ? 'UTC' : 'local to this browser'}. <a href="./">Map</a> · <a href="classic.html">Classic map</a>`;
 }
 
@@ -836,4 +1011,5 @@ function clocks() {
     render();
     startMap().then(() => { setInterval(poll, 1000); poll(); }, (e) => { console.error(e); $('#mapmsg').textContent = 'This browser could not start the WebAssembly map'; });
     pollFaa(); setInterval(pollFaa, 300000);
+    pollNas(); setInterval(pollNas, 30000);
 })();
