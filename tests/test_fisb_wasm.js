@@ -101,7 +101,7 @@ async function main() {
     const pages = [];
     const env = { fetch(id, p, n) { requests.push([id, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, post(id, p, n) { posts.push(id); }, store(p, n) { stored.push(Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()); }, log() {}, cursor() {}, page(k, p, n) { pages.push([k, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, open() {} };
     ({ instance: { exports: X } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env }));
-    const cfg = Buffer.from(`fisb=1\nroutes=http://routes.test/routeset\nroutes_on=1\nfisb_stations=fisb_stations.js\naero=aero.bin\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0&v=2&dk=0\n`);
+    const cfg = Buffer.from(`fisb=1\nroutes=http://routes.test/routeset\nroutes_on=1\nfisb_stations=fisb_stations.js\naero=aero.bin\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0&v=2&dk=0&fw=481\n`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length); X.resize(W, H, 1);
     let t = 1000;

@@ -36,13 +36,15 @@ static void settings_save(void) {
 }
 
 /* v=2 marks settings saved since the map turned dark by default: an older
- * dk=0 was only the old default, so it is not kept */
+ * dk=0 was only the old default, so it is not kept. Settings without v are
+ * from before v=2 and get the layers added since; none at all is a first visit. */
 static void settings_load(const char *s) {
-    int dk = -1, ver = 1;
+    int dk = -1, ver = 1, any = 0;
     while (*s) {
         char k[4] = ""; int n = 0;
         while (*s && *s != '=' && *s != '&') { if (n < 3) k[n++] = *s; s++; }
         k[n] = 0;
+        if (n) any = 1;
         if (seq(k, "ba") && *s == '=') {   /* the board's pinned airport */
             s++; int m = 0;
             while (*s && *s != '&') { if (m < 8) bd_pin_id[m++] = *s; s++; }
@@ -103,6 +105,7 @@ static void settings_load(const char *s) {
         else if (seq(k, "lc")) col_hide = (u32)i & 0x7fe;   /* 11 columns, not the callsign */
         else if (seq(k, "lad")) { list_ap_dir = i & (LA_ARR | LA_DEP); if (list_ap_dir) scpy(list_ap_id, bd_pin_id, sizeof(list_ap_id)); }
     }
+    if (!any) return;   /* a first visit: the defaults as they are, not settings from before the versions below */
     if (dk >= 0 && (ver >= 2 || dk)) dark_map = !!dk;
     if (ver < 3) map_layers |= ML_NEW_V3;   /* layers added since: on */
     if (ver < 4) cluster_on = 0;

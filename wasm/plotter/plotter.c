@@ -80,7 +80,7 @@ static u32 follow_addr;      /* page URL icao=: select and centre once it has a 
 /* ---- range rings and receiver -------------------------------------------- */
 #define RING_PTS 181
 #define NRINGS 5
-static int ring_step = 50;   /* nm between range rings, 0: none (Options) */
+static int ring_step = 100;   /* nm between range rings, 0: none (Options) */
 static double ring_nm[NRINGS];   /* ring_step in the distance unit, as nm */
 static double ring_xy[NRINGS][RING_PTS][2];
 

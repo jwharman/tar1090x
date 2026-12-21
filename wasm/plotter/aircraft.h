@@ -65,7 +65,7 @@ static int lead_s;   /* lead lines: seconds ahead along the track, 0 off */
 #define HALO (dark_map ? RGB(20, 22, 30) : RGB(255, 255, 255))
 /* aircraft label fields (Options panel) */
 enum { LF_CALLSIGN = 1, LF_REG = 2, LF_TYPE = 4, LF_ROUTE = 8, LF_ALT = 16, LF_SPEED = 32, LF_VS = 64, LF_HDG = 128, LF_SQUAWK = 256 };
-#define LF_DEFAULT (LF_CALLSIGN | LF_ALT | LF_SPEED)
+#define LF_DEFAULT (LF_CALLSIGN | LF_TYPE | LF_ROUTE | LF_ALT | LF_SPEED)
 static u32 label_fields = LF_DEFAULT;
 static const char *route_of(const ac_t *a);   /* routes.h */
 #define C_TISB RGB(225, 30, 125)    /* outline for TIS-B targets */

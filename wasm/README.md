@@ -236,8 +236,8 @@ up to about the last 8 hours) and messages a second (live, since the page opened
 
 ## Coverage outline, airspace and runways
 
-Options > **Map** has these overlays, all on by default except the range by
-altitude band:
+Options > **Map** has these overlays. Airspace, runways and the FAA layers are
+on by default; the others are off until chosen:
 
 - **Coverage outline (24 h)**: readsb's `data/outline.json` (the furthest
   position heard in each direction over the last day), drawn in orange with a
@@ -591,8 +591,8 @@ column you hide goes back to sorting by callsign.
 - when labels show: automatically from zoom 8.5, always, or never;
 - the label fields: callsign, registration, type (first line), altitude, speed,
   vertical rate (shown when climbing or descending), track, squawk (second line)
-  and route (third line);
-- whether to look up flight routes;
+  and route (third line); callsign, type, altitude, speed and route by default;
+- whether to look up flight routes (off by default);
 - how much trail history to load when the page opens: off, 30 minutes, 1 hour
   (default) or 2 hours.
 
@@ -609,7 +609,8 @@ the two). The bridge first replays the uplinks it has cached (an hour by
 default), so the weather shows as soon as the page opens. Station and navaid
 positions come from `fisb_stations.js`.
 
-The second column of Options chooses what is drawn:
+The second column of Options chooses what is drawn (METAR / TAF stations,
+PIREPs and ground stations by default):
 
 - **METAR / TAF stations**: a dot coloured by flight category (VFR green, MVFR
   blue, IFR red, LIFR magenta, grey when unknown); a small grey dot for a TAF
@@ -678,7 +679,7 @@ shows the tooltip (see Phones and touch screens).
 ## Range rings
 
 **Range rings** in Options sets the distance between the five rings around the
-receiver: every 10, 25, 50 (the default) or 100 nm (or km or miles, with that
+receiver: every 10, 25, 50 or 100 (the default) nm (or km or miles, with that
 distance unit), or off. The choice is kept in the browser.
 
 ## Dark map
@@ -710,9 +711,10 @@ installed for this.
 
 Routes come from the same service the classic map uses, `routeApiUrl` in
 `config.js` (by default `https://adsb.im/api/0/routeset`; `http://` is used when
-the page itself is on `http://`, as the classic map does). `useRouteAPI = true`
-in `config.js` turns lookups on by default; Options can turn them on or off per
-browser. Callsigns of aircraft with positions are sent with their positions, at
+the page itself is on `http://`, as the classic map does). Lookups are off by
+default; `PlotterRouteLookup = true` in `config.js` turns them on by default
+(the classic map's `useRouteAPI` does not), and Options can turn them on or off
+per browser. Callsigns of aircraft with positions are sent with their positions, at
 most 100 in one request and one request every 30 seconds, as the service asks.
 Answers are kept for 6 hours (30 minutes when the route is unknown) and shown
 as ICAO codes, for example `KOKC - KDFW`. Set `routeApiUrl = ""` in `config.js`

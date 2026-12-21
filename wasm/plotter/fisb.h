@@ -16,7 +16,7 @@ static double fb_wall(void) { return wall_epoch + now_ms; }
 
 /* map layers, Options; FL_DEFAULT is what a new visitor sees */
 enum { FL_RADAR = 1, FL_LIGHTNING = 2, FL_CLOUDS = 4, FL_ICING = 8, FL_TURB = 16, FL_METAR = 32, FL_PIREP = 64, FL_AREAS = 128, FL_STATIONS = 256 };
-#define FL_DEFAULT (FL_RADAR | FL_METAR | FL_PIREP | FL_AREAS | FL_STATIONS)
+#define FL_DEFAULT (FL_METAR | FL_PIREP | FL_STATIONS)
 static u32 fisb_layers = FL_DEFAULT;
 static int fisb_alt = 8000;         /* icing and turbulence level */
 static int fisb_dirty;              /* something drawn changed */

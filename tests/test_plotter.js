@@ -470,4 +470,34 @@ async function featuresTest() {
     console.log(`feature tests passed (${pts} history points, ${posts.length} route requests)`);
 }
 
-main().then(osmTest).then(featuresTest).catch((e) => { console.error(e); process.exit(1); });
+// a first visit: no saved settings and no route lookups in config.js
+async function defaultsTest() {
+    let X;
+    const stored = [];
+    const str = (p, n) => Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString('latin1');
+    const env = { fetch() {}, log() {}, cursor() {}, page() {}, open() {}, post() {}, store(p, n) { stored.push(str(p, n)); } };
+    ({ instance: { exports: X } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env }));
+    const cfg = Buffer.from('basemap=basemap.bin\nroutes=http://routes.test/routeset\nsettings=\n');
+    new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
+    X.init(cfg.length); X.resize(1000, 700, 1); X.frame(16);
+    X.key(66); X.key(66); X.frame(32);   // TIS-B off and on again: the settings are saved, as they were
+    const s = Object.fromEntries(stored.at(-1).split('&').map((kv) => kv.split('=')));
+    const want = {
+        lb: '-1',                 // labels automatic, by zoom
+        lf: String(1 | 4 | 8 | 16 | 32),   // callsign, type, route, altitude, speed
+        rt: '0',                  // no route lookups
+        hm: '60',                 // an hour of trails at page load
+        dk: '1',                  // dark map
+        ov: String(2 | 4 | 128 | 256 | 512),   // airspace, runways, FAA TFRs and delays, approach radar, TFMS positions
+        rr: '100', ld: '0',       // range rings every 100 nm, no lead lines
+        fw: String(32 | 64 | 256), fa: '8000',   // METAR / TAF stations, PIREPs, ground stations; icing level 8,000 ft
+        fl: '0', fs: '7', fm: '0', hi: '1', cl: '0',   // all altitudes and sources, interesting aircraft marked, no grouping
+        al: '3',                  // emergency squawks and the watch list, no browser notifications
+        ua: '0', us: '0', ud: '0', // feet, knots, nautical miles
+    };
+    for (const [k, v] of Object.entries(want)) assert.strictEqual(s[k], v, `default ${k}: ${stored.at(-1)}`);
+    assert.ok(!('lc' in s), 'every list column shown');
+    console.log('default settings tests passed');
+}
+
+main().then(osmTest).then(featuresTest).then(defaultsTest).catch((e) => { console.error(e); process.exit(1); });

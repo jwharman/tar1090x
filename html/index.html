@@ -70,7 +70,7 @@ let databaseFolder = "db2";
     const fisbStations =
         'fisb_stations.js';
     const cfg = new TextEncoder().encode(`basemap=basemap.bin\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
-        + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n`
+        + `routes=${routes}\nroutes_on=${typeof PlotterRouteLookup !== 'undefined' && PlotterRouteLookup ? 1 : 0}\nsettings=${saved}\n`
         + `fisb=${fisbUrl ? 1 : 0}\nfisb_stations=${fisbStations}\naero=aero.bin\nobstacles=obstacles.bin\nepoch=${Date.now() - performance.now()}\n${view}${select}${airport}`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);

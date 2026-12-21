@@ -68,7 +68,7 @@ async function run() {
             else deliver(id, null, 404);
         }
     };
-    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nsettings=v=3&dk=0&ls=0&al=7&cl=1\n');
+    const cfg = Buffer.from('basemap=basemap.bin\ndb=db-test\nchunks=chunks\naero=aero.bin\nsettings=v=3&dk=0&ls=0&al=7&cl=1&ov=1015\n');
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length);
     X.resize(W, H, 1);

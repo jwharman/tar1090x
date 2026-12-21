@@ -4,7 +4,7 @@
  * from FAA and OurAirports data) and FAA obstacles (html/obstacles.bin). */
 
 enum { ML_OUTLINE = 1, ML_AIRSPACE = 2, ML_RUNWAYS = 4, ML_BANDS = 8, ML_RELIEF = 16, ML_OBST = 32, ML_AGG = 64, ML_TFR = 128, ML_TAIS = 256, ML_TFMS = 512, ML_ALL = 1023 };
-#define ML_DEFAULT (ML_OUTLINE | ML_AIRSPACE | ML_RUNWAYS | ML_RELIEF | ML_OBST | ML_AGG | ML_TFR | ML_TAIS | ML_TFMS)
+#define ML_DEFAULT (ML_AIRSPACE | ML_RUNWAYS | ML_TFR | ML_TAIS | ML_TFMS)
 #define ML_NEW_V3 (ML_RELIEF | ML_OBST | ML_AGG)   /* layers added after settings v=2: on for older saved settings */
 static u32 map_layers = ML_DEFAULT;   /* Options > Map */
 

@@ -7,7 +7,7 @@
  */
 
 static char routes_url[128];    /* config routes=; empty: no lookups */
-static int routes_on = 1;       /* setting */
+static int routes_on;           /* setting: off unless chosen (or the page's config turns it on) */
 enum { RT_EMPTY, RT_TODO, RT_ASKED, RT_DONE };
 typedef struct { char cs[10]; char route[40]; u8 state; double next_ms; } route_t;
 #define ROUTES 2048
