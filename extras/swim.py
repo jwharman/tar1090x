@@ -301,8 +301,12 @@ class Swim(NasMixin):
         return False
 
     def keep_sample(self, kind, body):
+        """the first five messages of a kind, kept in the samples folder; body may be a function
+        giving the text, made only when it is kept"""
         if not self.samples or self.saved.get(kind, 0) >= 5:
             return
+        if callable(body):
+            body = body()
         self.saved[kind] = self.saved.get(kind, 0) + 1
         try:
             os.makedirs(self.samples, exist_ok=True)
@@ -859,8 +863,8 @@ class Swim(NasMixin):
             w[where] = w.get(where, 0) + 1
         if not body.strip() or kind in ("Heartbeat", "hb-hb"):
             return
-        self.keep_sample(name.lower() + "_" + re.sub(r"[^A-Za-z0-9_.-]", "_", kind)[:60],
-                         "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + body)
+        self.keep_sample(name.lower() + "_" + re.sub(r"[^A-Za-z0-9_.-]", "_", kind)[:60],   # the properties read only for a sample kept
+                         lambda: "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + body)
 
     # ---- TBFM: time-based metering ------------------------------------------------------------
     # The points TBFM gives times at, in the order a delay is read from: the meter fix (sfx, the
