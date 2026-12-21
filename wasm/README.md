@@ -805,6 +805,7 @@ node tests/test_plotter.js                                   # synthetic data, n
 node tests/test_fisb_wasm.js                                 # FIS-B decoder against fisb.js, layers, dark map, weather tied to aircraft
 node tests/test_plotter_extras.js                            # outline, statistics, alerts, Find, filters, units, URL, replay, runways, touch, phone
 node tests/test_plotter_insights.js                          # arrivals board, bands, obstacles, Seen today, comparison, profile, grouping
+node tests/test_board.js                                     # the airport board page: reading the ATIS
 python3 tests/test_extras.py                                 # the extras service: range, seen, compare, alerts
 node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG
 ```

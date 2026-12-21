@@ -979,9 +979,11 @@ class Swim(NasMixin):
             for rd in (r for r in root.iter() if local(r.tag) == "runwayData"):
                 rid = text(rd, "numericRunwayID") + text(rd, "runwaySubID")
                 vals = [text(rd, k) for k in ("touchdownVisualRange", "midpointVisualRange", "rolloutVisualRange")]
-                vals = [int(v) * 100 for v in vals if v.isdigit()]
+                vals = [int(v) * 100 for v in vals if v.isdigit() and int(v) > 0]   # 0 is a sensor with no reading
                 if rid and vals:
                     rw[rid] = min(vals)    # hundreds of feet; 6,000 means 6,000 ft or more
+                elif rid:
+                    rw[rid] = 6000         # no reading now: an older low one is no longer true
             with self.lock:
                 old = self.rvr.get(ap, ({}, 0))[0]
                 old.update(rw)

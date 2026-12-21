@@ -130,6 +130,10 @@ aps_out = {a[0]: a for a in s.snapshot()["airports"]}
 k = aps_out["KOKC"]
 assert k[1] == "B" and k[3].startswith("OKC ATIS INFO B 0552Z. 23003KT 10SM"), k
 assert k[4] == "17R 1800", "only runways below 6,000 ft: " + repr(k)
+# a reading of 0 is a sensor with nothing to report, not fog: it is not shown, and ends the older low one
+s.stdds(read("rvr.xml").replace("<touchdownVisualRange>18<", "<touchdownVisualRange>0<").replace("<rolloutVisualRange>60<", "<rolloutVisualRange>0<", 1), {"mex": "APDS", "msgType": "RR"})
+assert not [a for a in s.snapshot()["airports"] if a[0] == "KOKC" and a[4]], s.snapshot()["airports"]
+s.stdds(read("rvr.xml"), {"mex": "APDS", "msgType": "RR"})
 assert not any(e[2] == "" for e in s.snapshot()["events"]), "the ATIS is not a departure"
 
 # a cancelled flight is not coming

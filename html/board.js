@@ -263,8 +263,11 @@ function surface(a, ap) {
 }
 
 // ---- the ATIS ------------------------------------------------------------------------
-function parseAtis(txt, ap) {
+function parseAtis(all, ap) {
     const o = {};
+    // An airport with an arrival and a departure ATIS sends both, two spaces apart, each with the same
+    // weather: the weather is read from the first that has any, the runways in use from both.
+    const txt = all.split('  ').find((x) => /KT\b|\bA\d{4}\b/.test(x)) || all;
     let m = /\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b/.exec(txt);
     if (m) o.wind = { dir: m[1] === 'VRB' ? null : +m[1], spd: +m[2], gust: m[3] ? +m[3] : 0 };
     else if (/\b00000KT\b/.test(txt)) o.wind = { dir: null, spd: 0, gust: 0 };
@@ -291,7 +294,7 @@ function parseAtis(txt, ap) {
     // runways in use: sentences about landing, approaches or departures; only runway names of this airport
     const names = new Set(); for (const r of ap ? ap.rw : []) { names.add(r[0]); names.add(r[1]); }
     const arr = new Set(), dep = new Set(), closed = new Set();
-    for (const sentence of txt.split(/\.\s+|\.\.\./)) {
+    for (const sentence of all.split(/\.\s+|\.\.\./)) {
         if (!/RWY|RY\b|RUNWAY/.test(sentence) || /FREQ/.test(sentence)) continue;
         const toks = [...sentence.matchAll(/\b(0?[1-9]|[12]\d|3[0-6])([LRC]?)\b/g)].map((x) => (x[1].length === 1 ? `0${x[1]}` : x[1]) + x[2]).filter((t) => names.has(t) || names.has(t.replace(/^0/, '')));
         const fix = (t) => (names.has(t) ? t : t.replace(/^0/, ''));
