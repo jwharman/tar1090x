@@ -1571,7 +1571,7 @@ const char *state_debug(void) {
     sb_s(&b, " div=");
     { int nd = 0; for (int i = 0; i < nac; i++) if (swim_diverted(&acs[i])) { if (nd++) sb_c(&b, ','); sb_s(&b, acs[i].flight); } }
     sb_s(&b, " evs=");
-    for (int i = 0, nl = 0; i < apev_n && nl < 16; i++) { const apev_t *e = &apevs[i]; if (e->t < 0) continue; if (nl++) sb_c(&b, ','); sb_s(&b, e->flight); sb_c(&b, ':'); sb_c(&b, e->kind == 1 ? 'A' : e->kind == 2 ? 'D' : 'G'); sb_s(&b, ev_runway(e)); sb_c(&b, '@'); sb_s(&b, e->ap < nairport ? airports[e->ap].id : "?"); if (e->src) sb_c(&b, '*'); }
+    for (int i = 0, nl = 0; i < apev_n && nl < 24; i++) { const apev_t *e = &apevs[i]; if (e->t < 0) continue; if (nl++) sb_c(&b, ','); sb_s(&b, e->flight); sb_c(&b, ':'); sb_c(&b, e->kind == 1 ? 'A' : e->kind == 2 ? 'D' : 'G'); sb_s(&b, ev_runway(e)); sb_c(&b, '@'); sb_s(&b, e->ap < nairport ? airports[e->ap].id : "?"); if (e->src) sb_c(&b, '*'); }
     sb_s(&b, " z="); sb_f(&b, V.z, 2); sb_s(&b, " board="); sb_i(&b, show_board); sb_c(&b, '/'); sb_i(&b, bd_nrows);
     sb_s(&b, " bq="); sb_s(&b, bd_q); sb_s(&b, " pin="); sb_s(&b, bd_pin_id);
     { u16 tmp[16]; sb_s(&b, " due="); sb_i(&b, bd_pin >= 0 ? swim_expected((u32)bd_pin, json_now, tmp, 16) : 0); }

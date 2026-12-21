@@ -161,6 +161,10 @@ static void ap_check(rp_id *r, u32 k) {
                 if (ax * ax + ay * ay > 13.0 * 13.0) continue;
                 float agl = p->alt < 0 ? 0 : p->alt - a->elev;
                 if (agl > 4500 || agl < -300) continue;
+                /* the runway end each matches best (the least off its centre line), so an
+                 * aircraft between parallel runways goes on the one it is lined up with */
+                int fw = -1, aw = -1, dw = -1, fe = 0, ae = 0, de = 0;
+                double foff = 1e9, aoff = 1e9, doff = 1e9;
                 for (u32 w = 0; w < a->nr; w++) {
                     rwy_t *rw = &rwys[ap_rwys[a->r0 + w]];
                     double ex = (rw->lon2 - rw->lon1) * 60 * cl, ey = (rw->lat2 - rw->lat1) * 60, len = sqrt_(ex * ex + ey * ey);
@@ -178,11 +182,8 @@ static void ap_check(rp_id *r, u32 k) {
                          * climb of 1,000 ft/nm plus 1,200 ft; aircraft start turning
                          * after a few miles, so the lateral limit widens with distance. */
                         double before = -along, past = along - len;
-                        if (len >= 0.66 && align >= 0.94 && before > 0.3 && before < 6 && lat_off < 0.8 && agl < 1500 && p->alt >= 0) {
-                            if (!r->fin_on || r->fin_ap != ai || r->fin_rwy != ap_rwys[a->r0 + w] || r->fin_end != end) {
-                                r->fin_ap = (u16)ai; r->fin_rwy = (u16)ap_rwys[a->r0 + w]; r->fin_end = (u8)end; r->fin_min = agl;
-                            }
-                            r->fin_on = 1; r->fin_t = p->t; r->fin_min = MIN(r->fin_min, agl);
+                        if (len >= 0.66 && align >= 0.94 && before > 0.3 && before < 6 && lat_off < 0.8 && agl < 1500 && p->alt >= 0 && lat_off < foff) {
+                            foff = lat_off; fw = (int)ap_rwys[a->r0 + w]; fe = end;
                         }
                         /* the wider limits only at runways of 4,000 ft and longer: small strips
                          * keep close-in limits, so low flying near them is not taken for traffic */
@@ -190,16 +191,26 @@ static void ap_check(rp_id *r, u32 k) {
                         double arr_out = big ? 10 : 3.5, dep_out = big ? 8 : 3;
                         if ((rate < -250 || landing) && along > -arr_out && along < len
                             && lat_off < 0.6 + MAX(0, before - 2) * 0.08
-                            && agl < (big ? 800 + MAX(0, before) * 318 : 1100))
-                            apev_add(r, (u16)ai, (u16)ap_rwys[a->r0 + w], (u8)end, 1, rp_base + p->t);
+                            && agl < (big ? 800 + MAX(0, before) * 318 : 1100)) {
+                            if (lat_off < aoff) { aoff = lat_off; aw = (int)ap_rwys[a->r0 + w]; ae = end; }
+                        }
                         else if ((rate > 250 || liftoff) && along > -0.3 && past < dep_out
                             && !(r->fin_on && r->fin_ap == ai) && !(r->ga_on && r->ga_ap == ai && p->t - r->ga_t < 300)   /* climbing away from a go-around */
                             && lat_off < 0.6 + MAX(0, past - 1) * 0.15
                             && agl < (big ? 1200 + MAX(0, past) * 1000 : 1600)
-                            && (past < 3 || align > 0.94))   /* beyond 3 nm: within 20 degrees */
-                            apev_add(r, (u16)ai, (u16)ap_rwys[a->r0 + w], (u8)end, 2, rp_base + p->t);
+                            && (past < 3 || align > 0.94)) {   /* beyond 3 nm: within 20 degrees */
+                            if (lat_off < doff) { doff = lat_off; dw = (int)ap_rwys[a->r0 + w]; de = end; }
+                        }
                     }
                 }
+                if (fw >= 0) {
+                    if (!r->fin_on || r->fin_ap != ai || r->fin_rwy != fw || r->fin_end != fe) {
+                        r->fin_ap = (u16)ai; r->fin_rwy = (u16)fw; r->fin_end = (u8)fe; r->fin_min = agl;
+                    }
+                    r->fin_on = 1; r->fin_t = p->t; r->fin_min = MIN(r->fin_min, agl);
+                }
+                if (aw >= 0) apev_add(r, (u16)ai, (u16)aw, (u8)ae, 1, rp_base + p->t);
+                else if (dw >= 0) apev_add(r, (u16)ai, (u16)dw, (u8)de, 2, rp_base + p->t);
             }
         }
 }

@@ -350,7 +350,9 @@ approaches and touch-and-goes are not go-arounds. The info panel says "Went
 around at KOKC runway 17R".
 
 Movements are found in the positions the page holds (the trail history at page
-load, then live). An aircraft tracking within 25 degrees of a runway counts as:
+load, then live). An aircraft tracking within 25 degrees of a runway counts as
+(where it fits more than one, such as parallel runways, on the one whose centre
+line it is closest to):
 
 - an **arrival** when it is descending or touches down, on the extended centre
   line out to 10 nm (the allowed offset widens slowly beyond 2 nm), and no

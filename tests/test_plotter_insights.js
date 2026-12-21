@@ -76,6 +76,16 @@ const snap = (k) => {
         const j = k - 20;
         ac.push(['b00004', 1975 + (j % 2) * 25, 120, 0, 36.152 - 0.08 + j * 0.00278, -97.0866, 0.5, 'C172', 'LVL1', 10]);
     }
+    /* KOKC's parallel runways 17L and 17R are 0.8 nm apart (17R threshold 35.4059, -97.6057; 35L 35.379; field 1,295 ft);
+       a receiver 50 nm away hears aircraft only some miles out, where both are within the limits */
+    if (k < 15) {   /* PAR1: down final for 17R from 5 nm, lost 2.3 nm out */
+        const nm = 5 - k * 0.194;
+        ac.push(['b00006', Math.round(1295 + nm * 318), 140, 180, 35.4059 + nm / 60, -97.6057, 0.5, 'A320', 'PAR1', 10]);
+    }
+    if (k >= 30 && k < 45) {   /* PAR2: off 35L, first heard 3 nm past the north end, climbing 2,000 ft/min northbound */
+        const j = k - 30, nm = 3 + j * 0.25;
+        ac.push(['b00007', Math.round(1295 + 2500 + j * 170), 180, 0, 35.4059 + nm / 60, -97.6057, 0.5, 'B737', 'PAR2', 10]);
+    }
     return { now: NOW - 600 + k * 5, aircraft: ac };
 };
 const ring = (r) => Array.from({ length: 180 }, (_, i) => i % 3 ? null : [RX.lat + r * Math.cos(i / 90 * Math.PI), RX.lon + r * 1.2 * Math.sin(i / 90 * Math.PI)]);
@@ -176,6 +186,8 @@ async function run() {
     assert.ok(evs.includes('DEP1:D@KOKC*') && !evs.includes('DEP1:D17@KSWO'), 'the FAA says DEP1 left from KOKC, not KSWO: ' + sv('evs'));
     assert.ok(!evs.some((e) => e.startsWith('FAR1')), 'airports far from the receiver are left out: ' + sv('evs'));
     assert.ok(evs.includes('DEP2:D17@KSWO'), 'a departure first heard 2.5 nm out and 2,600 ft up: ' + sv('evs'));
+    assert.ok(evs.includes('PAR1:A17R@KOKC'), 'PAR1 on final for 17R, not the parallel 17L: ' + sv('evs'));
+    assert.ok(evs.includes('PAR2:D35L@KOKC'), 'PAR2 took off from 35L, not the parallel 35R: ' + sv('evs'));
     assert.ok(!evs.some((e) => e.startsWith('LVL1')), 'a level aircraft with 25 ft jitter is not an arrival: ' + sv('evs'));
     X.key(68, 0); X.frame(t += 16);   /* D: the board */
     assert.strictEqual(sv('board').split('/')[0], '1', 'board open');
@@ -224,8 +236,8 @@ async function run() {
     const [bx0] = [W - 470];
     click(bx0 + 100, hy); X.frame(t += 16);
     assert.strictEqual(sv('pin'), '', 'clicking the pinned heading unpins: ' + state());
-    assert.ok(/^KSWO@/.test(sv('bh')), 'the busiest airports again: ' + sv('bh'));
-    click(bx0 + 100, +sv('bh').split(',')[0].split('@')[1]); X.frame(t += 16);
+    assert.ok(/^KOKC@\d+,KSWO@/.test(sv('bh')), 'the busiest airports again: ' + sv('bh'));
+    click(bx0 + 100, +sv('bh').split(',')[1].split('@')[1]); X.frame(t += 16);
     assert.strictEqual(sv('pin'), 'KSWO', 'clicking a heading pins it: ' + sv('pin'));
     X.key(27, 0); X.frame(t += 16);
     assert.strictEqual(sv('pin'), '', 'Esc unpins');
