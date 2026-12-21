@@ -421,6 +421,13 @@ flight information display:
   time, a line back to TBFM's estimate, and its colour by the delay TBFM gives it
   (green under a minute, amber under 5, red more; grey with no schedule). Click
   one to select it.
+- **Predicted runway**: an arrival on its way in that is not lined up yet and has
+  no runway from TBFM gets one, shown in grey with a question mark ("17L?"): of the
+  landing runways in use (TFMS, the ATIS, or the last 30 minutes), the one whose
+  final it is nearest the start of, which puts it on its own side of parallel
+  runways. Only light aircraft are given a crosswind runway. Its landing time is
+  worked out along that way in: to a point 10 nm out on the final, then down the
+  final at 140 kt ("predicted 17L" under the time).
 - **Final approach**: a strip for each runway with aircraft lined up on it
   (as on the Airports board, for up to four runways), with the time to the
   threshold and the gap to the aircraft ahead.

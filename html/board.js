@@ -428,11 +428,22 @@ function buildBoards(ap) {
         r.status = depStatus(r, a, g, ap, t);
         deps.push(r);
     }
+    let landOn = [];
+    if (ap) {
+        const row = ((st.FL && st.FL.airports) || []).find((x) => sameAp(x[0], st.id));
+        const use = runwaysInUse(ap, row && row[3] ? { w: parseAtis(row[3], ap) } : null, t);
+        landOn = [...use.arr].filter((x) => !use.closed.has(x));
+    }
     for (const r of arr.values()) {
         const a = r.live, g = a && ap && onGround(a, ap);
         if (a && !r.type) r.type = a.type;
         let eta = (r.mt && (r.mt.staR || r.mt.etaR)) || r.eta;
-        if (a && !g && a.gs > 60 && a.dist != null) { r.etaCalc = t + (fin[a.hex] ? fin[a.hex].d : a.dist * 1.15 + 4) / a.gs * 3600 + 60; if (!eta || fin[a.hex]) eta = r.etaCalc; }
+        r.pred = null;
+        if (a && !g && !r.act && !fin[a.hex] && !(r.mt && r.mt.rwy) && a.dist != null && a.dist < 250) r.pred = predictLanding(a, ap, landOn, t);
+        if (a && !g && a.gs > 60 && a.dist != null) {
+            r.etaCalc = r.pred ? r.pred.t : t + (fin[a.hex] ? fin[a.hex].d : a.dist * 1.15 + 4) / a.gs * 3600 + 60;
+            if (!eta || fin[a.hex]) eta = r.etaCalc;
+        }
         r.when = r.act || eta || r.ga || 0;
         r.fin = a ? fin[a.hex] : null;
         if (r.act) { if (t - r.act > 90 * 60 && !g) continue; }
@@ -548,7 +559,7 @@ function timeCell(r, kind, t) {
         if (r.act) note = 'landed';
         else if (r.fin) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : 'estimated'; }
         else if (r.mt && (r.mt.staR || r.mt.etaR)) { main = r.mt.staR || r.mt.etaR; note = r.mt.staR ? 'scheduled' : 'TBFM estimate'; }
-        else if (r.etaCalc && (!r.eta || r.live)) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : 'estimated'; }
+        else if (r.etaCalc && (!r.eta || r.live)) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : r.pred ? `predicted ${r.pred.rwy}` : 'estimated'; }
         else if (r.eta) note = 'FAA estimate';
     }
     return `<td class="t">${main ? hhmm(main) : '—'}<small>${note}</small></td>`;
@@ -567,7 +578,7 @@ function renderBoards(ap, boards, t) {
     const ah = boards.arrs.map((r, i) => {
         const prevDone = i > 0 && boards.arrs[i - 1].status.past && !r.status.past;
         return `<tr ${rowAttrs(r, t)}${prevDone ? ' style="border-top:2px solid #3a4a6e"' : ''}>${timeCell(r, 'A', t)}${flightCell(r)}${apCell(r.from)}${typeCell(r)}`
-            + `<td class="hide-m ac">${esc((!r.act && r.fin && r.fin.rwy) || r.rwy || (!r.act && r.mt && r.mt.rwy) || (r.td && r.td.rwy) || '')}${!r.act && r.mt && r.mt.fix ? `<span class="two" title="TBFM meter fix">${esc(r.mt.fix)}</span>` : ''}</td>${statusCell(r.status)}</tr>`;
+            + `<td class="hide-m ac">${esc((!r.act && r.fin && r.fin.rwy) || r.rwy || (!r.act && r.mt && r.mt.rwy) || (r.td && r.td.rwy) || '')}${!r.act && !r.fin && !r.rwy && !(r.mt && r.mt.rwy) && !(r.td && r.td.rwy) && r.pred ? `<span class="pred" title="Predicted from the runways in use and where it is coming from">${esc(r.pred.rwy)}?</span>` : ''}${!r.act && r.mt && r.mt.fix ? `<span class="two" title="TBFM meter fix">${esc(r.mt.fix)}</span>` : ''}</td>${statusCell(r.status)}</tr>`;
     }).join('') || `<tr class="empty"><td colspan="6">${emptyText('arrivals')}</td></tr>`;
     if (dh !== st.lastDep) { $('#dep-rows').innerHTML = dh; st.lastDep = dh; }
     if (ah !== st.lastArr) { $('#arr-rows').innerHTML = ah; st.lastArr = ah; }
@@ -630,6 +641,49 @@ function renderAtis(ap) {
     return { w, row };
 }
 const pad3 = (n) => String(n).padStart(3, '0');
+
+// ---- predicted runway and landing time -------------------------------------------------
+// For an aircraft on its way in, not yet lined up and not metered by TBFM: of the landing
+// runways in use, the one whose final approach it is nearest the start of (for parallel
+// runways, the one on its side of the airport), and when it lands there. Only a light
+// aircraft is thought to use a crosswind runway: others land on the runways parallel to the
+// longest one in use. The time: to a point
+// FINAL_NM out on the extended centreline at its ground speed (slowing as it comes in), then
+// down the final at an approach speed.
+const FINAL_NM = 10, FINAL_KT = 140;
+function predictLanding(a, ap, rwys, t) {
+    if (!a || !ap || a.ex == null || a.ey == null || !(a.gs > 60) || !rwys || !rwys.length) return null;
+    const cl = Math.cos(ap.lat * Math.PI / 180);
+    const ends = [];
+    for (const r of ap.rw) for (const [name, i, j] of [[r[0], 2, 4], [r[1], 4, 2]]) {
+        if (!rwys.includes(name) || r[i] == null || r[j] == null) continue;
+        ends.push([name, r[i], r[i + 1], r[j], r[j + 1], r[6] || 0]);
+    }
+    const hdg = (e) => Math.atan2((e[4] - e[2]) * cl, e[3] - e[1]) * 180 / Math.PI;
+    let use = ends;
+    if (ends.length > 1 && !/^A1$/.test(a.cat || '')) {
+        const main = ends.reduce((x, y) => (y[5] > x[5] ? y : x));
+        use = ends.filter((e) => Math.abs(((hdg(e) - hdg(main)) % 360 + 540) % 360 - 180) < 25);
+    }
+    let best = null;
+    for (const [name, la1, lo1, la2, lo2] of use) {
+        const x1 = (lo1 - ap.lon) * 60 * cl, y1 = (la1 - ap.lat) * 60, x2 = (lo2 - ap.lon) * 60 * cl, y2 = (la2 - ap.lat) * 60;
+        const len = Math.hypot(x2 - x1, y2 - y1); if (len < 0.05) continue;
+        const ux = (x2 - x1) / len, uy = (y2 - y1) / len;          // the landing direction
+        const fx = x1 - ux * FINAL_NM, fy = y1 - uy * FINAL_NM;    // the start of the final
+        const toThr = Math.hypot(a.ex - x1, a.ey - y1);
+        // already on the final's line, or nearly: straight to the threshold
+        const along = (x1 - a.ex) * ux + (y1 - a.ey) * uy, off = Math.abs((a.ex - x1) * uy - (a.ey - y1) * ux);
+        const onLine = along > 0 && along <= FINAL_NM + 2 && off < 1.5;
+        const toFix = onLine ? 0 : Math.hypot(a.ex - fx, a.ey - fy);
+        const score = onLine ? along : toFix + FINAL_NM;
+        if (!best || score < best.score) best = { rwy: name, score, toFix, fin: onLine ? along : FINAL_NM, toThr };
+    }
+    if (!best) return null;
+    const v1 = best.toFix > 40 ? a.gs : (a.gs + 210) / 2;   // slowing from the descent to the approach
+    const sec = best.toFix / Math.max(120, v1) * 3600 + best.fin / Math.min(Math.max(a.gs, 110), FINAL_KT) * 3600;
+    return { rwy: best.rwy, t: t + sec, nm: best.toFix + best.fin };
+}
 
 // runways in use: TFMS's configuration first, then the ATIS, then what was seen in the last 30 minutes
 function runwaysInUse(ap, atis, t) {
