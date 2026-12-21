@@ -346,6 +346,8 @@ static void approach_scan_n(u32 ai, int keep) {
     fin_ne = 0;
     const airport_t *a = &airports[ai];
     double cl = cos_(a->lat * PI / 180);
+    u16 longest = 0;
+    for (u32 w = 0; w < a->nr; w++) longest = MAX(longest, rwys[ap_rwys[a->r0 + w]].lft);
     for (int i = 0; i < nac; i++) {
         const ac_t *c = &acs[i];
         if (!c->has_pos || !c->has_track || !c->has_alt || c->ground || fabs_(c->lat - a->lat) > 0.4) continue;
@@ -364,6 +366,9 @@ static void approach_scan_n(u32 ai, int keep) {
                 double tx = (c->lon - (end ? rw->lon2 : rw->lon1)) * 60 * cl, ty = (c->lat - (end ? rw->lat2 : rw->lat1)) * 60;
                 double before = -(tx * ux + ty * uy), off = fabs_(tx * uy - ty * ux);
                 if (before < 0 || before > 20 || off > 0.8 + before * 0.08 || agl > 400 + before * 400 || agl < -200) continue;
+                /* a short runway right beside a long one (KOKC's closed 3,079 ft 18/36, 0.1 nm from 17R):
+                 * an aircraft lined up with both is taken to be landing on the long one */
+                if (rw->lft * 2 < longest) off += 0.25;
                 if (off < boff) { boff = off; bw = (int)ap_rwys[a->r0 + w]; be = end; bd = before; }
             }
         }

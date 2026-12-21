@@ -26,6 +26,8 @@ function aircraftJson(t) {
     if (later.on) {
         /* FIN1 and FIN2 on final for runway 35 at KSWO (threshold 36.1525, -97.0866; field 964 ft), 4 and 9 nm out */
         list.push(live('f00001', 'FIN1    ', 36.1525 - 4 / 60, -97.0866, 964 + 1250, 0, 120), live('f00002', 'FIN2    ', 36.1525 - 9 / 60, -97.0866, 964 + 2800, 0, 140));
+        /* FIN3 on final for KOKC 17R 7.7 nm out, a little nearer the line of 18 (closed, 3,079 ft, 0.1 nm west of 17R) */
+        list.push(live('f00003', 'FIN3    ', 35.4059 + 7.7 / 60, -97.6070, 1295 + 2700, 180, 150));
         /* TFR1 inside the TFR, TFR2 4 nm south of it flying north at 180 kt, TFR3 over it above the ceiling */
         list.push(live('e00001', 'TFR1    ', RX.lat + 0.9, RX.lon - 0.3, 3000, 90, 100), live('e00002', 'TFR2    ', RX.lat + 0.9 - 0.05 - 4 / 60, RX.lon - 0.3, 3000, 0, 180),
             live('e00003', 'TFR3    ', RX.lat + 0.9, RX.lon - 0.28, 9000, 90, 200));
@@ -372,6 +374,8 @@ async function run() {
         q((len) => X.select_hex(len, 0), ''); X.frame(t += 16);
         assert.strictEqual(sv('sel'), '-', 'and nothing');
         assert.ok(!/"ap"/.test(cstr(q(X.board_json, 'NOPE'))), 'no such airport');
+        const okc = JSON.parse(cstr(q(X.board_json, 'KOKC')));
+        assert.ok(okc.fin.length === 1 && okc.fin[0][0] === '17R', 'FIN3 on final for 17R, not the short 18 beside it: ' + JSON.stringify(okc.fin));
 
         // the FAA's surface radar: asked for once zoomed in, its aircraft drawn in teal and listed, unless heard here
         const { lat, lon } = j.ap;
