@@ -358,6 +358,19 @@ NEAR.add("KMSP")
 assert n.holdbar(open(os.path.join(NAS, "smes_holdbar.xml"), encoding="utf-8").read())
 assert not n.holdbar(open(os.path.join(NAS, "smes_holdbar.xml"), encoding="utf-8").read().replace("KMSP", "KSFO")), "far away"
 assert n.nas_snapshot()["holdbars"] == {"KMSP": {"1": [0, 1, 2, 3, 4, 5, 6, 7, 89]}}, n.nas_snapshot()["holdbars"]
+# kept across a restart: what the FAA sends seldom comes back from the saved state
+import tempfile as _tf
+sp = os.path.join(_tf.mkdtemp(), "swim.json")
+n.meter = m.meter; n.meter_ap = m.meter_ap
+n.save(sp)
+n2 = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+n2.near_airport = n.near_airport
+n2.load(sp)
+j1, j2 = n.nas_snapshot(), n2.nas_snapshot()
+for sec, k in (("tfdm", "airports"), ("tfdm", "restrictions"), ("tfdm", "flights"), ("flow", "advisories"), ("flow", "programs"), ("flow", "reroutes"), ("airspace", "routes"), ("airspace", "sectors")):
+    assert j1[sec][k] == j2[sec][k], (sec, k, j1[sec][k], j2[sec][k])
+swim.time.time = lambda: T("2026-12-19T07:00:00")   # the TBFM fixtures' morning
+assert n2.meter_snapshot()["airports"] == {"KDFW": mj["airports"]["KDFW"]}, ("TBFM airports kept", n2.meter_snapshot()["airports"])
 assert swim.nas.duration("PT1H30M15S") == 5415 and swim.nas.duration("") is None
 swim.time.time = lambda: T("2026-12-19T07:00:00")
 

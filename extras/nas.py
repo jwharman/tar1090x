@@ -481,6 +481,31 @@ class NasMixin:
             with self.lock:
                 self.tais_status[tracon or txt(root, "src")] = [txt(s, "mode"), txt(s, "errCode"), time.time()]
 
+    # ---- kept across restarts -----------------------------------------------------------------------
+    # What the FAA sends seldom (an airport's configuration, restrictions, programs, advisories) is
+    # saved with the flight plans (swim.save, under the lock), so a restart does not lose it until it
+    # is sent again; stale entries are pruned as usual by nas_snapshot. Fast-changing state (slots,
+    # route availability, hold bars, status) is not kept.
+    NAS_KEEP = ("tfdm_ap", "tfdm_flights", "tfdm_tmi", "deicing", "restrictions", "reroutes", "fcas", "hosts", "sectors", "tmi_flights")
+
+    def nas_state(self):
+        st = {k: getattr(self, k) for k in self.NAS_KEEP}
+        st["advisories"] = list(self.advisories.values())
+        st["params"] = list(self.params.values())
+        st["route_status"] = [[c, r, v] for (c, r), v in self.route_status.items()]
+        return st
+
+    def nas_restore(self, st):
+        for k in self.NAS_KEEP:
+            if isinstance(st.get(k), dict):
+                getattr(self, k).update(st[k])
+        for a in st.get("advisories", []):
+            self.advisories[(a["n"], time.strftime("%Y-%m-%d", time.gmtime(a["sent"])))] = a
+        for p in st.get("params", []):
+            self.params[(p["kind"], p["element"])] = p
+        for c, r, v in st.get("route_status", []):
+            self.route_status[(c, r)] = v
+
     # ---- nas.json ---------------------------------------------------------------------------------
     def nas_snapshot(self):
         """nas.json: what the feeds say about the airspace system rather than one flight's times.

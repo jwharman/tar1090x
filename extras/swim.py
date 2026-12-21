@@ -1281,7 +1281,9 @@ class Swim(NasMixin):
                   "atis": [[k[0], k[1], v] for k, v in self.atis.items()],
                   "rvr": {ap: [rw, t] for ap, (rw, t) in self.rvr.items()},
                   "cleared": [[k[0], k[1], v] for k, v in self.cleared.items()],
-                  "aptc": self.aptc, "programs": [[k[0], k[1], v] for k, v in self.programs.items()]}
+                  "aptc": self.aptc, "programs": [[k[0], k[1], v] for k, v in self.programs.items()],
+                  "meter": [[k[0], k[1], v] for k, v in self.meter.items()], "meter_ap": self.meter_ap,
+                  "nas": self.nas_state()}
             data = json.dumps(st, separators=(",", ":"))
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
@@ -1322,4 +1324,8 @@ class Swim(NasMixin):
             for ap, kind, v in st.get("programs", []):
                 if not v.get("end") or now < v["end"] + 600:
                     self.programs[(ap, kind)] = v
+            for gufi, to, v in st.get("meter", []):   # TBFM: pruned as usual by meter_snapshot
+                self.meter[(gufi, to)] = v
+            self.meter_ap.update(st.get("meter_ap", {}))
+            self.nas_restore(st.get("nas", {}))
         return len(self.flights)
