@@ -287,7 +287,14 @@ function parseAtis(txt, ap) {
         if (!/RWY|RY\b|RUNWAY/.test(sentence) || /FREQ/.test(sentence)) continue;
         const toks = [...sentence.matchAll(/\b(0?[1-9]|[12]\d|3[0-6])([LRC]?)\b/g)].map((x) => (x[1].length === 1 ? `0${x[1]}` : x[1]) + x[2]).filter((t) => names.has(t) || names.has(t.replace(/^0/, '')));
         const fix = (t) => (names.has(t) ? t : t.replace(/^0/, ''));
-        if (/CLSD|CLOSED/.test(sentence)) { toks.forEach((t) => closed.add(fix(t))); continue; }
+        // equipment out of service ("ILS RWY 18R OTS", "RUNWAY 8 VOR APPROACH OTS") says nothing about which runways are in use
+        if (/\b(OTS|U\/S|UNSVC|UNUSABLE|UNAVBL|UNAVAILABLE|OUT OF SERVICE|INOP)\b/.test(sentence)) continue;
+        if (/CLSD|CLOSED/.test(sentence)) {
+            // only a runway that is itself closed: "RWY 18R CLSD", not "TWY K CLSD BTN RWY 18R AND TWY M"
+            for (const c of sentence.matchAll(/\b(?:RWYS?|RY|RUNWAYS?)\s+((?:\d{1,2}[LRC]?(?:\s*\/\s*|\s*,\s*|\s+AND\s+)?)+?)\s*(?:IS\s+|ARE\s+)?(?:CLSD|CLOSED)\b/g))
+                for (const x of c[1].matchAll(/\d{1,2}[LRC]?/g)) { const t = (x[0].length === 1 || /^\d[LRC]$/.test(x[0]) ? '0' : '') + x[0]; if (names.has(t) || names.has(t.replace(/^0/, ''))) closed.add(fix(t)); }
+            continue;
+        }
         const both = /\bIN USE\b/.test(sentence) && !/\b(LDG|LNDG|LANDING|DEPG|DEP|DEPARTING|DEPARTURES?)\b/.test(sentence) || /\b(LDG AND DEPG|LNDG AND DEPG|LANDING AND DEPARTING)\b/.test(sentence);
         const isArr = both || /\b(LDG|LNDG|LANDING|APCHS?|APPROACH(ES)?|ARR|ARRIVALS?|ILS|RNAV|VISUAL|VISA|VIS APCH)\b/.test(sentence);
         const isDep = both || /\b(DEPG|DEP|DEPARTING|DEPARTURES?|TKOF|TAKEOFF|TAKE OFF)\b/.test(sentence);
