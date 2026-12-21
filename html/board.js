@@ -47,6 +47,13 @@ function airline(cs) {
 }
 
 // ---- helpers ---------------------------------------------------------------------------
+// the tower clearance's gate: "G" then the gate ("GC39" is C39), a bare "G" or "N/A" when none was entered
+function gateName(g) {
+    g = (g || '').trim().toUpperCase();
+    if (!g || g === 'G' || g === 'N/A') return '';
+    const m = /^G([A-Z]\d+[A-Z]?)$/.exec(g);
+    return m ? m[1] : g;
+}
 const sameAp = (code, id) => !!code && (code === id || (id.length === 4 && id[0] === 'K' && code === id.slice(1)) || (code.length === 4 && code[0] === 'K' && code.slice(1) === id));
 const pad = (n) => (n < 10 ? '0' : '') + n;
 function hhmm(t) {
@@ -321,7 +328,7 @@ function buildBoards(ap) {
     }
     for (const c of FL.cleared || []) {
         if (!sameAp(c[0], id)) continue;
-        const r = get(dep, c[1], ''); r.type = r.type || c[2]; r.to = r.to || c[3]; r.clr = c[4]; r.gate = c[5]; r.sid = c[6];
+        const r = get(dep, c[1], ''); r.type = r.type || c[2]; r.to = r.to || c[3]; r.clr = c[4]; r.gate = gateName(c[5]); r.sid = c[6];
         wantName(c[3]);
     }
     for (const e of FL.events || []) {
