@@ -67,6 +67,7 @@ static int fetch_errors;
 static int start_view;      /* lat/lon/zoom given in the config (page URL) */
 static double start_lat = 1000, start_lon = 1000, start_zoom = 0;
 static double cursor_x = -1, cursor_y = -1;
+static int embed;            /* board.html's surface map: the map only, no panels (boardpage.h) */
 static int compact;          /* phone-sized window: toolbar wraps, list along the bottom, one Options column */
 static float toolbar_y1, buttons_x0;   /* bottom and left of the toolbar rows */
 static int dragging, moved, pinching;
@@ -275,6 +276,7 @@ static void layout_buttons(void) {
     buttons_x0 = V.W;
     for (int id = B_CLASSIC; id >= B_ZOOM_IN; id--) {
         if (compact && touch_input && (id == B_ZOOM_IN || id == B_ZOOM_OUT)) continue;   /* a phone: pinch to zoom */
+        if (embed && id != B_ZOOM_IN && id != B_ZOOM_OUT) continue;   /* board.html: only the zoom buttons */
         const char *nm = id == B_CLASSIC && compact ? "Classic" : names[id];
         float w = MAX(h, text_width(f, nm) + (compact ? 12 : 18) * u);
         if (x - w < left && x < V.W - pad) { x = V.W - pad; y += h + gap; }   /* wrap to another row */
@@ -862,25 +864,29 @@ static void render_overlay(void) {
     nui = 0;
     bars_h = compact && (rp_on || grids_shown()) ? 42 * V.dpr : 0;
     if (compact && show_options) { info_y1 = toolbar_y1; info_x1 = 0; info_watch_y1 = 0; }   /* a phone: Options covers it */
-    else draw_info(now_ms);
-    info_y1 = draw_alerts(info_y1);
-    draw_stats(now_ms);
-    draw_profile();
-    draw_fisb_panel();
-    draw_sidebar(now_ms);
-    draw_options();
-    draw_board();
+    else if (!embed) draw_info(now_ms);
+    if (!embed) {
+        info_y1 = draw_alerts(info_y1);
+        draw_stats(now_ms);
+        draw_profile();
+        draw_fisb_panel();
+        draw_sidebar(now_ms);
+        draw_options();
+        draw_board();
+    }
     draw_buttons();
-    draw_search();
-    draw_player();
-    draw_replay_bar();
+    if (!embed) {
+        draw_search();
+        draw_player();
+        draw_replay_bar();
+    }
     draw_tooltip();
     if (dark_map) {
         dark_rects();
         sidebar_chips(now_ms);   /* altitude colours stay true */
     }
     draw_scale_bar();
-    draw_legend();
+    if (!embed) draw_legend();
     draw_footer();
     view_end();
     last_overlay_ms = now_ms;
@@ -1337,6 +1343,8 @@ void fetched(u32 id, char *buf, u32 len, int status) {
     }
 }
 
+#include "boardpage.h"
+
 /* ---- lifecycle ----------------------------------------------------------- */
 EXPORT(config_buf)
 char *config_buf(void) { return cfg; }
@@ -1365,6 +1373,7 @@ void init(u32 len) {
         else if (seq(k, "aero")) scpy(aero_url, v, sizeof(aero_url));
         else if (seq(k, "obstacles")) scpy(obst_url, v, sizeof(obst_url));
         else if (seq(k, "airport")) { scpy(bd_pin_id, v, sizeof(bd_pin_id)); for (char *c = bd_pin_id; *c; c++) *c = up_c(*c); bd_pin = -1; if (bd_pin_id[0]) show_board = 1; }
+        else if (seq(k, "embed")) embed = v[0] == '1';
         else if (seq(k, "select")) { int non; follow_addr = parse_hex(v, &non) | (non ? NONICAO : 0); }
         else if (seq(k, "epoch")) { js_t j; js_init(&j, v, slen(v)); wall_epoch = js_num(&j); }
         else if (seq(k, "lat") || seq(k, "lon") || seq(k, "zoom")) {
@@ -1373,6 +1382,7 @@ void init(u32 len) {
             if (seq(k, "lat")) start_lat = d; else if (seq(k, "lon")) start_lon = d; else start_zoom = d;
         }
     }
+    if (embed) { show_list = 0; show_board = 0; show_stats = 0; }
     if (start_lat >= -85 && start_lat <= 85 && start_lon >= -180 && start_lon <= 180) start_view = 1;
     acs = xcalloc(MAX_AC * sizeof(ac_t));
     go_home();
@@ -1480,7 +1490,7 @@ int frame(double t) {
             frame_select(k);
         }
     }
-    url_update(t);
+    if (embed) embed_report(); else url_update(t);
     if (fisb_on) {
         if (!stations_state && fisb_stations_url[0] && fisb_uplinks) { stations_state = 1; request(F_FSTATIONS, 0, fisb_stations_url, 0); }
         if (pireps_stale) { pireps_stale = 0; for (u32 i = 0; i < ftext_n; i++) if (ftexts[i].kind == TK_PIREP) pirep_locate(&ftexts[i]); }

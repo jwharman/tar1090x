@@ -337,6 +337,27 @@ async function run() {
     assert.ok(/^35:FIN1,FIN2$/.test(sv('fin')), 'FIN1 then FIN2 on final for 35: ' + sv('fin'));
     X.key(27, 0); X.key(27, 0); X.frame(t += 16);
 
+    {   // what the board page (board.html) reads: boardpage.h
+        const q = (fn, s) => { const b = Buffer.from(s); new Uint8Array(X.memory.buffer, X.q_buf(), b.length).set(b); return fn(b.length); };
+        const j = JSON.parse(cstr(q(X.board_json, 'SWO')));
+        assert.strictEqual(j.ap.id, 'KSWO', 'SWO is KSWO: ' + JSON.stringify(j.ap));
+        assert.strictEqual(j.ap.rw.length, 2, 'its two runways: ' + JSON.stringify(j.ap.rw));
+        assert.ok(j.busy.some((b) => b[0] === 'KSWO'), 'KSWO among the busy airports: ' + JSON.stringify(j.busy));
+        assert.ok(j.ev.some((e) => e[0] === 1 && e[1] === 'ARR1' && e[4] === '35' && e[6] === 1), 'ARR1 landed on 35, reported by the FAA: ' + JSON.stringify(j.ev));
+        assert.ok(j.ev.some((e) => e[0] === 2 && e[1] === 'DEP2'), 'DEP2 departed: ' + JSON.stringify(j.ev));
+        const flight = (hex) => (j.ac.find((a) => a[0] === hex) || [])[1];
+        assert.ok(j.fin.length === 1 && j.fin[0][0] === '35' && j.fin[0][1].map((f) => flight(f[0])).join() === 'FIN1,FIN2', 'FIN1 then FIN2 on final for 35: ' + JSON.stringify(j.fin));
+        assert.ok(j.ac.every((a) => a.length === 23), 'aircraft rows complete');
+        const n = JSON.parse(cstr(q(X.ap_names, 'KSWO OKC NOPE')));
+        assert.ok(/Stillwater/.test(n.KSWO[0]) && n.OKC && !n.NOPE, 'airport names: ' + JSON.stringify(n));
+        const fin1 = j.fin[0][1][0][0];
+        q((len) => X.select_hex(len, 1), fin1); X.frame(t += 16);
+        assert.strictEqual(sv('sel'), fin1, 'select_hex selects FIN1: ' + sv('sel'));
+        q((len) => X.select_hex(len, 0), ''); X.frame(t += 16);
+        assert.strictEqual(sv('sel'), '-', 'and nothing');
+        assert.ok(!/"ap"/.test(cstr(q(X.board_json, 'NOPE'))), 'no such airport');
+    }
+
     // an aircraft's earlier flights here, in the info panel; EMG1 is nearest the centre, and its panel helps
     X.key(72, 0); X.frame(t += 16);   /* home: centred on the receiver */
     X.key(78, 0); X.frame(t += 16); step(1);
@@ -361,6 +382,21 @@ async function run() {
     later.loiter = 0;
     for (let m = 0; m <= 32; m++) { later.loiter = m; t += 61000; tick++; X.frame(t); pump(); X.frame(t + 1); }
     assert.ok(/^LOIT1:3\d$/.test(sv('loit')), 'LOIT1 loitering half an hour: ' + sv('loit'));
+    {   // embed=1, board.html's surface map: one row of buttons (zoom only), no list, the page link left alone
+        const pages2 = [], stored2 = [];
+        let Y;
+        const env2 = { ...env, fetch() {}, store(p, n) { stored2.push(n); }, page(k, p, n) { pages2.push(k); } };
+        ({ instance: { exports: Y } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env: env2 }));
+        const c2 = Buffer.from('basemap=basemap.bin\nsettings=ls=1&v=5\nembed=1\nlat=36.16\nlon=-97.08\nzoom=15\n');
+        new Uint8Array(Y.memory.buffer, Y.config_buf(), c2.length).set(c2);
+        Y.init(c2.length); Y.resize(900, 600, 1);
+        for (let i = 0; i < 5; i++) Y.frame(1000 + i * 1100);
+        const lay = Array.from(new Float32Array(Y.memory.buffer, Y.layout_debug(), 8));
+        assert.ok(lay[5] < 45, 'one row of buttons: ' + lay);
+        const s2 = (() => { const m = new Uint8Array(Y.memory.buffer), p = Y.state_debug(); let e = p; while (m[e]) e++; return Buffer.from(m.subarray(p, e)).toString('latin1'); })();
+        assert.ok(/ zoombtn=1 /.test(s2) && / listed=0 /.test(s2) && / board=0\//.test(s2), 'zoom buttons, no list, no board: ' + s2);
+        assert.ok(!pages2.includes(0), 'the page link is not written');
+    }
     console.log(`plotter insights tests passed (${sv('ev')} airport events, ${sv('obst')} obstacles, memory ${used.toFixed(1)} MB)`);
 }
 

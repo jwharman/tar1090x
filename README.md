@@ -26,7 +26,9 @@ aircraft, dotted lead lines, a dark map, a traffic replay, emergency and
 watch-list alerts, a Find box and filters, units, shareable links, a
 statistics panel, the receiver's coverage outline (also by altitude band), US
 class B/C/D airspace, runways, FAA obstacles and terrain shading, an
-arrivals and departures board with the runways in use, an altitude profile
+arrivals and departures board with the runways in use (and a page of its own
+for one airport, `board.html`, with departure and arrival boards, its ATIS,
+runways in use and a surface map), an altitude profile
 for the selected aircraft, interesting-aircraft marks and a "Seen today"
 list, optional grouping of aircraft when zoomed out, and a phone layout with tap previews.
 It can be installed as an app and opens offline. It can be served at

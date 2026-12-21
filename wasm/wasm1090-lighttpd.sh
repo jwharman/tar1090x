@@ -26,9 +26,9 @@ dst="$avail/89-$name.conf"
     # only the URLs, which are the strings starting "/<instance> or "^/<instance>; file paths stay
     sed -e "s#\"/$instance/#\"/$name/#g" -e "s#\"^/$instance#\"^/$name#g" "$src"
     echo
-    echo "# the page itself (also as the bare /$name/) is always checked for a new version:"
-    echo "# it names the hashed plotter_*.wasm, so a stale copy keeps an old build running"
-    printf '$HTTP["url"] =~ "^/%s/(index\\.html)?$" {\n    setenv.set-response-header = ( "Cache-Control" => "no-cache, must-revalidate" )\n}\n' "$name"
+    echo "# the pages (the map also as the bare /$name/) are always checked for a new version:"
+    echo "# they name the hashed plotter_*.wasm, so a stale copy keeps an old build running"
+    printf '$HTTP["url"] =~ "^/%s/((index|board)\\.html)?$" {\n    setenv.set-response-header = ( "Cache-Control" => "no-cache, must-revalidate" )\n}\n' "$name"
     echo
     echo "# the old address of the map goes to the new one"
     printf 'url.redirect += (\n  "^/%s/(index\\.html)?(\\?.*)?$" => "/%s/$2"\n)\n' "$instance" "$name"

@@ -373,6 +373,68 @@ where and on which runway ("Landed at KOKC runway 35R, 4 min ago"). Airports
 without runway ends in the OurAirports data, or traffic the receiver cannot
 hear low enough, will be missed.
 
+## Airport board page
+
+`board.html?airport=KOKC` (or **Board page** on a pinned airport in the
+Airports board) is a page of its own for one airport, made like an airport's
+flight information display:
+
+- **Departures** and **Arrivals** boards: time, callsign with the airline,
+  destination or origin with the airport's name, type (and its full name and
+  the registration when the receiver has the aircraft), gate, runway and
+  departure procedure, and a status. A departure goes from Scheduled,
+  Departing soon (due within 20 minutes), Cleared (the tower's clearance, with the
+  procedure and gate), EDCT (a delay program's departure time, the planned
+  time struck through), Delayed, At gate, Taxiing, On runway 17L and Take-off
+  roll to Departed (with its altitude and where it is while in range). An
+  arrival goes from Scheduled or Expected, En route (distance, altitude,
+  speed), Descending, Approach (within 20 nm and 6,000 ft of the field, or
+  lined up beyond 8 nm) and Final 17L (distance, time to the threshold) to
+  Landing roll, Taxiing in and Arrived; Go-around, Diverted (to another
+  airport), Diverted here and Cancelled show too. The last six that left or
+  landed stay at the top, above a line. Times are the FAA's estimates and
+  actual times, or worked out from the distance and ground speed when the
+  receiver has the aircraft; **Local**/**UTC** switches the times.
+- **ATIS**: the letter, the wind, visibility, sky, flight category (VFR, MVFR,
+  IFR, LIFR from the ceiling and visibility), temperature and altimeter read
+  from the ATIS text, and the text itself (click to open it all).
+- **Runways**: a diagram of the airport's runways with those in use for
+  landing (green), departing (blue) or both (yellow), arrows for the direction
+  of use, closed runways struck through, and the head- and crosswind on each
+  runway in use. The runways in use come from TFMS's airport configuration,
+  else the ATIS ("LDG RWY 17C", "SIMUL VISA RWY 17L AND RWY 17R IN USE",
+  "RWY 18L CLSD"), else the runways seen used in the last 30 minutes.
+- **Status**: the FAA's ground stops, delay programs, delays and closures,
+  TFMS's runway configuration and rates, low runway visual range, and how
+  many flights have an EDCT.
+- **Movements**: a timeline from two hours back to an hour ahead, with each
+  departure above the line and each arrival below (filled when it happened,
+  outlined when expected) and go-arounds on it.
+- **Surface**: the plotter itself, as a map only (`embed=1`: no toolbar,
+  list or panels, just the zoom buttons), on the airport with its runways
+  and taxiways from OpenStreetMap and the aircraft on it. **Airport**,
+  **Pattern** and **Approaches** zoom out step by step.
+- **Final approach**: a strip for each runway with aircraft lined up on it
+  (as on the Airports board, for up to four runways), with the time to the
+  threshold and the gap to the aircraft ahead.
+- **On the ground**: aircraft within 3 nm of the airport on the ground, on a
+  runway first (and which way they face), then taxiing, then parked.
+
+Click a row anywhere to select the aircraft: the map centres on it and the
+**Selected** card shows its airline, registration, type, FAA flight plan and
+times, gate, procedure, altitude, speed and distance, with a link to the
+main map. Clicking an aircraft on the map selects it on the page too.
+
+The page runs the same `plotter.wasm`; its exports `board_json`, `ap_names`,
+`select_hex` and `view_to` (`plotter/boardpage.h`) hand it the airport and its
+runways, the movements found in the positions, the aircraft on final, and the
+aircraft near the airport or flying to or from it. It reads the FAA data from
+the same `extras/flights.json` download the module asks for, and
+`extras/faa.json`. Without the extras service it shows what the receiver saw.
+Without an airport in the link it opens on the airport chosen last, else the
+busiest one near the receiver. Its map settings are kept apart from the main
+map's.
+
 ## Altitude profile
 
 Trails were already coloured by altitude. With an aircraft selected, a chart

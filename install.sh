@@ -299,7 +299,7 @@ do
 
     cp -r -T html "$TMP"
     cp -r -T "$gpath/git-db/db" "$TMP/db-$DB_VERSION"
-    sed -i -e "s/let databaseFolder = .*;/let databaseFolder = \"db-$DB_VERSION\";/" "$TMP/index.html" "$TMP/classic.html"
+    sed -i -e "s/let databaseFolder = .*;/let databaseFolder = \"db-$DB_VERSION\";/" "$TMP/index.html" "$TMP/classic.html" "$TMP/board.html"
     echo "{ \"tar1090Version\": \"$TAR_VERSION\", \"databaseVersion\": \"$DB_VERSION\" }" > "$TMP/version.json"
 
     # keep some stuff around

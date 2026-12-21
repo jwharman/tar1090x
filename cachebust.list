@@ -21,6 +21,8 @@ wasm.js
 tar1090.wasm
 egm96.bin
 plotter.wasm
+board.js
+board.css
 basemap.bin
 aero.bin
 obstacles.bin

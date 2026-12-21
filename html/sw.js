@@ -50,6 +50,6 @@ self.addEventListener('fetch', (e) => {
     const path = url.pathname.slice(new URL(self.registration.scope).pathname.length);
     if (/^(data|chunks|extras|fisb|globe_history)\//.test(path) || /\/fisb\//.test(url.pathname)) return;
     if (/^osm\//.test(path)) { e.respondWith(cacheFirst(req, TILES)); return; }
-    if (req.mode === 'navigate' || path === '' || /^(index\.html|config\.js|manifest\.json)$/.test(path)) { e.respondWith(networkFirst(req)); return; }
+    if (req.mode === 'navigate' || path === '' || /^(index\.html|board\.html|config\.js|manifest\.json)$/.test(path)) { e.respondWith(networkFirst(req)); return; }
     if (/\.(wasm|bin|js|png|css)$/.test(path)) { e.respondWith(cacheFirst(req, SHELL)); return; }
 });

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Departures and arrivals at an airport near the receiver (wasm1090)">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="images/tar1090-favicon.png">
+<meta name="theme-color" content="#0b0e14">
+<title>Airport board - wasm1090</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<header id="top">
+  <a class="back" id="backlink" href="./" title="Back to the map">&#9664; Map</a>
+  <div class="apname">
+    <div class="code" id="apcode">----</div>
+    <div>
+      <div class="name" id="apname">Loading airports&hellip;</div>
+      <div class="sub" id="apsub"></div>
+    </div>
+  </div>
+  <form id="pick" autocomplete="off">
+    <input id="pickin" list="picklist" placeholder="Airport code" maxlength="8" spellcheck="false" aria-label="Airport code">
+    <datalist id="picklist"></datalist>
+    <button type="submit">Show</button>
+  </form>
+  <div class="counters" id="counters"></div>
+  <div class="clocks">
+    <button id="tzbtn" title="Show times in UTC or local time">Local</button>
+    <div><span id="clock-local">--:--</span><small>local</small></div>
+    <div><span id="clock-utc">--:--</span><small>UTC</small></div>
+  </div>
+</header>
+
+<section id="strip">
+  <div class="card" id="atis-card"><h3>ATIS</h3><div id="atis"><p class="muted">No ATIS for this airport</p></div></div>
+  <div class="card" id="rwy-card"><h3>Runways</h3><div class="rwywrap"><svg id="rwysvg" viewBox="0 0 200 200" aria-label="Runway diagram"></svg><div id="rwyinfo"></div></div></div>
+  <div class="card" id="status-card"><h3>Status</h3><div id="status"></div></div>
+  <div class="card wide" id="timeline-card"><h3>Movements <span class="muted" id="tl-legend"></span></h3><svg id="timeline" viewBox="0 0 600 90" preserveAspectRatio="none" aria-label="Timeline of arrivals and departures"></svg></div>
+</section>
+
+<main id="boards">
+  <section class="board" id="dep-board">
+    <h2><span class="glyph">&#9992;</span> Departures <span class="count" id="dep-count"></span></h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th class="t">Time</th><th>Flight</th><th>To</th><th class="hide-s">Aircraft</th><th class="hide-m">Gate</th><th class="hide-s">Rwy / SID</th><th>Status</th></tr></thead>
+        <tbody id="dep-rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <section class="board" id="arr-board">
+    <h2><span class="glyph land">&#9992;</span> Arrivals <span class="count" id="arr-count"></span></h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th class="t">Time</th><th>Flight</th><th>From</th><th class="hide-s">Aircraft</th><th class="hide-m">Rwy</th><th>Status</th></tr></thead>
+        <tbody id="arr-rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<section id="lower">
+  <div class="card mapcard">
+    <h3>Surface <span class="muted" id="map-note"></span>
+      <span class="mapbtns"><button data-z="15">Airport</button><button data-z="12.5">Pattern</button><button data-z="10">Approaches</button></span>
+    </h3>
+    <div id="mapbox"><canvas id="surface" tabindex="0"></canvas><div id="mapmsg"></div></div>
+  </div>
+  <div class="side">
+    <div class="card" id="sel-card" hidden><h3>Selected <button class="x" id="sel-close" title="Clear">&times;</button></h3><div id="sel"></div></div>
+    <div class="card"><h3>Final approach</h3><div id="finals"><p class="muted">Nobody lined up on a runway</p></div></div>
+    <div class="card"><h3>On the ground <span class="count" id="gnd-count"></span></h3><div id="ground"><p class="muted">No aircraft seen on the ground here</p></div></div>
+  </div>
+</section>
+
+<footer id="foot"></footer>
+
+<noscript>This page needs JavaScript.</noscript>
+<script src="defaults.js"></script>
+<script src="config.js"></script>
+<script>
+// install.sh writes the aircraft database folder here; cachebust.sh the hashed file names
+let databaseFolder = "db2";
+const BOARD_FILES = {
+    wasm: 'plotter.wasm',
+    basemap: 'basemap.bin',
+    aero: 'aero.bin',
+    obstacles: 'obstacles.bin',
+};
+</script>
+<script src="board.js"></script>
+</body>
+</html>

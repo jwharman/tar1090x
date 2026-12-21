@@ -1,0 +1,783 @@
+// Airport board (board.html): departures and arrivals at one airport, its ATIS,
+// runways in use, FAA status, the aircraft on final and on the ground, and a
+// surface map.
+//
+// The surface map is the WebAssembly plotter (plotter.wasm) run with embed=1:
+// the map only. The same module also works out the arrivals, departures and
+// go-arounds from the positions it sees, the aircraft lined up on final, and
+// what the aircraft database says about each aircraft; board_json() hands that
+// over (wasm/plotter/boardpage.h). The FAA's flight plans, reported movements,
+// tower clearances and ATIS come from the extras service's flights.json, which
+// the module fetches anyway: this page reads the same download. FAA delays
+// come from extras/faa.json. Without the extras service the boards show what
+// this receiver saw.
+'use strict';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const st = {
+    id: '', B: null, FL: null, FAA: null, names: {}, asked: new Set(), sel: '', utc: false,
+    viewSet: '', lastDep: '', lastArr: '', X: null,
+};
+try { st.utc = localStorage.getItem('wasm1090-board-utc') === '1'; } catch (e) { /* private mode */ }
+
+// ---- airlines: the three-letter ICAO prefix of a callsign ----------------------------
+const AIRLINES = {
+    AAL: ['American', '#c8cdd4'], UAL: ['United', '#5b8cff'], DAL: ['Delta', '#e3485b'], SWA: ['Southwest', '#ffbf27'],
+    ASA: ['Alaska', '#3fb3d6'], JBU: ['JetBlue', '#4f7cff'], NKS: ['Spirit', '#ffe600'], FFT: ['Frontier', '#36b37e'],
+    AAY: ['Allegiant', '#f7a823'], SCX: ['Sun Country', '#ff8c2b'], MXY: ['Breeze', '#7fd3f7'], HAL: ['Hawaiian', '#c17ad8'],
+    SKW: ['SkyWest', '#9db4d8'], ENY: ['Envoy', '#b9c2cf'], RPA: ['Republic', '#8fa8d6'], JIA: ['PSA', '#b9c2cf'],
+    EDV: ['Endeavor', '#e3485b'], PDT: ['Piedmont', '#b9c2cf'], GJS: ['GoJet', '#5b8cff'], ASH: ['Mesa', '#5b8cff'],
+    QXE: ['Horizon', '#3fb3d6'], CPZ: ['Compass', '#e3485b'], AWI: ['Air Wisconsin', '#b9c2cf'], UCA: ['CommuteAir', '#5b8cff'],
+    FDX: ['FedEx', '#9b6bff'], UPS: ['UPS', '#c9a26b'], GTI: ['Atlas', '#8fa8d6'], ABX: ['ABX Air', '#8fa8d6'], ATN: ['ATI', '#8fa8d6'],
+    PAC: ['Polar', '#8fa8d6'], CKS: ['Kalitta', '#e3485b'], SOO: ['Southern Air', '#8fa8d6'], AJT: ['Amerijet', '#8fa8d6'],
+    EJA: ['NetJets', '#d4d9e0'], LXJ: ['Flexjet', '#d4d9e0'], XOJ: ['XO', '#d4d9e0'], JRE: ['JetReady', '#d4d9e0'], TWY: ['Solairus', '#d4d9e0'],
+    VJA: ['VistaJet', '#e3485b'], WUP: ['Wheels Up', '#3fb3d6'], JSX: ['JSX', '#d4d9e0'], KFS: ['Kalitta Charters', '#d4d9e0'],
+    RCH: ['USAF AMC', '#a3b86c'], CNV: ['US Navy', '#a3b86c'], PAT: ['US Army', '#a3b86c'],
+    ACA: ['Air Canada', '#e3485b'], WJA: ['WestJet', '#3fb3d6'], AMX: ['Aeromexico', '#5b8cff'], VOI: ['Volaris', '#c17ad8'],
+    VIV: ['Viva', '#36b37e'], BAW: ['British Airways', '#5b8cff'], DLH: ['Lufthansa', '#ffbf27'], AFR: ['Air France', '#5b8cff'],
+    KLM: ['KLM', '#3fb3d6'], UAE: ['Emirates', '#e3485b'], QTR: ['Qatar', '#a0517a'], JAL: ['JAL', '#e3485b'], ANA: ['ANA', '#5b8cff'],
+    CPA: ['Cathay', '#36b37e'], KAL: ['Korean Air', '#3fb3d6'], CFS: ['Empire', '#8fa8d6'], MTN: ['Mountain Air Cargo', '#8fa8d6'],
+    SWQ: ['Swift Air', '#8fa8d6'], DWA: ['Draken', '#a3b86c'],
+};
+function airline(cs) {
+    const m = /^([A-Z]{3})\d/.exec(cs || '');
+    return m && AIRLINES[m[1]] ? { code: m[1], name: AIRLINES[m[1]][0], col: AIRLINES[m[1]][1] } : null;
+}
+
+// ---- helpers ---------------------------------------------------------------------------
+const sameAp = (code, id) => !!code && (code === id || (id.length === 4 && id[0] === 'K' && code === id.slice(1)) || (code.length === 4 && code[0] === 'K' && code.slice(1) === id));
+const pad = (n) => (n < 10 ? '0' : '') + n;
+function hhmm(t) {
+    if (!t) return '';
+    const d = new Date(t * 1000);
+    return st.utc ? `${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}Z` : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function mmss(sec) { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${pad(sec % 60)}`; }
+const compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+function fmtAlt(a) {
+    if (a == null) return '';
+    if (a === 'ground') return 'ground';
+    return a >= 18000 ? `FL${Math.round(a / 100)}` : `${Math.round(a / 100) * 100 >= 1000 ? (Math.round(a / 100) * 100).toLocaleString('en-US') : Math.round(a)} ft`;
+}
+function apLabel(code) {
+    if (!code) return '';
+    const n = st.names[code];
+    return n ? n[0] : '';
+}
+function wantName(code) { if (code && /^[A-Z0-9]{3,4}$/.test(code) && !(code in st.names)) st.asked.add(code); }
+function now() { return st.B && st.B.now > 0 ? st.B.now : Date.now() / 1000; }
+
+// ---- the module -------------------------------------------------------------------------
+async function startMap() {
+    const canvas = $('#surface'), ctx = canvas.getContext('2d'), box = $('#mapbox');
+    let X = null;
+    const str = (p, n) => new TextDecoder('latin1').decode(new Uint8Array(X.memory.buffer, p, n));
+    const give = (id, b) => { const q = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer, q, b.byteLength).set(new Uint8Array(b)); X.fetched(id, q, b.byteLength, 200); };
+    const done = (id, req, peek) => req
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+        .then((b) => { if (peek) { try { peek(JSON.parse(new TextDecoder().decode(b))); } catch (e) { /* not JSON */ } } give(id, b); },
+            (e) => X.fetched(id, 0, 0, typeof e === 'number' ? e : 0));
+    const env = {
+        fetch: (id, p, n) => {
+            const url = str(p, n);
+            // the FAA data: the module reads it, and so does this page
+            const peek = /^extras\/flights\.json/.test(url) ? (j) => { st.FL = j; render(); } : null;
+            done(id, fetch(url, { cache: id & 0x80000000 ? 'no-store' : 'default' }).then((r) => { if (peek && !r.ok) { st.noFL = true; render(); } return r; }), peek);
+        },
+        post: (id, p, n, b, bn) => done(id, fetch(str(p, n), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: str(b, bn) })),
+        store: (p, n) => { try { localStorage.setItem('wasm1090-board-map', str(p, n)); } catch (e) { /* private mode */ } },
+        log: (p, n) => console.log(str(p, n)),
+        cursor: (k) => { canvas.style.cursor = ['default', 'pointer', 'grabbing'][k] || 'default'; },
+        open: (p, n) => { location.href = str(p, n); },
+        page: (k, p, n) => { if (k === 3) { st.sel = str(p, n); render(); } },   // 3: the aircraft clicked on the map
+    };
+    const { instance } = await WebAssembly.instantiateStreaming(fetch(BOARD_FILES.wasm), { env });
+    X = instance.exports;
+    st.X = X;
+    let routes = typeof routeApiUrl === 'string' ? routeApiUrl : '';
+    if (location.protocol === 'http:' && routes === 'https://adsb.im/api/0/routeset') routes = 'http://adsb.im/api/0/routeset';
+    let saved = '';
+    try { saved = (localStorage.getItem('wasm1090-board-map') || '').replace(/[^\w=&-]/g, ''); } catch (e) { /* private mode */ }
+    if (!saved) saved = 'lb=1&ov=4&dk=1&v=5';   // labels on, runways drawn, dark map
+    const cfg = new TextEncoder().encode(`basemap=${BOARD_FILES.basemap}\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
+        + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n`
+        + `fisb=0\naero=${BOARD_FILES.aero}\nobstacles=${BOARD_FILES.obstacles}\nepoch=${Date.now() - performance.now()}\nembed=1\n`);
+    new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
+    X.init(cfg.length);
+    let w = 0, h = 0;
+    const size = () => {
+        const d = devicePixelRatio || 1, r = box.getBoundingClientRect();
+        w = canvas.width = Math.max(1, Math.round(r.width * d)); h = canvas.height = Math.max(1, Math.round(r.height * d));
+        X.resize(w, h, d);
+    };
+    new ResizeObserver(size).observe(box);
+    size();
+    const at = (e, f) => { const d = devicePixelRatio || 1; f(e.offsetX * d, e.offsetY * d); };
+    const touch = (e) => (e.pointerType === 'touch' ? 1 : 0);
+    canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); at(e, (x, y) => X.pointer(0, e.pointerId, x, y, touch(e))); };
+    canvas.onpointermove = (e) => at(e, (x, y) => X.pointer(1, e.pointerId, x, y, touch(e)));
+    canvas.onpointerup = (e) => at(e, (x, y) => X.pointer(2, e.pointerId, x, y, touch(e)));
+    canvas.onpointercancel = (e) => at(e, (x, y) => X.pointer(3, e.pointerId, x, y, touch(e)));
+    canvas.onpointerleave = (e) => { if (e.pointerType === 'mouse') X.pointer(4, e.pointerId, 0, 0); };
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); at(e, (x, y) => X.wheel(x, y, e.deltaY * (e.deltaMode ? 33 : 1))); }, { passive: false });
+    canvas.oncontextmenu = (e) => e.preventDefault();
+    const tick = (t) => {
+        if (X.frame(t) && w * h * 4 <= X.memory.buffer.byteLength) ctx.putImageData(new ImageData(new Uint8ClampedArray(X.memory.buffer, X.fb(), w * h * 4), w, h), 0, 0);
+        requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+}
+
+function query(fn, s) {
+    const X = st.X, b = new TextEncoder().encode(s.slice(0, 250));
+    new Uint8Array(X.memory.buffer, X.q_buf(), b.length).set(b);
+    const p = fn(b.length), m = new Uint8Array(X.memory.buffer, p);
+    let n = 0; while (m[n]) n++;
+    return new TextDecoder('latin1').decode(m.subarray(0, n));
+}
+function poll() {
+    if (!st.X) return;
+    try { st.B = JSON.parse(query(st.X.board_json, st.id)); } catch (e) { console.warn('board_json', e); return; }
+    if (!st.id && st.B.ready === 1) {   // no airport chosen: the busiest one near the receiver
+        const busy = st.B.busy || [];
+        if (busy.length) { choose(busy[0][0], true); return; }
+        const faa = (st.FL && st.FL.airports) || [];   // else an airport the FAA sends an ATIS for
+        if (faa.length) { choose(faa[0][0], true); return; }
+    }
+    if (st.B.ap && st.viewSet !== st.B.ap.id) {   // the map goes to the airport once it is known
+        st.viewSet = st.B.ap.id;
+        st.X.view_to(st.B.ap.lat, st.B.ap.lon, fitZoom(st.B.ap));
+    }
+    if (st.asked.size && st.B.ready === 1) {
+        const codes = [...st.asked].slice(0, 40);
+        try { Object.assign(st.names, JSON.parse(query(st.X.ap_names, codes.join(' ')))); } catch (e) { /* ignore */ }
+        for (const c of codes) { st.asked.delete(c); if (!(c in st.names)) st.names[c] = null; }
+    }
+    render();
+}
+function fitZoom(ap) {
+    let ext = 0.6;   // nm from the reference point to the furthest runway end
+    for (const r of ap.rw) for (const [la, lo] of [[r[2], r[3]], [r[4], r[5]]]) {
+        const dx = (lo - ap.lon) * 60 * Math.cos(ap.lat * Math.PI / 180), dy = (la - ap.lat) * 60;
+        ext = Math.max(ext, Math.hypot(dx, dy));
+    }
+    const px = Math.min($('#mapbox').clientWidth, $('#mapbox').clientHeight) / 2 * 0.85;
+    // metres per CSS pixel at zoom z: 156543 cos(lat) / 2^z
+    const z = Math.log2(156543 * Math.cos(ap.lat * Math.PI / 180) * px / (ext * 1852));
+    return Math.max(11, Math.min(16.5, z));
+}
+
+async function pollFaa() {
+    try { const r = await fetch('extras/faa.json', { cache: 'no-store' }); if (r.ok) { st.FAA = await r.json(); render(); } } catch (e) { /* none */ }
+}
+
+// ---- choosing the airport -------------------------------------------------------------
+function choose(id, auto) {
+    id = (id || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!id) return;
+    if (st.X && st.B && st.B.ready === 1 && id.length === 3) {   // OKC -> KOKC when that is the airport
+        try { const j = JSON.parse(query(st.X.board_json, `K${id}`)); if (j.ap) id = j.ap.id; } catch (e) { /* keep it */ }
+    }
+    st.id = id; st.sel = ''; st.viewSet = ''; st.lastDep = st.lastArr = '';
+    if (st.X) st.X.select_hex(writeQ(''), 0);
+    $('#pickin').value = '';
+    if (!auto) { try { localStorage.setItem('wasm1090-board-ap', id); } catch (e) { /* private mode */ } }
+    const q = new URLSearchParams(location.search); q.set('airport', id);
+    history.replaceState(null, '', `${location.pathname}?${q}`);
+    $('#backlink').href = `./?airport=${id}`;
+    document.title = `${id} departures and arrivals`;
+    poll();
+}
+$('#pick').onsubmit = (e) => { e.preventDefault(); choose($('#pickin').value); };
+$('#tzbtn').onclick = () => { st.utc = !st.utc; try { localStorage.setItem('wasm1090-board-utc', st.utc ? '1' : '0'); } catch (e) { /* */ } render(); };
+$('#sel-close').onclick = () => { st.sel = ''; if (st.X) st.X.select_hex(writeQ(''), 0); render(); };
+for (const b of document.querySelectorAll('.mapbtns button')) {
+    b.onclick = () => { const ap = st.B && st.B.ap; if (ap && st.X) st.X.view_to(ap.lat, ap.lon, b.dataset.z === '15' ? fitZoom(ap) : +b.dataset.z); };
+}
+document.addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-hex]');
+    if (tr) { select(tr.dataset.hex, tr.dataset.key); return; }
+    if (e.target.closest('.atis-text')) e.target.closest('.atis-text').classList.toggle('open');
+});
+function select(hex, key) {
+    st.sel = hex || `key:${key}`;
+    if (st.X) { const a = hex ? liveByHex(hex) : null; st.X.select_hex(writeQ(hex || ''), a && a.lat != null ? 1 : 0); }
+    render();
+}
+function writeQ(s) { const b = new TextEncoder().encode(s); new Uint8Array(st.X.memory.buffer, st.X.q_buf(), b.length).set(b); return b.length; }
+
+// ---- the live aircraft from board_json ------------------------------------------------
+function liveList() {
+    if (!st.B || !st.B.ac) return [];
+    return st.B.ac.map((r) => ({
+        hex: r[0], flight: (r[1] || '').trim(), reg: r[2], type: r[3], typeLong: r[4], lat: r[5], lon: r[6], alt: r[7], gs: r[8], track: r[9],
+        rate: r[10], dir: r[11], squawk: r[12], route: r[13], emerg: r[14], cat: r[15], seen: r[16], dist: r[17], ex: r[18], ey: r[19],
+        desc: r[20], mil: r[21], src: r[22],
+    }));
+}
+let LIVE = [];
+const liveByHex = (hex) => LIVE.find((a) => a.hex === hex);
+const liveByCs = (cs) => (cs ? LIVE.find((a) => a.flight === cs) : null);
+
+// where an aircraft is on the airport: on a runway (which end it faces), or taxiing or parked
+function onGround(a, ap) {
+    if (a.lat == null || a.dist == null || a.dist > 3) return false;
+    if (a.alt === 'ground') return true;
+    return typeof a.alt === 'number' && a.alt - ap.elev < 150 && (a.gs == null || a.gs < 50);
+}
+function surface(a, ap) {
+    const cl = Math.cos(ap.lat * Math.PI / 180);
+    for (const r of ap.rw) {
+        const x1 = (r[3] - ap.lon) * 60 * cl, y1 = (r[2] - ap.lat) * 60, x2 = (r[5] - ap.lon) * 60 * cl, y2 = (r[4] - ap.lat) * 60;
+        const len = Math.hypot(x2 - x1, y2 - y1); if (len < 0.05) continue;
+        const ux = (x2 - x1) / len, uy = (y2 - y1) / len, tx = a.ex - x1, ty = a.ey - y1;
+        const along = tx * ux + ty * uy, off = Math.abs(tx * uy - ty * ux), half = ((r[7] || 100) / 2 + 40) / 6076;
+        if (along < -0.03 || along > len + 0.03 || off > half) continue;
+        let end = r[0];
+        if (a.track != null) {
+            const s = Math.sin(a.track * Math.PI / 180), c = Math.cos(a.track * Math.PI / 180), al = s * ux + c * uy;
+            if (Math.abs(al) > 0.8) end = al > 0 ? r[0] : r[1];
+            else return { kind: 'cross', rwy: `${r[0]}/${r[1]}` };
+        }
+        return { kind: 'rwy', rwy: end };
+    }
+    return { kind: a.gs != null && a.gs >= 4 ? 'taxi' : 'parked' };
+}
+
+// ---- the ATIS ------------------------------------------------------------------------
+function parseAtis(txt, ap) {
+    const o = {};
+    let m = /\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b/.exec(txt);
+    if (m) o.wind = { dir: m[1] === 'VRB' ? null : +m[1], spd: +m[2], gust: m[3] ? +m[3] : 0 };
+    else if (/\b00000KT\b/.test(txt)) o.wind = { dir: null, spd: 0, gust: 0 };
+    m = /\s(M?\d{1,2}(?:\/\d)?|\d \d\/\d)SM\b/.exec(txt);
+    if (m) o.vis = m[1];
+    const sky = [...txt.matchAll(/\b(FEW|SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?\b/g)].map((x) => [x[1], +x[2] * 100, x[3] || '']);
+    o.sky = sky;
+    if (/\b(CLR|SKC)\b/.test(txt)) o.clear = true;
+    m = /\s(M?\d{2})\/(M?\d{2})\s/.exec(txt);
+    if (m) { const n = (s) => (s[0] === 'M' ? -1 : 1) * +s.replace('M', ''); o.temp = n(m[1]); o.dew = n(m[2]); }
+    m = /\bA(\d{4})\b/.exec(txt);
+    if (m) o.alt = (+m[1] / 100).toFixed(2);
+    const wxm = txt.match(/\s([-+]?(?:VC)?(?:TS|SH|FZ)?(?:RA|SN|DZ|BR|FG|HZ|GR|GS|PL|SG|UP)+)\s/);
+    if (wxm) o.wx = wxm[1];
+    // ceiling and the flight category
+    const ceil = sky.filter((s) => ['BKN', 'OVC', 'VV'].includes(s[0])).map((s) => s[1])[0];
+    o.ceil = ceil;
+    let vis = 99;
+    const frac = (f) => (f.includes('/') ? +f.split('/')[0] / +f.split('/')[1] : +f);
+    if (o.vis) { const v = o.vis.replace('M', ''); vis = v.includes(' ') ? +v.split(' ')[0] + frac(v.split(' ')[1]) : frac(v); }
+    const c = ceil == null ? 99999 : ceil;
+    o.cat = c < 500 || vis < 1 ? 'LIFR' : c < 1000 || vis < 3 ? 'IFR' : c <= 3000 || vis <= 5 ? 'MVFR' : 'VFR';
+    if (!o.vis && ceil == null && !o.clear && !sky.length) o.cat = '';
+    // runways in use: sentences about landing, approaches or departures; only runway names of this airport
+    const names = new Set(); for (const r of ap ? ap.rw : []) { names.add(r[0]); names.add(r[1]); }
+    const arr = new Set(), dep = new Set(), closed = new Set();
+    for (const sentence of txt.split(/\.\s+|\.\.\./)) {
+        if (!/RWY|RY\b|RUNWAY/.test(sentence) || /FREQ/.test(sentence)) continue;
+        const toks = [...sentence.matchAll(/\b(0?[1-9]|[12]\d|3[0-6])([LRC]?)\b/g)].map((x) => (x[1].length === 1 ? `0${x[1]}` : x[1]) + x[2]).filter((t) => names.has(t) || names.has(t.replace(/^0/, '')));
+        const fix = (t) => (names.has(t) ? t : t.replace(/^0/, ''));
+        if (/CLSD|CLOSED/.test(sentence)) { toks.forEach((t) => closed.add(fix(t))); continue; }
+        const both = /\bIN USE\b/.test(sentence) && !/\b(LDG|LNDG|LANDING|DEPG|DEP|DEPARTING|DEPARTURES?)\b/.test(sentence) || /\b(LDG AND DEPG|LNDG AND DEPG|LANDING AND DEPARTING)\b/.test(sentence);
+        const isArr = both || /\b(LDG|LNDG|LANDING|APCHS?|APPROACH(ES)?|ARR|ARRIVALS?|ILS|RNAV|VISUAL|VISA|VIS APCH)\b/.test(sentence);
+        const isDep = both || /\b(DEPG|DEP|DEPARTING|DEPARTURES?|TKOF|TAKEOFF|TAKE OFF)\b/.test(sentence);
+        if (isArr) toks.forEach((t) => arr.add(fix(t)));
+        if (isDep) toks.forEach((t) => dep.add(fix(t)));
+    }
+    o.arr = [...arr]; o.dep = [...dep]; o.closed = [...closed];
+    return o;
+}
+
+// ---- building the boards ----------------------------------------------------------------
+function buildBoards(ap) {
+    const id = ap ? ap.id : st.id, t = now(), FL = st.FL || {}, B = st.B || {};
+    const dep = new Map(), arr = new Map();
+    const get = (map, cs, hex) => {
+        cs = (cs || '').trim();
+        let r = (cs && map.get(cs)) || (hex && [...map.values()].find((x) => x.hex === hex));
+        if (!r) { r = { cs: cs || hex, hex: hex || '' }; map.set(cs || hex, r); }
+        if (hex && !r.hex) r.hex = hex;
+        return r;
+    };
+    for (const f of FL.flights || []) {
+        if (sameAp(f[3], id)) {
+            const r = get(dep, f[0], f[1]); r.plan = 1; r.type = r.type || f[2]; r.to = f[4]; r.est = f[5] || 0; r.edct = f[12] || 0; r.eta = f[7];
+            if (f[6] && f[5]) r.act = r.act || f[5];
+            if (f[8] === 2 && !f[6]) r.cancel = 1;
+            wantName(f[4]);
+        }
+        if (sameAp(f[4], id)) {
+            const r = get(arr, f[0], f[1]); r.plan = 1; r.type = r.type || f[2]; r.from = f[3]; r.eta = f[7] || 0; r.etd = f[5]; r.departed = f[6];
+            if (f[8] === 1 && f[7]) r.act = r.act || f[7];
+            if (f[8] === 2) r.cancel = 1;
+            if (f[11]) r.divFrom = f[11];
+            wantName(f[3]);
+        } else if (f[11] && sameAp(f[11], id)) {   // was coming here, now going elsewhere
+            const r = get(arr, f[0], f[1]); r.plan = 1; r.type = r.type || f[2]; r.from = f[3]; r.eta = f[7] || 0; r.divTo = f[4];
+            wantName(f[3]); wantName(f[4]);
+        }
+    }
+    for (const c of FL.cleared || []) {
+        if (!sameAp(c[0], id)) continue;
+        const r = get(dep, c[1], ''); r.type = r.type || c[2]; r.to = r.to || c[3]; r.clr = c[4]; r.gate = c[5]; r.sid = c[6];
+        wantName(c[3]);
+    }
+    for (const e of FL.events || []) {
+        if (!sameAp(e[0], id)) continue;
+        const r = get(e[1] === 'D' ? dep : arr, e[2], e[3]);
+        r.type = r.type || e[4]; r.rwy = e[5] || r.rwy; r.act = e[6]; r.faa = 1;
+        if (e[1] === 'D') r.to = r.to || e[7]; else r.from = r.from || e[7];
+        wantName(e[7]);
+    }
+    for (const e of B.ev || []) {   // [kind, flight, hex, type, runway, t, src]
+        if (e[0] === 2) { const r = get(dep, e[1], e[2]); r.type = r.type || e[3]; r.rwy = r.rwy || e[4]; r.act = r.act || e[5]; r.seen = 1; }
+        else if (e[0] === 1) { const r = get(arr, e[1], e[2]); r.type = r.type || e[3]; r.rwy = r.rwy || e[4]; if (!r.act || Math.abs(r.act - e[5]) < 1800) r.act = Math.max(r.act || 0, e[5]); r.seen = 1; }
+        else if (e[0] === 3) { const r = get(arr, e[1], e[2]); r.ga = Math.max(r.ga || 0, e[5]); r.gaRwy = e[4]; }
+    }
+    const fin = {};
+    for (const [rwy, list] of B.fin || []) for (const [hex, d, gs] of list) fin[hex] = { rwy, d, gs };
+    for (const a of LIVE) {
+        if (a.dir & 2) { const r = get(dep, a.flight, a.hex); r.live = a; }
+        if (a.dir & 1) { const r = get(arr, a.flight, a.hex); r.live = a; }
+        if (fin[a.hex] && !(a.dir & 1)) { const r = get(arr, a.flight, a.hex); r.live = a; }   // on final here, without a plan saying so
+    }
+    for (const m of [dep, arr]) for (const r of m.values()) { if (!r.live) r.live = (r.hex && liveByHex(r.hex)) || liveByCs(r.cs) || null; }
+    // a go-around followed by a landing is a landing
+    for (const r of arr.values()) if (r.ga && r.act && r.act > r.ga) r.ga = 0;
+
+    const deps = [], arrs = [];
+    for (const r of dep.values()) {
+        const a = r.live, g = a && ap && onGround(a, ap);
+        if (a && !r.type) r.type = a.type;
+        r.when = r.act || (r.edct > t ? r.edct : 0) || r.est || r.clr || (g ? t : 0);
+        if (r.act) { if (t - r.act > 90 * 60) continue; }
+        else if (r.cancel) { if (Math.abs(t - r.est) > 2 * 3600) continue; }
+        else if (!g && !r.clr) { if (!r.when || r.when < t - 3 * 3600 || r.when > t + 5 * 3600) continue; if (!r.plan) continue; }
+        r.status = depStatus(r, a, g, ap, t);
+        deps.push(r);
+    }
+    for (const r of arr.values()) {
+        const a = r.live, g = a && ap && onGround(a, ap);
+        if (a && !r.type) r.type = a.type;
+        let eta = r.eta;
+        if (a && !g && a.gs > 60 && a.dist != null) { r.etaCalc = t + (fin[a.hex] ? fin[a.hex].d : a.dist * 1.15 + 4) / a.gs * 3600 + 60; if (!eta || fin[a.hex]) eta = r.etaCalc; }
+        r.when = r.act || eta || r.ga || 0;
+        r.fin = a ? fin[a.hex] : null;
+        if (r.act) { if (t - r.act > 90 * 60 && !g) continue; }
+        else if (r.ga && t - r.ga < 1200) { /* keep */ }
+        else if (!a) { if (!r.when || r.when < t - 25 * 60 || r.when > t + 5 * 3600) continue; }
+        else if (!r.plan && !r.fin && !(a.dir & 1)) continue;
+        r.status = arrStatus(r, a, g, ap, t);
+        arrs.push(r);
+    }
+    const byWhen = (x, y) => (x.when || 9e12) - (y.when || 9e12);
+    deps.sort(byWhen); arrs.sort(byWhen);
+    // keep the last few that have left or landed above the upcoming ones
+    const trim = (list, isDone) => { const done = list.filter(isDone), rest = list.filter((r) => !isDone(r)); return [...done.slice(-6), ...rest].slice(0, 70); };
+    return { deps: trim(deps, (r) => r.status.past), arrs: trim(arrs, (r) => r.status.past), fin };
+}
+
+function depStatus(r, a, g, ap, t) {
+    if (r.cancel && !r.act) return { text: 'Cancelled', cls: 'bad', done: 1 };
+    if (a && g) {
+        const s = surface(a, ap);
+        if (s.kind === 'rwy') return a.gs > 30 ? { text: 'Take-off roll', cls: 'rwy', sub: `runway ${s.rwy} · ${Math.round(a.gs)} kt` } : { text: `On runway ${s.rwy}`, cls: 'rwy', sub: 'lined up' };
+        if (s.kind === 'cross') return { text: 'Crossing runway', cls: 'taxi', sub: s.rwy };
+        if (s.kind === 'taxi') return { text: 'Taxiing', cls: 'taxi', sub: `${Math.round(a.gs)} kt${r.sid ? ' · ' + r.sid : ''}` };
+        if (r.act && t - r.act > 600) { /* an old departure, back again: fall through */ } else return { text: 'At gate', cls: 'ok', sub: r.gate ? `gate ${r.gate}` : (r.clr ? `cleared ${hhmm(r.clr)}` : '') };
+    }
+    if (!r.act && a && !g && a.alt !== 'ground' && a.dist != null && r.est > t + 300) {   // the same flight number on its way in
+        return { text: 'Aircraft inbound', cls: 'sched', sub: `previous leg · ${Math.round(a.dist)} nm ${compass(Math.atan2(a.ex, a.ey) * 180 / Math.PI)} · ${fmtAlt(a.alt)}` };
+    }
+    if (!r.act && a && !g && a.alt !== 'ground' && a.dist != null && a.dist > 2) {   // airborne, the time it left not known
+        return { text: 'Departed', cls: 'air', sub: `${fmtAlt(a.alt)} · ${Math.round(a.dist)} nm ${compass(Math.atan2(a.ex, a.ey) * 180 / Math.PI)}`, done: a.dist > 40, past: 1 };
+    }
+    if (r.act) {
+        let sub = r.rwy ? `runway ${r.rwy}` : '';
+        if (a && !g && a.dist != null && a.dist < 80) sub = `${fmtAlt(a.alt)} · ${Math.round(a.dist)} nm ${compass(Math.atan2(a.ex, a.ey) * 180 / Math.PI)}${a.rate > 300 ? ' · climbing' : ''}`;
+        return { text: `Departed ${hhmm(r.act)}`, cls: t - r.act < 300 ? 'go' : 'done', sub, done: t - r.act >= 300, past: 1 };
+    }
+    if (r.edct && r.edct > t - 300) return { text: `EDCT ${hhmm(r.edct)}`, cls: 'warn', sub: r.est ? `${Math.round((r.edct - r.est) / 60)} min delay program` : 'delay program' };
+    if (r.clr) return { text: 'Cleared', cls: 'ok', sub: [r.sid, r.gate ? `gate ${r.gate}` : ''].filter(Boolean).join(' · ') || `at ${hhmm(r.clr)}` };
+    if (r.est && t > r.est + 15 * 60) return { text: 'Delayed', cls: 'warn', sub: `was due ${hhmm(r.est)}` };
+    if (r.est && r.est - t < 20 * 60) return { text: 'Departing soon', cls: 'ok' };
+    return { text: 'Scheduled', cls: 'sched' };
+}
+
+function arrStatus(r, a, g, ap, t) {
+    if (r.cancel && !r.act && !a) return r.when > t + 600 ? { text: 'Cancelled', cls: 'bad', done: 1 } : { text: 'No longer tracked', cls: 'done', sub: 'the FAA dropped its flight plan', done: 1 };
+    if (r.divTo) return { text: `Diverted`, cls: 'bad', sub: `to ${r.divTo}${apLabel(r.divTo) ? ' ' + apLabel(r.divTo) : ''}`, done: 1 };
+    if (a && g) {
+        const s = surface(a, ap);
+        const when = r.act ? `landed ${hhmm(r.act)}` : 'on the ground';
+        if (s.kind === 'rwy') return { text: a.gs > 30 ? 'Landing roll' : `On runway ${s.rwy}`, cls: 'rwy', sub: `${when}${a.gs ? ' · ' + Math.round(a.gs) + ' kt' : ''}` };
+        if (s.kind === 'cross') return { text: 'Crossing runway', cls: 'taxi', sub: s.rwy };
+        if (s.kind === 'taxi') return { text: 'Taxiing in', cls: 'taxi', sub: `${when} · ${Math.round(a.gs)} kt` };
+        return { text: 'Arrived', cls: 'ok', sub: `${when}${r.rwy ? ' · rwy ' + r.rwy : ''}`, done: 1, past: 1 };
+    }
+    if (r.ga && t - r.ga < 1200) return { text: 'Go-around', cls: 'ga', sub: `${r.gaRwy ? 'runway ' + r.gaRwy + ' · ' : ''}${hhmm(r.ga)}` };
+    if (r.act && !(a && !g && a.dist > 5 && t - r.act > 300)) return { text: `Landed ${hhmm(r.act)}`, cls: t - r.act < 300 ? 'go' : 'done', sub: r.rwy ? `runway ${r.rwy}` : '', done: t - r.act >= 300, past: 1 };
+    if (a && r.fin) {
+        const sec = r.fin.gs > 40 ? r.fin.d / r.fin.gs * 3600 : 0;
+        const sub = `${r.fin.d.toFixed(1)} nm${sec ? ' · ' + mmss(sec) : ''} · ${fmtAlt(a.alt)}`;
+        return r.fin.d <= 8 ? { text: `Final ${r.fin.rwy}`, cls: 'final', sub } : { text: 'Approach', cls: 'air', sub: `lined up ${r.fin.rwy} · ${sub}` };
+    }
+    if (a && a.dist != null && a.alt !== 'ground') {
+        const agl = typeof a.alt === 'number' ? a.alt - ap.elev : null;
+        const where = `${Math.round(a.dist)} nm ${compass(Math.atan2(a.ex, a.ey) * 180 / Math.PI)} · ${fmtAlt(a.alt)}`;
+        if (a.dist < 20 && agl != null && agl < 6000) return { text: 'Approach', cls: 'air', sub: where };
+        if (a.rate != null && a.rate < -500) return { text: 'Descending', cls: 'air', sub: where };
+        return { text: 'En route', cls: 'air', sub: `${where}${a.gs ? ' · ' + Math.round(a.gs) + ' kt' : ''}` };
+    }
+    if (r.divFrom) return { text: 'Diverted here', cls: 'warn', sub: `was going to ${r.divFrom}` };
+    if (r.departed) return { text: 'En route', cls: 'air', sub: r.from ? `from ${r.from}` : '' };
+    if (r.etd && r.etd > t) return { text: 'Scheduled', cls: 'sched', sub: `departs ${hhmm(r.etd)}` };
+    return { text: 'Expected', cls: 'sched' };
+}
+
+// ---- drawing ------------------------------------------------------------------------------
+function flightCell(r) {
+    const a = r.live, al = airline(r.cs);
+    const reg = a && a.reg && a.reg !== r.cs ? a.reg : '';
+    return `<td><span class="fl">${al && al.name ? `<span class="al" style="background:${al.col}">${al.code}</span>` : ''}${esc(r.cs)}</span>${r.faa ? '<span class="src" title="Reported by the FAA">FAA</span>' : ''}`
+        + `<span class="two">${esc([al ? al.name : '', reg].filter(Boolean).join(' · '))}</span></td>`;
+}
+function apCell(code) {
+    return `<td class="ap"><b>${esc(code || '—')}</b><span class="two">${esc(apLabel(code))}</span></td>`;
+}
+function typeCell(r) {
+    const a = r.live;
+    return `<td class="ac hide-s">${esc(r.type || (a && a.type) || '')}<span class="two">${esc(a && a.typeLong ? a.typeLong : '')}</span></td>`;
+}
+function statusCell(s) {
+    return `<td class="st"><span class="pill ${s.cls}">${esc(s.text)}</span>${s.sub ? `<span class="two">${esc(s.sub)}</span>` : ''}</td>`;
+}
+function timeCell(r, kind, t) {
+    let main = r.when, note = '';
+    if (kind === 'D') {
+        if (r.act) note = 'actual';
+        else if (r.edct && r.edct > t - 300) { main = r.edct; note = r.est ? `<s>${hhmm(r.est)}</s>` : 'EDCT'; }
+        else if (r.est) note = 'estimated';
+        else if (r.clr) note = 'cleared';
+    } else {
+        if (r.act) note = 'landed';
+        else if (r.fin || (r.etaCalc && (!r.eta || r.live))) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : 'estimated'; }
+        else if (r.eta) note = 'FAA estimate';
+    }
+    return `<td class="t">${main ? hhmm(main) : '—'}<small>${note}</small></td>`;
+}
+function rowAttrs(r, t) {
+    const cls = [r.status.done ? 'done' : '', (r.hex && st.sel === r.hex) || st.sel === `key:${r.cs}` ? 'sel' : ''].filter(Boolean).join(' ');
+    return `data-hex="${esc(r.hex || (r.live && r.live.hex) || '')}" data-key="${esc(r.cs)}"${cls ? ` class="${cls}"` : ''}`;
+}
+
+function renderBoards(ap, boards, t) {
+    const dh = boards.deps.map((r, i) => {
+        const prevDone = i > 0 && boards.deps[i - 1].status.past && !r.status.past;
+        return `<tr ${rowAttrs(r, t)}${prevDone ? ' style="border-top:2px solid #3a4a6e"' : ''}>${timeCell(r, 'D', t)}${flightCell(r)}${apCell(r.to)}${typeCell(r)}`
+            + `<td class="hide-m">${esc(r.gate || '')}</td><td class="hide-s ac">${esc(r.rwy || '')}${r.sid ? `<span class="two">${esc(r.sid)}</span>` : ''}</td>${statusCell(r.status)}</tr>`;
+    }).join('') || `<tr class="empty"><td colspan="7">${emptyText('departures')}</td></tr>`;
+    const ah = boards.arrs.map((r, i) => {
+        const prevDone = i > 0 && boards.arrs[i - 1].status.past && !r.status.past;
+        return `<tr ${rowAttrs(r, t)}${prevDone ? ' style="border-top:2px solid #3a4a6e"' : ''}>${timeCell(r, 'A', t)}${flightCell(r)}${apCell(r.from)}${typeCell(r)}`
+            + `<td class="hide-m ac">${esc((r.fin && r.fin.rwy) || r.rwy || '')}</td>${statusCell(r.status)}</tr>`;
+    }).join('') || `<tr class="empty"><td colspan="6">${emptyText('arrivals')}</td></tr>`;
+    if (dh !== st.lastDep) { $('#dep-rows').innerHTML = dh; st.lastDep = dh; }
+    if (ah !== st.lastArr) { $('#arr-rows').innerHTML = ah; st.lastArr = ah; }
+    const nd = boards.deps.filter((r) => !r.status.past && !r.status.done).length, na = boards.arrs.filter((r) => !r.status.past && !r.status.done).length;
+    $('#dep-count').textContent = `${nd} upcoming`;
+    $('#arr-count').textContent = `${na} upcoming`;
+}
+function emptyText(what) {
+    if (!st.B || st.B.ready === 0) return 'Loading&hellip;';
+    if (!st.FL && !st.noFL) return 'Loading&hellip;';
+    if (!st.FL) return `No ${what} seen here recently. With the FAA SWIM feeds (extras service) flight plans show here too.`;
+    return `No ${what} in the FAA's flight plans or seen by this receiver.`;
+}
+
+function renderHeader(ap, boards, t) {
+    $('#apcode').textContent = ap ? ap.id : st.id || '----';
+    $('#apname').textContent = ap ? ap.name : st.B && st.B.ready === -1 ? 'Airport data (aero.bin) is not available' : st.B && st.B.ready === 1 && st.id ? `${st.id}: not a known airport` : 'Loading airports…';
+    if (ap) {
+        const longest = Math.max(0, ...ap.rw.map((r) => r[6] || 0));
+        $('#apsub').textContent = [`elevation ${ap.elev.toLocaleString('en-US')} ft`, `${ap.rw.length} runway${ap.rw.length === 1 ? '' : 's'}${longest ? `, longest ${longest.toLocaleString('en-US')} ft` : ''}`,
+            ap.dist != null ? `${Math.round(ap.dist)} nm ${compass(ap.brg)} of the receiver` : ''].filter(Boolean).join(' · ');
+    } else $('#apsub').textContent = '';
+    const evs = (st.B && st.B.ev) || [];
+    const landed = boards.arrs.filter((r) => r.act && t - r.act < 3600).length, left = boards.deps.filter((r) => r.act && t - r.act < 3600).length;
+    const inbound = boards.arrs.filter((r) => r.live && !(ap && onGround(r.live, ap)) && !r.act).length;
+    const ground = ap ? LIVE.filter((a) => onGround(a, ap)).length : 0;
+    const ga = evs.filter((e) => e[0] === 3 && t - e[5] < 3600).length;
+    $('#counters').innerHTML = [[landed, 'arrived 1h'], [left, 'departed 1h'], [inbound, 'inbound'], [ground, 'on ground']].concat(ga ? [[ga, 'go-arounds']] : [])
+        .map(([n, l]) => `<div class="counter"><b>${n}</b><span>${l}</span></div>`).join('');
+    // the airport picker: the busiest airports near the receiver, and ones the FAA has data for
+    const opts = new Map();
+    for (const b of (st.B && st.B.busy) || []) opts.set(b[0], `${b[1]} · ${b[3]} arr ${b[4]} dep`);
+    for (const a of (st.FL && st.FL.airports) || []) if (!opts.has(a[0])) opts.set(a[0], 'FAA ATIS');
+    const html = [...opts].map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    if ($('#picklist').dataset.h !== html) { $('#picklist').innerHTML = html; $('#picklist').dataset.h = html; }
+}
+
+function renderAtis(ap) {
+    const row = ((st.FL && st.FL.airports) || []).find((a) => sameAp(a[0], st.id));
+    const box = $('#atis');
+    if (!row || !row[3]) { box.innerHTML = `<p class="muted">${st.FL ? 'No ATIS for this airport' : st.noFL ? 'No ATIS: the FAA SWIM feeds (extras service) are not set up' : 'Loading&hellip;'}</p>`; return null; }
+    const w = parseAtis(row[3], ap);
+    const letters = row[1] || '?';
+    const wind = w.wind ? (w.wind.spd === 0 ? 'calm' : `${w.wind.dir == null ? 'VRB' : pad3(w.wind.dir) + '°'} ${w.wind.spd} kt${w.wind.gust ? ` gust ${w.wind.gust}` : ''}`) : '';
+    const sky = w.sky.length ? w.sky.map((s) => `${s[0]} ${s[1].toLocaleString('en-US')}${s[2]}`).join(', ') : w.clear ? 'clear' : '';
+    const items = [['Wind', wind], ['Visibility', w.vis ? `${w.vis} SM${w.wx ? ' ' + w.wx : ''}` : ''], ['Sky', sky],
+        ['Temp / dew', w.temp != null ? `${w.temp}° / ${w.dew}° C` : ''], ['Altimeter', w.alt ? `${w.alt} inHg` : '']].filter((x) => x[1]);
+    box.innerHTML = `<div class="atis-top"><div class="atis-letter${letters.length > 2 ? ' two' : ''}" title="ATIS information">${esc(letters)}</div>`
+        + `<dl class="wx">${items.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}${k === 'Sky' && w.cat ? `<span class="cat ${w.cat}">${w.cat}</span>` : ''}</dd>`).join('')}</dl></div>`
+        + `<div class="atis-text" title="Click to show all">${esc(row[3])}</div>`
+        + `<small>issued ${hhmm(row[2])}${row[2] ? ` (${Math.round((Date.now() / 1000 - row[2]) / 60)} min ago)` : ''}</small>`;
+    return { w, row };
+}
+const pad3 = (n) => String(n).padStart(3, '0');
+
+// runways in use: TFMS's configuration first, then the ATIS, then what was seen in the last 30 minutes
+function runwaysInUse(ap, atis, t) {
+    const out = { arr: new Set(), dep: new Set(), closed: new Set(), src: '' };
+    const row = ((st.FL && st.FL.airports) || []).find((a) => sameAp(a[0], st.id));
+    const cfg = row && row[5] ? row[5] : '';
+    const m1 = /Arr ([\w/]+)/.exec(cfg), m2 = /Dep ([\w/]+)/.exec(cfg);
+    if (m1) m1[1].split('/').forEach((r) => out.arr.add(r));
+    if (m2) m2[1].split('/').forEach((r) => out.dep.add(r));
+    if (out.arr.size || out.dep.size) out.src = 'FAA (TFMS)';
+    if (atis) {
+        if (!out.arr.size) atis.w.arr.forEach((r) => out.arr.add(r));
+        if (!out.dep.size) atis.w.dep.forEach((r) => out.dep.add(r));
+        atis.w.closed.forEach((r) => out.closed.add(r));
+        if (!out.src && (out.arr.size || out.dep.size)) out.src = 'ATIS';
+    }
+    if (!out.arr.size && !out.dep.size && st.B) {
+        for (const e of st.B.ev || []) if (t - e[5] < 1800 && e[4]) (e[0] === 1 ? out.arr : e[0] === 2 ? out.dep : new Set()).add(e[4].split('/')[0]);
+        if (out.arr.size || out.dep.size) out.src = 'seen in the last 30 min';
+    }
+    return out;
+}
+
+function renderRunways(ap, atis, t) {
+    const svg = $('#rwysvg'), info = $('#rwyinfo');
+    if (!ap || !ap.rw.length) { svg.innerHTML = ''; info.innerHTML = `<p class="muted">${ap ? 'No runways known' : 'Loading&hellip;'}</p>`; return; }
+    const use = runwaysInUse(ap, atis, t);
+    const cl = Math.cos(ap.lat * Math.PI / 180);
+    const pts = ap.rw.map((r) => [(r[3] - ap.lon) * 60 * cl, -(r[2] - ap.lat) * 60, (r[5] - ap.lon) * 60 * cl, -(r[4] - ap.lat) * 60]);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) { x0 = Math.min(x0, p[0], p[2]); x1 = Math.max(x1, p[0], p[2]); y0 = Math.min(y0, p[1], p[3]); y1 = Math.max(y1, p[1], p[3]); }
+    const span = Math.max(x1 - x0, y1 - y0, 0.3), s = 150 / span, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const P = (x, y) => [100 + (x - cx) * s, 100 + (y - cy) * s];
+    let h = '<rect x="0" y="0" width="200" height="200" rx="10" fill="#0b0f18"/>';
+    const endIn = (n, set) => set.has(n) || set.has(n.replace(/^0/, ''));
+    ap.rw.forEach((r, i) => {
+        const [a, b] = [P(pts[i][0], pts[i][1]), P(pts[i][2], pts[i][3])];
+        const closed = endIn(r[0], use.closed) || endIn(r[1], use.closed);
+        const isA = endIn(r[0], use.arr) || endIn(r[1], use.arr), isD = endIn(r[0], use.dep) || endIn(r[1], use.dep);
+        const col = closed ? '#7a2b2b' : isA && isD ? '#d6c24e' : isA ? '#38d27a' : isD ? '#4ea4ff' : '#5c6578';
+        const wpx = Math.max(3, Math.min(9, (r[7] || 100) / 6076 * s * 2.2));
+        h += `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${col}" stroke-width="${wpx.toFixed(1)}" stroke-linecap="butt"/>`;
+        if (closed) h += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#ff5d5d" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+        const lab = (p, q, name) => {   // the name just outside the end, and an arrow at ends in use
+            const dx = p[0] - q[0], dy = p[1] - q[1], l = Math.hypot(dx, dy) || 1, ox = p[0] + dx / l * 11, oy = p[1] + dy / l * 11;
+            const act = endIn(name, use.arr) || endIn(name, use.dep);
+            h += `<text x="${ox.toFixed(1)}" y="${(oy + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-family="monospace" font-weight="700" fill="${act ? '#fff' : '#8892a6'}">${esc(name)}</text>`;
+            if (act) {   // the direction aircraft move along it: from this end towards the other
+                const mx = p[0] - dx / l * 18, my = p[1] - dy / l * 18, ux = -dx / l, uy = -dy / l;
+                h += `<path d="M${(mx + ux * 6).toFixed(1)},${(my + uy * 6).toFixed(1)} L${(mx - uy * 4).toFixed(1)},${(my + ux * 4).toFixed(1)} L${(mx + uy * 4).toFixed(1)},${(my - ux * 4).toFixed(1)}Z" fill="#fff" opacity=".85"/>`;
+            }
+        };
+        lab(a, b, r[0]); lab(b, a, r[1]);
+    });
+    // the wind, from the ATIS: an arrow blowing from its direction
+    const w = atis && atis.w.wind;
+    h += '<text x="6" y="194" font-size="10" fill="#8892a6" font-family="monospace">N&#8593;</text>';
+    svg.innerHTML = h;
+    let windSvg = '';
+    if (w && w.dir != null && w.spd > 0) {   // an arrow blowing from the wind's direction
+        const r = (w.dir - 180) * Math.PI / 180, ux = Math.sin(r), uy = -Math.cos(r), bx = 20, by = 20;
+        windSvg = `<svg width="40" height="40" viewBox="0 0 40 40" style="vertical-align:middle"><circle cx="20" cy="20" r="18" fill="#121826" stroke="#253047"/>`
+            + `<line x1="${(bx - ux * 13).toFixed(1)}" y1="${(by - uy * 13).toFixed(1)}" x2="${(bx + ux * 8).toFixed(1)}" y2="${(by + uy * 8).toFixed(1)}" stroke="#ffc94a" stroke-width="2.4"/>`
+            + `<path d="M${(bx + ux * 14).toFixed(1)},${(by + uy * 14).toFixed(1)} L${(bx + ux * 6 - uy * 5).toFixed(1)},${(by + uy * 6 + ux * 5).toFixed(1)} L${(bx + ux * 6 + uy * 5).toFixed(1)},${(by + uy * 6 - ux * 5).toFixed(1)}Z" fill="#ffc94a"/></svg>`;
+    }
+    // headwind and crosswind on the runways in use
+    const comp = (name) => {
+        if (!w || w.dir == null) return '';
+        const hd = (parseInt(name, 10) || 0) * 10, d = (w.dir - hd) * Math.PI / 180;
+        const head = Math.round(w.spd * Math.cos(d)), cross = Math.round(w.spd * Math.sin(d));
+        return `${head >= 0 ? 'head' : 'tail'} ${Math.abs(head)} · cross ${Math.abs(cross)}${cross ? (cross > 0 ? 'R' : 'L') : ''}`;
+    };
+    const list = (set) => [...set].map((n) => `<div><span class="use ${set === use.arr ? 'a' : 'd'}">${esc(n)}</span> <span class="comp">${comp(n)}</span></div>`).join('');
+    info.innerHTML = (windSvg ? `<div class="windrow">${windSvg}<span>wind ${pad3(w.dir)}° ${w.spd}${w.gust ? 'G' + w.gust : ''} kt</span></div>` : '')
+        + (use.arr.size ? `<div class="muted">Landing</div>${list(use.arr)}` : '')
+        + (use.dep.size ? `<div class="muted" style="margin-top:4px">Departing</div>${list(use.dep)}` : '')
+        + (!use.arr.size && !use.dep.size ? '<p class="muted">Runways in use not known yet</p>' : '')
+        + (use.closed.size ? `<div class="closed">Closed: ${esc([...use.closed].join(', '))}</div>` : '')
+        + (use.src ? `<small>from ${esc(use.src)}</small>` : '');
+}
+
+function renderStatus(ap) {
+    const box = $('#status');
+    const ds = ((st.FAA && st.FAA.delays) || []).filter((d) => sameAp(d[0], st.id));
+    const seen = new Set(), chips = [];
+    for (const d of ds) { const k = d[1] + d[2]; if (seen.has(k)) continue; seen.add(k); chips.push(`<span class="chip ${esc(d[1])}">${esc(d[2])}</span>`); }
+    const row = ((st.FL && st.FL.airports) || []).find((a) => sameAp(a[0], st.id));
+    let h = '';
+    if (row && row[5]) h += `<div class="cfg" title="FAA TFMS airport configuration">${esc(row[5])}</div>`;
+    h += chips.length ? chips.join('') : (st.FAA ? '<span class="chip ok">No FAA delays reported</span>' : '<p class="muted">FAA airport status not available</p>');
+    if (row && row[4]) h += `<p class="rvr">Runway visual range: ${esc(row[4])} ft</p>`;
+    const edct = ((st.FL && st.FL.flights) || []).filter((f) => sameAp(f[3], st.id) && f[12] > now() - 300).length;
+    if (edct) h += `<p><span class="chip D">${edct} flight${edct === 1 ? '' : 's'} with an EDCT</span></p>`;
+    box.innerHTML = h;
+}
+
+function renderTimeline(boards, t) {
+    const svg = $('#timeline'), W = 600, H = 90, t0 = t - 2 * 3600, t1 = t + 3600;
+    const X = (x) => ((x - t0) / (t1 - t0)) * W;
+    let h = `<rect width="${W}" height="${H}" fill="#0b0f18" rx="6"/>`;
+    for (let k = Math.ceil(t0 / 900) * 900; k <= t1; k += 900) {
+        const x = X(k), hour = k % 3600 === 0;
+        h += `<line x1="${x}" y1="10" x2="${x}" y2="${H - 14}" stroke="${hour ? '#2c3650' : '#1a2132'}"/>`;
+        if (hour || k % 1800 === 0) h += `<text x="${x + 2}" y="${H - 3}" font-size="9" fill="#8892a6" font-family="monospace">${hhmm(k)}</text>`;
+    }
+    h += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="#2c3650"/><line x1="${X(t)}" y1="4" x2="${X(t)}" y2="${H - 12}" stroke="#ffc94a" stroke-width="1.5"/><text x="${X(t) + 3}" y="12" font-size="9" fill="#ffc94a" font-family="monospace">now</text>`;
+    h += '<text x="4" y="20" font-size="9" fill="#4ea4ff" font-family="monospace">DEP</text><text x="4" y="80" font-size="9" fill="#38d27a" font-family="monospace">ARR</text>';
+    const mark = (x, up, cls, title, hollow) => {
+        const col = { d: '#4ea4ff', a: '#38d27a', g: '#ff5ce1' }[cls], y = up ? 30 : 60;
+        h += `<g><title>${esc(title)}</title><rect x="${(x - 2).toFixed(1)}" y="${up ? y - 10 : y}" width="4" height="10" rx="1" fill="${hollow ? 'none' : col}" stroke="${col}" stroke-width="${hollow ? 1 : 0}"/></g>`;
+    };
+    for (const r of boards.deps) { const w = r.act || r.when; if (w >= t0 && w <= t1) mark(X(w), 1, 'd', `${r.cs} ${r.status.text}`, !r.act); }
+    for (const r of boards.arrs) { const w = r.act || r.when; if (w >= t0 && w <= t1) mark(X(w), 0, r.ga && !r.act ? 'g' : 'a', `${r.cs} ${r.status.text}`, !r.act); }
+    for (const e of (st.B && st.B.ev) || []) if (e[0] === 3 && e[5] >= t0) h += `<g><title>${esc(e[1])} go-around ${esc(e[4])}</title><circle cx="${X(e[5]).toFixed(1)}" cy="45" r="4" fill="#ff5ce1"/></g>`;
+    svg.innerHTML = h;
+    $('#tl-legend').textContent = 'filled: happened · outline: expected';
+}
+
+function renderFinals(ap, boards) {
+    const box = $('#finals'), fins = (st.B && st.B.fin) || [];
+    if (!fins.length) { box.innerHTML = '<p class="muted">Nobody lined up on a runway within 20 nm</p>'; return; }
+    box.innerHTML = fins.map(([rwy, list]) => {
+        let svg = '<line x1="14" y1="30" x2="390" y2="30" stroke="#2c3650" stroke-width="2"/><rect x="2" y="24" width="12" height="12" fill="#38d27a" rx="2"/>';
+        for (let m = 0; m <= 20; m += 5) { const x = 14 + m / 20 * 376; svg += `<line x1="${x}" y1="26" x2="${x}" y2="34" stroke="#4a5674"/><text x="${x}" y="50" font-size="10" text-anchor="middle" fill="#8892a6" font-family="monospace">${m}${m === 20 ? 'nm' : ''}</text>`; }
+        list.forEach(([hex, d], i) => {
+            const a = liveByHex(hex), x = 14 + Math.min(d, 20) / 20 * 376, nm = a ? a.flight || a.hex : hex, sel = st.sel === hex;
+            svg += `<g data-hex="${esc(hex)}"><path d="M${x - 6},30 L${x + 5},24 L${x + 5},36Z" fill="${sel ? '#4ea4ff' : '#4fe0e8'}"/><text x="${x}" y="${i % 2 ? 14 : 20}" font-size="10" text-anchor="middle" fill="#e8ecf4" font-family="monospace" font-weight="700">${esc(nm)}</text></g>`;
+        });
+        const rows = list.map(([hex, d, gs], i) => {
+            const a = liveByHex(hex), sec = gs > 40 ? d / gs * 3600 : 0;
+            return `<tr data-hex="${esc(hex)}"${st.sel === hex ? ' class="sel"' : ''}><td class="fl">${esc(a ? a.flight || a.hex : hex)}</td><td>${esc(a ? a.type : '')}</td><td>${d.toFixed(1)} nm</td><td>${sec ? mmss(sec) : ''}</td><td>${i ? `gap ${(d - list[i - 1][1]).toFixed(1)}` : ''}</td><td>${a ? esc(fmtAlt(a.alt)) : ''}</td></tr>`;
+        }).join('');
+        return `<div class="lane"><div class="lane-h"><span>Runway ${esc(rwy)}</span><span class="muted">${list.length} on final</span></div><svg viewBox="0 0 400 56">${svg}</svg><table>${rows}</table></div>`;
+    }).join('');
+}
+
+function renderGround(ap, boards) {
+    const box = $('#ground');
+    if (!ap) { box.innerHTML = ''; return; }
+    const g = LIVE.filter((a) => onGround(a, ap)).map((a) => ({ a, s: surface(a, ap) }));
+    $('#gnd-count').textContent = g.length ? String(g.length) : '';
+    if (!g.length) {
+        box.innerHTML = `<p class="muted">No aircraft seen on the ground here${ap.dist != null && ap.dist > 25 ? ` (${Math.round(ap.dist)} nm from the receiver: aircraft on the ground are often below its horizon)` : ''}</p>`;
+        return;
+    }
+    const order = { rwy: 0, cross: 1, taxi: 2, parked: 3 };
+    g.sort((x, y) => order[x.s.kind] - order[y.s.kind] || (y.a.gs || 0) - (x.a.gs || 0));
+    const dep = new Map(boards.deps.map((r) => [r.hex || (r.live && r.live.hex), r])), arr = new Map(boards.arrs.map((r) => [r.hex || (r.live && r.live.hex), r]));
+    box.innerHTML = `<table>${g.map(({ a, s }) => {
+        const d = dep.get(a.hex), r = arr.get(a.hex);
+        const what = s.kind === 'rwy' ? `<span class="pill rwy">Runway ${esc(s.rwy)}</span>` : s.kind === 'cross' ? `<span class="pill taxi">Crossing ${esc(s.rwy)}</span>`
+            : s.kind === 'taxi' ? `<span class="pill taxi">Taxiing</span>` : '<span class="pill done">Parked</span>';
+        const plan = d && !d.act ? `to ${d.to || '?'}` : r && r.act ? `from ${r.from || '?'}` : a.route ? a.route : '';
+        return `<tr data-hex="${esc(a.hex)}"${st.sel === a.hex ? ' class="sel"' : ''}><td class="fl">${esc(a.flight || a.reg || a.hex)}</td><td class="ac">${esc(a.type || '')}</td><td>${what}</td><td class="gs">${a.gs ? Math.round(a.gs) + ' kt' : ''}</td><td class="gs">${esc(plan)}</td></tr>`;
+    }).join('')}</table>`;
+}
+
+function renderSelected(ap, boards, t) {
+    const card = $('#sel-card');
+    if (!st.sel) { card.hidden = true; return; }
+    const hex = st.sel.startsWith('key:') ? '' : st.sel, key = st.sel.startsWith('key:') ? st.sel.slice(4) : '';
+    const a = hex ? liveByHex(hex) : null;
+    const d = boards.deps.find((r) => (hex && (r.hex === hex || (r.live && r.live.hex === hex))) || (key && r.cs === key));
+    const r = boards.arrs.find((x) => (hex && (x.hex === hex || (x.live && x.live.hex === hex))) || (key && x.cs === key));
+    const cs = (a && a.flight) || (d && d.cs) || (r && r.cs) || hex;
+    if (!cs) { card.hidden = true; return; }
+    card.hidden = false;
+    const al = airline(cs);
+    const plan = ((st.FL && st.FL.flights) || []).find((f) => f[0] === cs);
+    const rows = [];
+    if (al && al.name) rows.push(['Airline', al.name]);
+    if (a && a.reg) rows.push(['Registration', a.reg]);
+    if (a && (a.typeLong || a.type)) rows.push(['Aircraft', `${a.type || ''}${a.typeLong ? ' · ' + a.typeLong : ''}`]);
+    else if ((d || r) && (d || r).type) rows.push(['Aircraft', (d || r).type]);
+    if (plan) rows.push(['FAA flight plan', `${plan[3] || '?'} → ${plan[4] || '?'}${plan[11] ? ` (diverted from ${plan[11]})` : ''}`]);
+    else if (a && a.route) rows.push(['Route', a.route]);
+    if (plan && plan[5]) rows.push([plan[6] ? 'Departed' : 'Departs (est.)', hhmm(plan[5])]);
+    if (plan && plan[7]) rows.push([plan[8] === 1 ? 'Arrived' : 'Arrives (est.)', hhmm(plan[7])]);
+    if (plan && plan[12]) rows.push(['EDCT', hhmm(plan[12])]);
+    if (d && d.gate) rows.push(['Gate', d.gate]);
+    if (d && d.sid) rows.push(['Departure procedure', d.sid]);
+    if (a) {
+        if (a.alt != null) rows.push(['Altitude', `${fmtAlt(a.alt)}${a.rate ? ` · ${a.rate > 0 ? '+' : ''}${Math.round(a.rate)} ft/min` : ''}`]);
+        if (a.gs != null) rows.push(['Speed / track', `${Math.round(a.gs)} kt${a.track != null ? ' · ' + Math.round(a.track) + '°' : ''}`]);
+        if (a.dist != null && ap) rows.push([`From ${ap.id}`, `${a.dist.toFixed(1)} nm ${compass(Math.atan2(a.ex, a.ey) * 180 / Math.PI)}`]);
+        if (a.squawk) rows.push(['Squawk', a.squawk + (a.emerg ? ' EMERGENCY' : '')]);
+        rows.push(['Address', `${a.hex}${a.src ? ' · ' + a.src : ''}${a.seen > 5 ? ` · seen ${Math.round(a.seen)} s ago` : ''}`]);
+    }
+    const s = (d && d.status) || (r && r.status);
+    $('#sel').innerHTML = `<div class="big"><span class="fl">${al && al.name ? `<span class="al" style="background:${al.col}">${al.code}</span>` : ''}${esc(cs)}</span>${s ? `<span class="pill ${s.cls}">${esc(s.text)}</span>` : ''}</div>`
+        + `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`
+        + (a ? `<p><a href="./?icao=${encodeURIComponent(a.hex.replace('~', ''))}">Open on the map &rarr;</a></p>` : '<p class="muted">Not received here right now</p>');
+}
+
+function renderFoot() {
+    const FL = st.FL;
+    const parts = ['Movements are worked out from the positions this receiver sees'];
+    if (FL) parts.push(`FAA SWIM: ${(FL.feeds || []).join(', ') || 'not connected'} (updated ${hhmm(FL.t)})`);
+    else parts.push(st.noFL ? 'no FAA SWIM data (extras service)' : 'loading the FAA data');
+    if (st.FAA) parts.push('FAA airport status');
+    $('#foot').innerHTML = `${esc(parts.join(' · '))}. Times are ${st.utc ? 'UTC' : 'local to this browser'}. <a href="./">Map</a> · <a href="classic.html">Classic map</a>`;
+}
+
+let renderQueued = false;
+function render() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+        renderQueued = false;
+        const t = now(), ap = st.B && st.B.ap && st.B.ap.id === st.id ? st.B.ap : (st.B && st.B.ap) || null;
+        LIVE = liveList();
+        const boards = buildBoards(ap);
+        renderHeader(ap, boards, t);
+        renderBoards(ap, boards, t);
+        const atis = renderAtis(ap);
+        renderRunways(ap, atis, t);
+        renderStatus(ap);
+        renderTimeline(boards, t);
+        renderFinals(ap, boards);
+        renderGround(ap, boards);
+        renderSelected(ap, boards, t);
+        renderFoot();
+        $('#tzbtn').textContent = st.utc ? 'UTC' : 'Local';
+        $('#mapmsg').textContent = !st.X ? 'Starting the map…' : !ap && st.id ? `Finding ${st.id}…` : '';
+    });
+}
+
+function clocks() {
+    const d = new Date();
+    $('#clock-local').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    $('#clock-utc').textContent = `${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}Z`;
+}
+
+// ---- start -------------------------------------------------------------------------------
+(() => {
+    const q = new URLSearchParams(location.search);
+    let id = (q.get('airport') || '').toUpperCase();
+    if (!/^[A-Z0-9]{2,8}$/.test(id)) { try { id = localStorage.getItem('wasm1090-board-ap') || ''; } catch (e) { id = ''; } }
+    if (/^[A-Z0-9]{2,8}$/.test(id)) { st.id = id; $('#backlink').href = `./?airport=${id}`; document.title = `${id} departures and arrivals`; }
+    clocks(); setInterval(clocks, 1000);
+    render();
+    startMap().then(() => { setInterval(poll, 1000); poll(); }, (e) => { console.error(e); $('#mapmsg').textContent = 'This browser could not start the WebAssembly map'; });
+    pollFaa(); setInterval(pollFaa, 300000);
+})();

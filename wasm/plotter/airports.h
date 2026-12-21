@@ -286,6 +286,7 @@ static int airport_by_id(const char *id) {
 }
 static float la_btn[4][4];   /* the List: Arrivals / Departures / Both / Off buttons: x0, y0, x1, y1 */
 static int la_nbtn;
+static float bp_btn[4];      /* "Board page": opens board.html for the pinned airport (x1 0: not shown) */
 static void board_pin(int ap) {
     if (ap < 0 || (bd_pin >= 0 && ap != bd_pin)) { list_ap_dir = 0; list_ap_id[0] = 0; }   /* the list filter goes with the pin */
     bd_pin = ap; bd_scroll = 0;
@@ -330,7 +331,7 @@ static float faa_draw_delays(u32 ai, float x, float y, float w);
 #define FIN_AC 8
 static struct { u16 rwy; u8 end; int n; struct { u32 addr; float d, gs; } ac[FIN_AC]; } fin_e[FIN_ENDS];
 static int fin_ne;
-static void approach_scan(u32 ai) {
+static void approach_scan_n(u32 ai, int keep) {
     fin_ne = 0;
     const airport_t *a = &airports[ai];
     double cl = cos_(a->lat * PI / 180);
@@ -367,8 +368,9 @@ static void approach_scan(u32 ai) {
     for (int i = 1; i < fin_ne; i++) for (int j = i; j > 0 && fin_e[j].n > fin_e[j - 1].n; j--) {   /* the busiest first */
         char tmp[sizeof(fin_e[0])]; copy_bytes(tmp, &fin_e[j], sizeof(tmp)); copy_bytes(&fin_e[j], &fin_e[j - 1], sizeof(tmp)); copy_bytes(&fin_e[j - 1], tmp, sizeof(tmp));
     }
-    fin_ne = MIN(fin_ne, 2);
+    fin_ne = MIN(fin_ne, keep);
 }
+static void approach_scan(u32 ai) { approach_scan_n(ai, 2); }
 static float approach_height(void) {
     float u = V.dpr, h = 0;
     for (int k = 0; k < fin_ne; k++) h += 40 * u + fin_e[k].n * bd_row_h;
@@ -509,7 +511,7 @@ static void draw_board(void) {
         u32 col = RGB(90, 95, 110);
         if (bd_q[0]) { sb_s(&b, "Airport: "); sb_s(&b, bd_q); sb_c(&b, '_'); sb_s(&b, "   Enter pins the first, Esc clears"); col = RGB(40, 80, 170); }
         else if (mode == 1) {   /* the pinned airport, and buttons to keep the list and map to its traffic */
-            la_nbtn = 0;
+            la_nbtn = 0; bp_btn[2] = 0;
             sb_s(&b, compact ? "List:" : "Filter the list:");
             float bx = x;
             if (sy > bd_y0 && sy < bd_y1) {
@@ -525,6 +527,17 @@ static void draw_board(void) {
                     draw_text(FB, V.W, V.H, fs, bx + 6 * u, sy, names[i], on ? RGB(255, 255, 255) : RGB(40, 80, 170), 1);
                     la_btn[la_nbtn][0] = bx; la_btn[la_nbtn][1] = sy - 11 * u; la_btn[la_nbtn][2] = bx + w; la_btn[la_nbtn][3] = sy + 4 * u; la_nbtn++;
                     bx += w + 4 * u;
+                }
+                {   /* the airport's own page: departure and arrival boards, surface map */
+                    const char *nm = compact ? "Board" : "Board page";
+                    float w = text_width(fs, nm) + 12 * u;
+                    if (bx + 6 * u + w <= bd_x1 - 8 * u) {
+                        bx += 6 * u;
+                        fill_rect(FB, V.W, V.H, (int)bx, (int)(sy - 11 * u), (int)(bx + w), (int)(sy + 4 * u), RGB(200, 140, 20), 1);
+                        draw_text(FB, V.W, V.H, fs, bx + 6 * u, sy, nm, RGB(255, 255, 255), 1);
+                        bp_btn[0] = bx; bp_btn[1] = sy - 11 * u; bp_btn[2] = bx + w; bp_btn[3] = sy + 4 * u;
+                        bx += w + 4 * u;
+                    }
                 }
                 if (!compact && bx + 160 * u < bd_x1) draw_text(FB, V.W, V.H, fs, bx + 6 * u, sy, "Esc: all airports", RGB(90, 95, 110), 1);
             }
@@ -624,6 +637,11 @@ static int board_inside(float x, float y) { return bd_x1 > 0 && x >= bd_x0 && x 
 static void center_on(const ac_t *a);
 static void board_click(float x, float y) {
     static const int dirs[4] = { LA_ARR, LA_DEP, LA_ARR | LA_DEP, 0 };
+    if (bd_pin >= 0 && bp_btn[2] > 0 && x >= bp_btn[0] && x < bp_btn[2] && y >= bp_btn[1] && y < bp_btn[3]) {
+        char t[48]; sb_t b; sb_init(&b, t, sizeof(t)); sb_s(&b, "board.html?airport="); sb_s(&b, airports[bd_pin].id);
+        js_open(t, b.n);
+        return;
+    }
     if (bd_pin >= 0)
         for (int i = 0; i < la_nbtn; i++)   /* List: Arrivals / Departures / Both / Off */
             if (x >= la_btn[i][0] && x < la_btn[i][2] && y >= la_btn[i][1] && y < la_btn[i][3]) {
