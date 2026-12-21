@@ -213,8 +213,8 @@ function csvRows(text) {
     for (const a of aps) {
         s32(+a[A.latitude_deg]); s32(+a[A.longitude_deg]); s16(Math.max(-1000, Math.min(30000, Math.round(+a[A.elevation_ft] || 0))));
         const id = Buffer.from(a[A.ident].replace(/[^\x20-\x7e]/g, '').slice(0, 8), 'latin1');
-        const big = a[A.type] === 'large_airport' || a[A.type] === 'medium_airport';
-        const nm = Buffer.from(ascii(a[A.name]).replace(/ (International )?Airport$/, '').slice(0, big ? 40 : 24), 'latin1');
+        // whole names (the longest is 71 characters): the plotter and the board shorten them where they draw them
+        const nm = Buffer.from(ascii(a[A.name]).replace(/ (International )?Airport$/, '').slice(0, 72), 'latin1');
         u8(id.length); parts.push(id); u8(nm.length); parts.push(nm);
     }
     const all = Buffer.concat(parts);

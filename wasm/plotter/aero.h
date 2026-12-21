@@ -58,7 +58,7 @@ static void draw_outline(void) {
 /* ---- airspace and runways -------------------------------------------------- */
 typedef struct { u8 cls; char name[44]; s16 lo, hi; float bx0, by0, bx1, by1; u32 r0; u16 nr; } aspace_t;
 typedef struct { float x1, y1, x2, y2; double lat1, lon1, lat2, lon2; u16 wft, lft, ap; u8 flags; char e1[5], e2[5]; } rwy_t;
-typedef struct { double lat, lon; s16 elev; char id[9], name[41]; u32 r0; u16 nr; } airport_t;
+typedef struct { double lat, lon; s16 elev; char id[9], name[73]; u32 r0; u16 nr; } airport_t;
 static airport_t *airports;
 static u32 nairport, *ap_rwys;   /* ap_rwys: runway indexes grouped by airport (r0, nr) */
 static aspace_t *aspaces;
@@ -137,7 +137,7 @@ static int aero_load(const u8 *b, u32 len) {
             o += n;
             if (o >= len) return 1;
             n = b[o]; o++;
-            for (u32 k = 0; k < n && k < 40 && o + k < len; k++) a->name[k] = (char)b[o + k];
+            for (u32 k = 0; k < n && k + 1 < sizeof(a->name) && o + k < len; k++) a->name[k] = (char)b[o + k];
             o += n;
         }
         for (u32 i = 0; i < nr; i++) if (rwys[i].ap < nap) airports[rwys[i].ap].nr++;

@@ -374,6 +374,9 @@ async function run() {
         q((len) => X.select_hex(len, 0), ''); X.frame(t += 16);
         assert.strictEqual(sv('sel'), '-', 'and nothing');
         assert.ok(!/"ap"/.test(cstr(q(X.board_json, 'NOPE'))), 'no such airport');
+        const nm = JSON.parse(cstr(q(X.ap_names, 'KMSP MMMX')));
+        assert.strictEqual(nm.KMSP[0], 'Minneapolis-Saint Paul International Airport / Wold-Chamberlain Field', 'whole names: ' + nm.KMSP[0]);
+        assert.strictEqual(nm.MMMX[0], 'Mexico City Benito Juarez', 'accents made plain letters');
         const okc = JSON.parse(cstr(q(X.board_json, 'KOKC')));
         assert.ok(okc.fin.length === 1 && okc.fin[0][0] === '17R', 'FIN3 on final for 17R, not the short 18 beside it: ' + JSON.stringify(okc.fin));
 

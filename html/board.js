@@ -528,7 +528,7 @@ function flightCell(r) {
         + `<span class="two">${esc([al ? al.name : '', reg].filter(Boolean).join(' · '))}</span></td>`;
 }
 function apCell(code) {
-    return `<td class="ap"><b>${esc(code || '—')}</b><span class="two">${esc(apLabel(code))}</span></td>`;
+    return `<td class="ap"><b>${esc(code || '—')}</b><span class="two" title="${esc(apLabel(code))}">${esc(apLabel(code))}</span></td>`;
 }
 function typeCell(r) {
     const a = r.live;
