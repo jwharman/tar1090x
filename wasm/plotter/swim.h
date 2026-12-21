@@ -1,4 +1,4 @@
-/* FAA SWIM data from the tar1090x-extras service (extras/README.md), as
+/* FAA SWIM data from the wasm1090-extras service (extras/README.md), as
  * extras/flights.json:
  *
  *   {"t": <unix s>, "src": "FAA SWIM",

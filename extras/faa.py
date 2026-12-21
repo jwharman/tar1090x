@@ -1,4 +1,4 @@
-"""FAA airport status and temporary flight restrictions for tar1090x-extras,
+"""FAA airport status and temporary flight restrictions for wasm1090-extras,
 written to faa.json. Both are public FAA data and need no account:
 
   airport status   https://nasstatus.faa.gov/api/airport-status-information

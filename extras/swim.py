@@ -1,7 +1,7 @@
-"""FAA SWIM (SCDS) bridge for tar1090x-extras: flight plans and reported
+"""FAA SWIM (SCDS) bridge for wasm1090-extras: flight plans and reported
 arrivals and departures around the receiver, written to flights.json.
 
-Feeds, each optional, configured in /etc/default/tar1090x-extras as
+Feeds, each optional, configured in /etc/default/wasm1090-extras as
 SWIM_<FEED>_URL, _VPN, _USER, _QUEUE and _PASSWORD:
 
   FDPS   SFDPS Flight FIXM: flight plans (callsign, aircraft type and
@@ -28,7 +28,7 @@ What it holds is saved to a file every few minutes (save, load), so a restart
 keeps the flight plans and the board does not start empty.
 
 Needs the Solace Python client (pip install solace-pubsubplus), which
-extras/install.sh puts in /opt/tar1090x-extras-venv. Each feed runs in its
+extras/install.sh puts in /opt/wasm1090-extras-venv. Each feed runs in its
 own thread and reconnects after an error.
 """
 

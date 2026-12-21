@@ -1,4 +1,4 @@
-/* The selected aircraft's recent flights here, from the tar1090x-extras
+/* The selected aircraft's recent flights here, from the wasm1090-extras
  * service: extras/history/<first two hex characters>.json,
  *
  *   {"days": 30, "aircraft": {"<hex>": [[first seen, last seen, callsign, from, to], ...], ...}}

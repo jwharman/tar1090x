@@ -1,5 +1,5 @@
 /* The selected aircraft's filed route and the fixes ahead, from the FAA (FAA SWIM,
- * through the tar1090x-extras service): extras/routes/<first two hex characters>.json,
+ * through the wasm1090-extras service): extras/routes/<first two hex characters>.json,
  *
  *   {"aircraft": {"<hex>": [callsign, "KBNA.KRSTA4.OLSIE..IIU..KORD/2241", [["OLSIE", eta], ...],
  *                           [["KBNA", lat, lon], ["CERAH", lat, lon], ...]], ...}}

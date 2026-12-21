@@ -1,5 +1,5 @@
 /* FAA airport delays and temporary flight restrictions from the
- * tar1090x-extras service (extras/faa.py), as extras/faa.json:
+ * wasm1090-extras service (extras/faa.py), as extras/faa.json:
  *
  *   {"t": <unix s>,
  *    "delays": [[airport, kind, text], ...],      kind S ground stop, G ground

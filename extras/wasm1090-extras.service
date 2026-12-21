@@ -1,0 +1,18 @@
+[Unit]
+Description=tar1090x extras for the WebAssembly plotter: range by altitude, seen today, alerts, aggregator comparison, FAA SWIM
+After=network-online.target readsb.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=-/etc/default/wasm1090-extras
+ExecStart=/opt/wasm1090-extras-venv/bin/python /usr/local/share/tar1090/extras/wasm1090-extras.py
+RuntimeDirectory=wasm1090-extras
+RuntimeDirectoryMode=0755
+StateDirectory=wasm1090-extras
+DynamicUser=yes
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

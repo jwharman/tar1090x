@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tar1090x-extras: server-side helpers for the WebAssembly plotter (wasm1090).
+"""wasm1090-extras: server-side helpers for the WebAssembly plotter (wasm1090).
 
 Reads readsb's aircraft.json every second and writes, for the plotter to fetch
 as <instance>/extras/<file>:
@@ -36,7 +36,7 @@ list, to ntfy, a Discord or Slack webhook, or email. Nothing is sent anywhere
 until those settings are filled in.
 
 Only the Python standard library is used. Settings come from the environment
-(see tar1090x-extras.default); state is kept in EXTRAS_STATE so a restart keeps
+(see wasm1090-extras.default); state is kept in EXTRAS_STATE so a restart keeps
 the day's counts and the range history.
 """
 
@@ -62,8 +62,8 @@ def env(name, default=""):
 
 AIRCRAFT = env("EXTRAS_AIRCRAFT", "/run/readsb/aircraft.json")
 RECEIVER = env("EXTRAS_RECEIVER", "/run/readsb/receiver.json")
-OUT = env("EXTRAS_OUT", "/run/tar1090x-extras")
-STATE = env("EXTRAS_STATE", "/var/lib/tar1090x-extras")
+OUT = env("EXTRAS_OUT", "/run/wasm1090-extras")
+STATE = env("EXTRAS_STATE", "/var/lib/wasm1090-extras")
 DB = env("EXTRAS_DB", "auto")
 HTML = env("EXTRAS_HTML", "/usr/local/share/tar1090/html")
 RANGE_DAYS = int(env("EXTRAS_RANGE_DAYS", "7") or 7)
@@ -97,7 +97,7 @@ COMPARE_NAME = env("COMPARE_NAME", "Aggregator")
 COMPARE_RADIUS = float(env("COMPARE_RADIUS_NM", "100") or 100)
 COMPARE_INTERVAL = max(10.0, float(env("COMPARE_INTERVAL_S", "15") or 15))
 
-USER_AGENT = "tar1090x-extras/1.0"
+USER_AGENT = "wasm1090-extras/1.0"
 BINS = 180
 BANDS = ((10000, "below 10,000 ft"), (25000, "10,000 to 25,000 ft"), (10 ** 9, "above 25,000 ft"))
 EMERGENCY_SQUAWKS = {"7500": "hijack", "7600": "radio failure", "7700": "emergency"}
@@ -948,7 +948,7 @@ class Extras:
 
 def main():
     if "--test-alert" in sys.argv:
-        send_alert("wasm1090: test alert", "This is a test of the tar1090x-extras alerts.")
+        send_alert("wasm1090: test alert", "This is a test of the wasm1090-extras alerts.")
         time.sleep(20)
         return
     x = Extras()
@@ -959,7 +959,7 @@ def main():
             sys.exit(0)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    log(f"tar1090x-extras: reading {AIRCRAFT}, writing {OUT}"
+    log(f"wasm1090-extras: reading {AIRCRAFT}, writing {OUT}"
         + (f", comparing with {COMPARE_NAME}" if COMPARE_URL else "")
         + (", alerts on" if (ALERT_NTFY or ALERT_WEBHOOK or (ALERT_EMAIL_TO and SMTP_HOST)) else ""))
     x.run(once="--once" in sys.argv)

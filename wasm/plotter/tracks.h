@@ -1,4 +1,4 @@
-/* FAA tracks of aircraft this receiver does not hear, from the tar1090x-extras
+/* FAA tracks of aircraft this receiver does not hear, from the wasm1090-extras
  * service, as extras/tracks.json:
  *
  *   {"t": unix seconds, "src": "...",

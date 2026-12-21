@@ -1,4 +1,4 @@
-"""Go-arounds and missed approaches near the receiver, for tar1090x-extras.
+"""Go-arounds and missed approaches near the receiver, for wasm1090-extras.
 
 An aircraft counts as on final when it is lined up with a runway (track within
 20 degrees of the runway's, within 0.8 nm of the extended centreline), 0.3 to

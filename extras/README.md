@@ -1,4 +1,4 @@
-# tar1090x-extras
+# wasm1090-extras
 
 An optional service for the WebAssembly plotter (`/wasm1090/`). It reads
 readsb's `aircraft.json` every second and writes small files that the page
@@ -29,7 +29,7 @@ others) and, with FAA SWIM, its filed route: "RCH123 squawking 7700
 Without the service the page still works: those features fall back to what the
 page has seen itself, and the requests for these files get a 404.
 
-It runs in a Python of its own, `/opt/tar1090x-extras-venv`, which `install.sh`
+It runs in a Python of its own, `/opt/wasm1090-extras-venv`, which `install.sh`
 makes; the only package added is the Solace client the FAA SWIM feeds need. It
 runs as a systemd service with a dynamic user and takes about 100 MB of memory
 (about 150 MB with SWIM).
@@ -42,17 +42,25 @@ On the web server, from a checkout of this repository:
 sudo bash extras/install.sh
 ```
 
-That copies `tar1090x-extras.py` to `/usr/local/share/tar1090/extras/`,
-installs and starts `tar1090x-extras.service`, writes the settings file
-`/etc/default/tar1090x-extras` (only if it is not there yet), and enables the
-lighttpd alias `87-tar1090x-extras.conf`, which maps `/wasm1090/extras/` and
-`/tar1090/extras/` to `/run/tar1090x-extras/`. The alias file sorts before
-`88-tar1090.conf` and `89-wasm1090.conf` so it is matched first.
+That copies `wasm1090-extras.py` to `/usr/local/share/tar1090/extras/`,
+installs and starts `wasm1090-extras.service`, writes the settings file
+`/etc/default/wasm1090-extras` (only if it is not there yet), and enables the
+lighttpd alias `87-wasm1090-extras.conf`, which maps `/wasm1090/extras/`,
+`/tar1090/extras/` and `/extras/` (for a map at the site root, the `webroot`
+instance) to `/run/wasm1090-extras/`. The alias file sorts before
+`88-tar1090.conf`, `89-wasm1090.conf` and `99-tar1090-webroot.conf` so it is
+matched first.
+
+This service used to be called **tar1090x-extras**. If that is installed,
+`install.sh` moves it over once: `/etc/default/tar1090x-extras` becomes
+`/etc/default/wasm1090-extras` (SWIM, alerts and the rest kept), the saved
+state moves to `/var/lib/wasm1090-extras`, and the old service, lighttpd alias
+and `/opt/tar1090x-extras-venv` are removed. A reinstall restarts nothing else.
 
 Check it:
 
 ```sh
-systemctl status tar1090x-extras
+systemctl status wasm1090-extras
 curl -s http://localhost/wasm1090/extras/seen.json | head -c 300
 ```
 
@@ -60,15 +68,17 @@ For nginx, instead of the lighttpd file:
 
 ```nginx
 location /wasm1090/extras/ {
-    alias /run/tar1090x-extras/;
+    alias /run/wasm1090-extras/;
     add_header Cache-Control no-cache;
 }
 ```
 
+(use `location /extras/` for a map at the site root)
+
 ## Settings
 
-All in `/etc/default/tar1090x-extras`; after a change run
-`sudo systemctl restart tar1090x-extras`. The file is readable by root only,
+All in `/etc/default/wasm1090-extras`; after a change run
+`sudo systemctl restart wasm1090-extras`. The file is readable by root only,
 because it can hold an SMTP password.
 
 | Setting | Default | Meaning |
@@ -104,7 +114,7 @@ Nothing is sent until at least one of `ALERT_NTFY`, `ALERT_WEBHOOK` or
 To try the settings:
 
 ```sh
-sudo bash -c 'set -a; . /etc/default/tar1090x-extras; python3 /usr/local/share/tar1090/extras/tar1090x-extras.py --test-alert'
+sudo bash -c 'set -a; . /etc/default/wasm1090-extras; python3 /usr/local/share/tar1090/extras/wasm1090-extras.py --test-alert'
 ```
 
 The page's own alerts (browser notifications, Options > Alerts) are separate
@@ -234,7 +244,7 @@ authority for routes and for arrivals and departures:
   The log says every 15 minutes how many messages each feed sent and how many
   were passed over.
 - **Kept across restarts.** Flight plans, reported movements, the ATIS,
-  clearances, TFMS programs and runway configurations are saved to `/var/lib/tar1090x-extras/swim.json` every
+  clearances, TFMS programs and runway configurations are saved to `/var/lib/wasm1090-extras/swim.json` every
   5 minutes and when the service stops, so after a restart the board does not
   start empty.
 
@@ -263,29 +273,29 @@ Setting it up:
      `tcps://ems4.swim.faa.gov:55443`, VPN `TBFM`.
 3. Each subscription's **Connection details** give a URL
    (`tcps://ems...swim.faa.gov:55443`), a message VPN, a user name, a queue and
-   a password. Put them in `/etc/default/tar1090x-extras` as `SWIM_FDPS_*`,
+   a password. Put them in `/etc/default/wasm1090-extras` as `SWIM_FDPS_*`,
    `SWIM_STDDS_*`, `SWIM_TFMS_*`, `SWIM_TFDM_*` and `SWIM_TBFM_*`. Put the password in yourself, without it showing on screen
    or in your shell history:
 
    ```sh
-   sudo bash -c 'read -rsp "SFDPS password: " P; echo; sed -i "s|^SWIM_FDPS_PASSWORD=.*|SWIM_FDPS_PASSWORD=$P|" /etc/default/tar1090x-extras'
-   sudo systemctl restart tar1090x-extras
+   sudo bash -c 'read -rsp "SFDPS password: " P; echo; sed -i "s|^SWIM_FDPS_PASSWORD=.*|SWIM_FDPS_PASSWORD=$P|" /etc/default/wasm1090-extras'
+   sudo systemctl restart wasm1090-extras
    ```
 
    The file is readable only by root (mode 600). The service never logs the
    passwords.
-4. `journalctl -u tar1090x-extras` shows `SWIM FDPS: connected`; within a
+4. `journalctl -u wasm1090-extras` shows `SWIM FDPS: connected`; within a
    minute `extras/flights.json` lists flights.
 
 Messages are taken from the queues as they arrive; whatever arrives while the
 service is stopped waits in the queue for a while (the FAA's limit), then is
 dropped. The first few tower departure events and unfamiliar surface events are
-kept in `/var/lib/tar1090x-extras/swim-samples/`, so their format can be
+kept in `/var/lib/wasm1090-extras/swim-samples/`, so their format can be
 checked. `extras/swim-capture.py` saves examples of whatever a subscription
 sends:
 
 ```sh
-sudo bash -c 'set -a; . /etc/default/tar1090x-extras; /opt/tar1090x-extras-venv/bin/python /usr/local/share/tar1090/extras/swim-capture.py STDDS 180 /root/swim-samples'
+sudo bash -c 'set -a; . /etc/default/wasm1090-extras; /opt/wasm1090-extras-venv/bin/python /usr/local/share/tar1090/extras/swim-capture.py STDDS 180 /root/swim-samples'
 ```
 
 (stop the service first, or it shares the messages with the capture).
@@ -298,7 +308,7 @@ own fixes, navaids, airways, departure procedures (SIDs) and arrivals (STARs):
 the public NASR files, about 7 MB, from
 `https://nfdc.faa.gov/webContent/28DaySub/extra/` (no account), once every
 28 days when a new edition takes effect. They are kept in
-`/var/lib/tar1090x-extras/nasr/<edition>/`; older editions are deleted.
+`/var/lib/wasm1090-extras/nasr/<edition>/`; older editions are deleted.
 
 It places each part of the route: airports, fixes and navaids by name (where a
 name is used twice, the one near the route), airways between where the flight
@@ -328,7 +338,7 @@ Public FAA data, fetched without an account (`FAA_STATUS`, `FAA_TFR`):
   elevation of the nearest airport. Options > Map > "FAA TFRs and airport
   delays" turns both off on the page.
 
-Both fetch the FAA's national lists with the User-Agent `tar1090x-extras/1.0`;
+Both fetch the FAA's national lists with the User-Agent `wasm1090-extras/1.0`;
 nothing about the receiver is sent.
 
 ### Notable aircraft
@@ -369,7 +379,7 @@ magenta for 10 minutes.
 Each aircraft's flights at this receiver: a flight is a stretch of reception
 with gaps under 20 minutes and one callsign, with the FAA flight plan's
 origin and destination when FAA SWIM is set up. Kept for `HISTORY_DAYS`
-(30) days in `/var/lib/tar1090x-extras/history/<day>.json`, and written for
+(30) days in `/var/lib/wasm1090-extras/history/<day>.json`, and written for
 the page every 10 minutes as `history/<first two hex characters>.json`. The
 page shows "Seen here: 12 flights in 30 days" and the latest few in the
 selected aircraft's details.
@@ -386,19 +396,19 @@ once per reason per day.
 
 ## Files it keeps
 
-`/var/lib/tar1090x-extras/state.json` (the range history, the day's aircraft,
+`/var/lib/wasm1090-extras/state.json` (the range history, the day's aircraft,
 30 days of type counts), `known.txt` (every address seen), `swim.json` (FAA
 SWIM data, when set up), `nasr/` (the FAA's fixes, airways and procedures, with
 SWIM) and `history/` (each day's flights), saved every
-5 minutes and when the service stops. `/run/tar1090x-extras/` holds the output
+5 minutes and when the service stops. `/run/wasm1090-extras/` holds the output
 files.
 
 ## Remove
 
 ```sh
-sudo systemctl disable --now tar1090x-extras
-sudo rm /etc/systemd/system/tar1090x-extras.service /etc/lighttpd/conf-enabled/87-tar1090x-extras.conf /etc/lighttpd/conf-available/87-tar1090x-extras.conf
-sudo rm -r /usr/local/share/tar1090/extras /var/lib/tar1090x-extras /etc/default/tar1090x-extras
+sudo systemctl disable --now wasm1090-extras
+sudo rm /etc/systemd/system/wasm1090-extras.service /etc/lighttpd/conf-enabled/87-wasm1090-extras.conf /etc/lighttpd/conf-available/87-wasm1090-extras.conf
+sudo rm -r /usr/local/share/tar1090/extras /var/lib/wasm1090-extras /var/lib/private/wasm1090-extras /opt/wasm1090-extras-venv /etc/default/wasm1090-extras
 sudo systemctl restart lighttpd
 ```
 

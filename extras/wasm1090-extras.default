@@ -1,5 +1,5 @@
-# Settings for tar1090x-extras (copied to /etc/default/tar1090x-extras).
-# After changing them: sudo systemctl restart tar1090x-extras
+# Settings for wasm1090-extras (copied to /etc/default/wasm1090-extras).
+# After changing them: sudo systemctl restart wasm1090-extras
 
 # readsb's files, and where the aircraft database tar1090 serves lives
 #EXTRAS_AIRCRAFT=/run/readsb/aircraft.json

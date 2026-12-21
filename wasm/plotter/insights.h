@@ -2,7 +2,7 @@
  * the selected aircraft's flight profile.
  *
  * extras/seen.json, extras/compare.json and extras/range.json come from the
- * optional tar1090x-extras service (extras/); without it the page works from
+ * optional wasm1090-extras service (extras/); without it the page works from
  * what it holds itself. */
 
 static float stats_y0, info_y1;   /* ui_extra.h, plotter.c */

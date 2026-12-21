@@ -1,4 +1,4 @@
-/* FAA surface surveillance (ASDE-X and ASSC) from the tar1090x-extras service,
+/* FAA surface surveillance (ASDE-X and ASSC) from the wasm1090-extras service,
  * as extras/surface.json:
  *
  *   {"t": unix seconds, "src": "...", "airports": {"KDFW": [[callsign, hex, type,

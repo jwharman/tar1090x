@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for extras/tar1090x-extras.py with made-up readsb files, a small
+"""Tests for extras/wasm1090-extras.py with made-up readsb files, a small
 aircraft database and a local stand-in for an aggregator's API."""
 import gzip
 import importlib.util
@@ -72,7 +72,7 @@ os.environ.update({
     "COMPARE_URL": f"http://127.0.0.1:{port}/v2/lat/{{lat}}/lon/{{lon}}/dist/{{nm}}", "COMPARE_NAME": "TestAgg", "COMPARE_RADIUS_NM": "250",
     "FAA_STATUS": "0", "FAA_TFR": "0",   # tests/test_faa.py covers these; nothing goes to the FAA from here
 })
-spec = importlib.util.spec_from_file_location("extras", os.path.join(HERE, "..", "extras", "tar1090x-extras.py"))
+spec = importlib.util.spec_from_file_location("extras", os.path.join(HERE, "..", "extras", "wasm1090-extras.py"))
 ex = importlib.util.module_from_spec(spec); spec.loader.exec_module(ex)
 
 x = ex.Extras()
@@ -221,4 +221,4 @@ y.roll_day()
 assert not y.hist_today and len(y.hist_past.get("a00001", [])) == 2, (y.hist_today, y.hist_past.get("a00001"))
 y.write_history()
 assert len(json.load(open(os.path.join(out, "history", "a0.json")))["aircraft"]["a00001"]) == 2
-print(f"tar1090x-extras tests passed ({len(seen['interesting'])} interesting, {len(sent)} alerts)")
+print(f"wasm1090-extras tests passed ({len(seen['interesting'])} interesting, {len(sent)} alerts)")

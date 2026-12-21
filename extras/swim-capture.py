@@ -2,8 +2,8 @@
 """Connects to an FAA SWIM (SCDS) queue and saves examples of each kind of
 message, to see what a subscription delivers.
 
-    sudo bash -c 'set -a; . /etc/default/tar1090x-extras; \
-        /opt/tar1090x-extras-venv/bin/python swim-capture.py STDDS 180 /var/lib/tar1090x-extras/swim-samples'
+    sudo bash -c 'set -a; . /etc/default/wasm1090-extras; \
+        /opt/wasm1090-extras-venv/bin/python swim-capture.py STDDS 180 /var/lib/wasm1090-extras/swim-samples'
 
 Arguments: the feed name used in the settings (SWIM_<NAME>_URL, _VPN, _USER,
 _QUEUE, _PASSWORD), seconds to listen, and the folder for the examples. It
@@ -29,7 +29,7 @@ def main():
     env = lambda k: os.environ.get(f"SWIM_{name}_{k}", "").strip()
     url, vpn, user, queue, pw = env("URL"), env("VPN"), env("USER"), env("QUEUE"), env("PASSWORD")
     if not (url and vpn and user and queue and pw):
-        sys.exit(f"set SWIM_{name}_URL, _VPN, _USER, _QUEUE and _PASSWORD in /etc/default/tar1090x-extras")
+        sys.exit(f"set SWIM_{name}_URL, _VPN, _USER, _QUEUE and _PASSWORD in /etc/default/wasm1090-extras")
     os.makedirs(out, exist_ok=True)
     svc = (MessagingService.builder()
            .from_properties({

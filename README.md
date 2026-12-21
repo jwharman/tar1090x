@@ -90,7 +90,7 @@ Two optional server parts add more:
 | Part | Adds | Setup |
 | --- | --- | --- |
 | OpenStreetMap tile cache | Street-level map detail and terrain shading. Without it, the map uses its built-in Natural Earth base map. | [osm-cache/README.md](osm-cache/README.md) |
-| tar1090x-extras | Seven days of range by altitude, the day's counts and rare types, flight history, alerts to ntfy, Discord, Slack or email, aggregator comparison, FAA delays and TFRs, and FAA SWIM | [extras/README.md](extras/README.md) (`sudo bash extras/install.sh`) |
+| wasm1090-extras | Seven days of range by altitude, the day's counts and rare types, flight history, alerts to ntfy, Discord, Slack or email, aggregator comparison, FAA delays and TFRs, and FAA SWIM | [extras/README.md](extras/README.md) (`sudo bash extras/install.sh`) |
 
 ## Documentation
 

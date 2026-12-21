@@ -95,7 +95,7 @@ const range = { days: 7, bins: 180, bands: [{ points: ring(0.8) }, { points: rin
 const seen = { day: '2023-11-14', aircraft: 321, types: [['B738', 40], ['A320', 22]], operators: [['SWA', 30], ['AAL', 12]],
     interesting: [{ hex: 'a00003', flight: 'TEST3', type: 'C17', t: NOW - 30, live: true, why: ['military'] },
         { hex: 'c0ffee', flight: 'RARE1', type: 'AN2', t: NOW - 3000, live: false, why: ['rare', 'first'] }] };
-/* the FAA (tar1090x-extras' SWIM bridge): TEST3's flight plan, ARR1 confirmed by the tower, and a departure the receiver never heard */
+/* the FAA (wasm1090-extras' SWIM bridge): TEST3's flight plan, ARR1 confirmed by the tower, and a departure the receiver never heard */
 const flights = { t: NOW, src: 'FAA SWIM',
     flights: [['TEST3', 'a00003', 'C17', 'KTIK', 'KDOV', NOW - 1800, 1, NOW + 7200, 0, '', '', 'KWRI'], ['OFF1', 'e00004', 'B738', 'KOKC', 'KTUL', NOW - 1800, 1, NOW + 600, 0, '', '', ''],
         ['ONR1', 'e00006', 'B738', 'KOKC', 'KTUL', NOW - 1800, 1, NOW + 600, 0, '', '', '', 0, 6],
@@ -107,7 +107,7 @@ const flights = { t: NOW, src: 'FAA SWIM',
     events: [['KSWO', 'D', 'DEP9', 'b00009', 'BE58', '17', NOW - 300, 'KTUL', 'TDES'], ['KOKC', 'D', 'DEP1', '', '', '', NOW - 400, 'KDFW', 'FDPS'], ['KJFK', 'A', 'FAR1', '', 'B738', '4L', NOW - 300, 'KORD', 'TDES']],
     /* cleared to depart: CLR1 is waiting; DEP9 has gone */
     cleared: [['KSWO', 'CLR1', 'C172', 'KOKC', NOW - 120, 'A3', 'no SID'], ['KSWO', 'DEP9', 'BE58', 'KTUL', NOW - 900, '', '']] };
-/* FAA airport status and TFRs (tar1090x-extras' faa.py) */
+/* FAA airport status and TFRs (wasm1090-extras' faa.py) */
 const box = (lat, lon, d) => [lat + d, lon - d, lat + d, lon + d, lat - d, lon + d, lat - d, lon - d];
 const faaJson = { t: NOW,
     delays: [['KSWO', 'G', 'Ground delay program, average 45 minutes: low ceilings'], ['KSWO', 'N', 'AD AP CLSD TO NON SKED TRANSIENT GA ACFT'], ['KOKC', 'S', 'Ground stop until 5:30 pm CST: thunderstorms']],

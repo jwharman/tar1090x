@@ -1,7 +1,7 @@
 /* Unusual flying, and help for an aircraft in an emergency.
  *
  * Off its route: with an FAA flight plan (swim.h), an aircraft more than 40 nm
- * from the line of its filed route (worked out by the tar1090x-extras service
+ * from the line of its filed route (worked out by the wasm1090-extras service
  * from the route placed on the map: flights.json gives the distance), and more
  * than 40 nm from both ends of it (vectors and approaches are not flagged).
  * Without a placed route: more than 60 nm (or 15% of the route's length, if

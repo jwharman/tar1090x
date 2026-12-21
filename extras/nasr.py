@@ -70,7 +70,7 @@ def _rows(zf, name, cols):
 
 
 class Nasr:
-    def __init__(self, folder, airports, log=print, ua="tar1090x-extras/1.0"):
+    def __init__(self, folder, airports, log=print, ua="wasm1090-extras/1.0"):
         self.folder = folder          # where the zips are kept
         self.airports = airports      # {ident: (lat, lon)} from aero.bin
         self.log, self.ua = log, ua
