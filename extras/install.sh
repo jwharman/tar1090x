@@ -44,6 +44,7 @@ if [[ -d /etc/lighttpd/conf-enabled ]]; then
     systemctl restart lighttpd
 fi
 systemctl daemon-reload
-systemctl enable --now wasm1090-extras
+systemctl enable wasm1090-extras
+systemctl restart wasm1090-extras  # also after an update, so the new code runs
 sleep 3
 systemctl --no-pager --lines=5 status wasm1090-extras || true
