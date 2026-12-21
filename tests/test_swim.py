@@ -85,6 +85,10 @@ assert len(ev) == 1, ev
 e = ev[0]
 assert e[:6] == ["KOKC", "A", "AAL2441", "ac7e09", "A321", "17R"], e
 assert e[6] == T("2026-12-19T06:22:48") and e[7] == "KSAN" and e[8] == "SMES", e
+# the landing record often names no runway (KDFW): the runway it left just after is the one
+s.events.clear()
+s.stdds(read("smes.xml").replace("<event>on</event><runway>17R/35L</runway>", "<event>on</event>"), {"mex": "SMES"})
+assert [e[5] for e in s.snapshot()["events"]] == ["17R"], s.snapshot()["events"]
 
 # the same landing in a flight plan merges into the event and keeps the runway
 s.add_event("KOKC", "A", "AAL2441", "", "", "", T("2026-12-19T06:23:00"), "KSAN", "FDPS")
@@ -135,6 +139,11 @@ s.stdds(read("rvr.xml").replace("<touchdownVisualRange>18<", "<touchdownVisualRa
 assert not [a for a in s.snapshot()["airports"] if a[0] == "KOKC" and a[4]], s.snapshot()["airports"]
 s.stdds(read("rvr.xml"), {"mex": "APDS", "msgType": "RR"})
 assert not any(e[2] == "" for e in s.snapshot()["events"]), "the ATIS is not a departure"
+
+# the FAA's three-letter airport codes, as the plotter names the airports
+s.airports.update({c: (0, 0) for c in ("KSEA", "PHNL", "PANC", "CYYZ", "TJSJ", "PAFA")})
+assert [s.ap_id(c) for c in ("SEA", "HNL", "ANC", "YYZ", "SJU", "FAI", "KDFW", "XQZ", "SPS211008")] \
+    == ["KSEA", "PHNL", "PANC", "CYYZ", "TJSJ", "PAFA", "KDFW", "XQZ", "SPS211008"]
 
 # a cancelled flight is not coming
 s.fdps(read("fdps_flight.xml").replace('arrivalPoint="KOKC"', 'arrivalPoint="KTUL"').replace('fdpsFlightStatus="ACTIVE"', 'fdpsFlightStatus="CANCELLED"'), {})

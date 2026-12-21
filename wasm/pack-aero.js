@@ -35,6 +35,9 @@
 const fs = require('fs');
 const path = require('path');
 
+// names in plain ASCII, as the map's font has it: "Benito Juárez" -> "Benito Juarez", not "Benito Jurez"
+const ascii = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2010-\u2015]/g, '-').replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"').replace(/ß/g, 'ss').replace(/[ðđ]/g, 'd').replace(/[ÐĐ]/g, 'D').replace(/þ/g, 'th').replace(/Þ/g, 'Th').replace(/æ/g, 'ae').replace(/Æ/g, 'Ae').replace(/ı/g, 'i').replace(/[Øø]/g, (c) => (c === 'Ø' ? 'O' : 'o')).replace(/[Łł]/g, (c) => (c === 'Ł' ? 'L' : 'l')).replace(/[^\x20-\x7e]/g, '');
 const cache = process.argv[2] || path.join(__dirname, 'aero-cache');
 const out = path.join(__dirname, '..', 'html', 'aero.bin');
 const AIRSPACE = 'https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Class_Airspace/FeatureServer/0/query';
@@ -188,7 +191,7 @@ function csvRows(text) {
     for (const f of feats) {
         const p = f.properties;
         u8('BCD'.indexOf(p.CLASS));
-        const name = Buffer.from(String(p.NAME || '').replace(/[^\x20-\x7e]/g, '').slice(0, 60), 'latin1');
+        const name = Buffer.from(ascii(String(p.NAME || '')).slice(0, 60), 'latin1');
         u8(name.length); parts.push(name);
         s16(level(p.LOWER_VAL, p.LOWER_UOM, p.LOWER_CODE));
         s16(level(p.UPPER_VAL, p.UPPER_UOM, p.UPPER_CODE));
@@ -211,7 +214,7 @@ function csvRows(text) {
         s32(+a[A.latitude_deg]); s32(+a[A.longitude_deg]); s16(Math.max(-1000, Math.min(30000, Math.round(+a[A.elevation_ft] || 0))));
         const id = Buffer.from(a[A.ident].replace(/[^\x20-\x7e]/g, '').slice(0, 8), 'latin1');
         const big = a[A.type] === 'large_airport' || a[A.type] === 'medium_airport';
-        const nm = Buffer.from(a[A.name].replace(/[^\x20-\x7e]/g, '').replace(/ (International )?Airport$/, '').slice(0, big ? 40 : 24), 'latin1');
+        const nm = Buffer.from(ascii(a[A.name]).replace(/ (International )?Airport$/, '').slice(0, big ? 40 : 24), 'latin1');
         u8(id.length); parts.push(id); u8(nm.length); parts.push(nm);
     }
     const all = Buffer.concat(parts);

@@ -262,8 +262,8 @@ class Swim(NasMixin):
             if not cs:
                 continue
             dep, arr = child(fl, "departure"), child(fl, "arrival")
-            dep_ap = dep.get("departurePoint", "") if dep is not None else ""
-            arr_ap = arr.get("arrivalPoint", "") if arr is not None else ""
+            dep_ap = self.ap_id(dep.get("departurePoint", "")) if dep is not None else ""
+            arr_ap = self.ap_id(arr.get("arrivalPoint", "")) if arr is not None else ""
             pos = find(fl, "enRoute", "position", "pos")
             lat = lon = None
             if pos is not None and pos.text:
@@ -355,11 +355,20 @@ class Swim(NasMixin):
                 self.add_event(f["to"], "A", cs, f["hex"], f["type"], "", f["arr_t"], f["from"], "FDPS")
 
     # ---- TFMS: flight data (times, estimates) and flow data (programs) ----------------------
+    # the FAA's three-letter codes of airports whose ICAO code is not K, C or P and the three letters
+    FAA3 = {"SJU": "TJSJ", "BQN": "TJBQ", "PSE": "TJPS", "STT": "TIST", "STX": "TISX", "GUM": "PGUM", "SPN": "PGSN",
+            "OGG": "PHOG", "KOA": "PHKO", "LIH": "PHLI", "ITO": "PHTO", "MKK": "PHMK", "LNY": "PHNY",
+            "FAI": "PAFA", "JNU": "PAJN", "KTN": "PAKT", "SIT": "PASI", "BET": "PABE", "ADQ": "PADQ", "OME": "PAOM",
+            "OTZ": "PAOT", "BRW": "PABR", "SCC": "PASC", "CDV": "PACV", "DLG": "PADL", "AKN": "PAKN", "ENA": "PAEN"}
+
     def ap_id(self, code):
-        """an airport as the plotter names it: TFMS flow messages use "SEA" for KSEA"""
+        """an airport as the plotter names it: the FAA's messages use "SEA" for KSEA, "HNL" for PHNL,
+        "YYZ" for CYYZ"""
         code = (code or "").strip()
-        if len(code) == 3 and "K" + code in self.airports:
-            return "K" + code
+        if len(code) == 3 and code.isalnum():
+            for c in ("K" + code, self.FAA3.get(code, ""), "C" + code if code[0] == "Y" else "", "P" + code):
+                if c in self.airports:
+                    return c
         return code
 
     def tfms(self, body, props):
@@ -955,10 +964,16 @@ class Swim(NasMixin):
             hexid, typ = text(root, "acAddress").lower(), text(root, "aircraftType")
             enh = find(root, "enhancedData")
             dep_ap, arr_ap = text(enh, "departureAirport"), text(enh, "destinationAirport")
-            for rec in (r for r in root.iter() if local(r.tag) == "eventRecord"):
-                ev, rwy, at = text(rec, "event"), text(rec, "runway"), iso_t(text(rec, "at"))
+            recs = [(text(r, "event"), text(r, "runway"), iso_t(text(r, "at"))) for r in root.iter() if local(r.tag) == "eventRecord"]
+            for ev, rwy, at in recs:
                 if ev not in ("on", "off", "runwayin", "runwayout", "spotin", "spotout"):
                     self.keep_sample(f"smes-{ev}", body)
+                if ev in ("on", "off") and not rwy and at:
+                    # a landing or take-off record often names no runway: the runway entered or left
+                    # just after the landing, or entered just before the take-off, is the one
+                    near = [(abs(t - at), r) for e, r, t in recs if r and t and e in ("runwayin", "runwayout")
+                            and (-5 <= t - at <= 90 if ev == "on" else -300 <= t - at <= 5)]
+                    rwy = min(near)[1] if near else ""
                 if ev == "on":
                     self.add_event(ap, "A", cs, hexid, typ, self.rwy_end(rwy, cs, ap, "A", root), at, dep_ap, "SMES")
                 elif ev == "off":
@@ -1320,6 +1335,9 @@ class Swim(NasMixin):
                 if now - f.get("seen", 0) <= KEEP_FLIGHT_S:
                     if st.get("v", 1) < 2:
                         f["div"], f["div_t"] = "", 0   # found before return legs were told apart: not trusted
+                    for k in ("from", "to", "div"):   # saved before "HNL" was read as PHNL
+                        if f.get(k):
+                            f[k] = self.ap_id(f[k])
                     self.flights[cs] = f
             for e in st.get("events", []):
                 if now - e.get("t", 0) <= KEEP_EVENT_S and e.get("t", 0) - now <= AHEAD_S:
