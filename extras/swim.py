@@ -113,6 +113,74 @@ def bearing(lat1, lon1, lat2, lon2):
     return math.degrees(math.atan2(y, x)) % 360
 
 
+class Props:
+    """a received message's properties, read one at a time: the Solace library reads them all into a
+    dict in Python for any one of them, which was a sixth of the service's CPU. get() asks the C
+    library for that one property; anything else (items(), repr(), a property that is not a string,
+    or a library without what this uses) reads them all, as before."""
+    fast = True   # turned off for good when a check against the full read disagrees
+    __slots__ = ("m", "all", "got")
+
+    def __init__(self, m):
+        self.m, self.all, self.got = m, None, {}
+
+    def full(self):
+        if self.all is None:
+            self.all = self.m.get_properties() or {}
+        return self.all
+
+    def one(self, name):
+        """the property as the C library gives it; KeyError when it cannot say"""
+        import ctypes
+        import solace
+        from solace.messaging.config._sol_constants import SOLCLIENT_OK as OK, SOLCLIENT_NOT_FOUND as NOT_FOUND
+        lib, sm = solace.CORE_LIB, self.m._solace_message
+        map_p, val = ctypes.c_void_p(None), ctypes.c_char_p()
+        rc = sm.get_user_property_map(map_p)
+        if rc == NOT_FOUND:    # no properties at all
+            return None
+        if rc != OK:
+            raise KeyError(name)
+        try:
+            rc = lib.solClient_container_getStringPtr(map_p, ctypes.byref(val), name.encode())
+        finally:
+            lib.solClient_container_closeMapStream(ctypes.byref(map_p))
+        if rc == OK:
+            return val.value.decode("utf-8", "replace")
+        if rc == NOT_FOUND:    # not in the map
+            return None
+        raise KeyError(name)   # there, but not a string: the full read says what it is
+
+    def get(self, name, default=None):
+        if self.all is not None or not Props.fast:
+            return self.full().get(name, default)
+        if name not in self.got:
+            try:
+                self.got[name] = self.one(name)
+            except Exception:
+                return self.full().get(name, default)
+        v = self.got[name]
+        return default if v is None else v
+
+    def check(self, names):
+        """does the one-at-a-time read agree with the full one for these? (the first messages of each feed)"""
+        full = self.full()
+        for n in names:
+            try:
+                v = self.one(n)
+            except Exception:
+                continue
+            if v != (str(full[n]) if n in full else None):
+                return f"{n}: {v!r} read alone, {full.get(n)!r} in the full read"
+        return ""
+
+    def items(self):
+        return self.full().items()
+
+    def __repr__(self):
+        return repr(self.full())
+
+
 def local(tag):
     return tag.rsplit("}", 1)[-1]
 
@@ -166,6 +234,7 @@ class Swim(NasMixin):
         self.tfms_tracks = {}  # callsign -> the latest TFMS position report near the receiver, for tracks.json
         self.kinds = {}        # feed -> message kind -> count, for the feeds only sampled (TFDM, TBFM)
         self.stats_logged = {}
+        self.fdps_kept = [0, 0]  # FDPS: messages of the collections parsed that were kept, of all in them
         self.skipped = {}      # messages passed over as not about the receiver's area, by feed
         self.surface = {}     # airport -> ASDE-X track number -> what surface surveillance has on it (asdex)
         self.stdds_kinds = {}  # STDDS message kinds not read, counted
@@ -253,6 +322,7 @@ class Swim(NasMixin):
         if not self.fdps_concerns(body):
             self.skipped["FDPS"] = self.skipped.get("FDPS", 0) + 1
             return
+        body = self.fdps_trim(body)
         root = ET.fromstring(body)
         msgs = [m for m in root.iter() if local(m.tag) == "flight"]
         now = time.time()
@@ -537,6 +607,24 @@ class Swim(NasMixin):
                 t += " [TFMS]"
                 out.append([ap, kind, t])
         return out
+
+    FDPS_END = re.compile(r"</(?:\w+:)?MessageCollection>\s*$")
+
+    def fdps_trim(self, body):
+        """a collection of flight messages with only those that concern the area: the rest are cut
+        out as text before parsing, as most of a nationwide collection is about flights far away"""
+        end = self.FDPS_END.search(body)
+        if not end:
+            return body
+        head, *parts = body[:end.start()].split("<message ")
+        if len(parts) < 2:
+            return body
+        keep = [p for p in parts if self.fdps_concerns("<message " + p)]
+        self.fdps_kept[0] += len(keep)
+        self.fdps_kept[1] += len(parts)
+        if len(keep) == len(parts):
+            return body
+        return head + "".join("<message " + p for p in keep) + end.group(0)
 
     def fdps_concerns(self, body):
         """does any flight in this message (it may hold many) touch the receiver's area: an
@@ -1166,11 +1254,18 @@ class Swim(NasMixin):
                 rx.start()
                 self.connected[name] = time.time()
                 self.log(f"SWIM {name}: connected")
+                checked = 0
                 while True:
                     m = rx.receive_message(5000)
                     if m is None:
                         continue
-                    props = m.get_properties() or {}
+                    props = Props(m)
+                    if Props.fast and checked < 20:   # the one-at-a-time read, checked on each feed's first messages
+                        checked += 1
+                        bad = props.check(("mex", "msgType", "srcTracon", "FDPS_DataType", "DATA_CAT", "MESSAGE_TYPE"))
+                        if bad:
+                            Props.fast = False
+                            self.log(f"SWIM {name}: message properties are read in full again ({bad})")
                     mex = props.get("mex", "")
                     if name == "STDDS" and mex == "TAIS":
                         if props.get("msgType") != "FP" and self.saved.get("stdds_TAIS_" + props.get("msgType", "")[:10], 0) < 2:
@@ -1213,7 +1308,9 @@ class Swim(NasMixin):
                         self.log(f"SWIM {name}: {self.counts[name]} messages, {self.skipped.get(name, 0)} not about this area"
                                  + (f", other kinds {dict(sorted(self.stdds_kinds.items()))}" if name == "STDDS" and self.stdds_kinds else "")
                                  + (f", kinds {dict(sorted(self.kinds[name].items()))}" if self.kinds.get(name) else "")
-                                 + (f", from {dict(sorted(self.kinds[name + ' from'].items()))}" if self.kinds.get(name + " from") else ""))
+                                 + (f", from {dict(sorted(self.kinds[name + ' from'].items()))}" if self.kinds.get(name + " from") else "")
+                                 + (f", flights parsed {self.fdps_kept[0]} of {self.fdps_kept[1]} in the collections read" if name == "FDPS" and self.fdps_kept[1] else "")
+                                 + ("" if Props.fast else ", properties read in full"))
                         self.stats_logged[name] = time.time()
                     self.stats_logged.setdefault(name, time.time())
                     try:

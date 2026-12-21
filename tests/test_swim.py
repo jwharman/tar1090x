@@ -145,6 +145,26 @@ s.airports.update({c: (0, 0) for c in ("KSEA", "PHNL", "PANC", "CYYZ", "TJSJ", "
 assert [s.ap_id(c) for c in ("SEA", "HNL", "ANC", "YYZ", "SJU", "FAI", "KDFW", "XQZ", "SPS211008")] \
     == ["KSEA", "PHNL", "PANC", "CYYZ", "TJSJ", "PAFA", "KDFW", "XQZ", "SPS211008"]
 
+# message properties are read one at a time where the Solace library allows; without it (here), in full
+class FakeMsg:
+    def get_properties(self):
+        return {"mex": "SMES", "msgType": "FP"}
+pr = swim.Props(FakeMsg())
+assert pr.get("mex") == "SMES" and pr.get("srcTracon", "") == "" and dict(pr.items()) == FakeMsg().get_properties()
+assert "SMES" in repr(pr) and pr.check(("mex",)) == ""
+
+# a collection of flight messages is cut down to those about the area before it is parsed
+far = FL.replace('aircraftIdentification="SWA615"', 'aircraftIdentification="FAR1"').replace('departurePoint="KBNA"', 'departurePoint="KSEA"') \
+        .replace('arrivalPoint="KOKC"', 'arrivalPoint="KPDX"')
+far = swim.re.sub(r"<(\w+:)?pos[^>]*>[^<]*</(\w+:)?pos>", "", far)
+coll = lambda x: x[x.index("<message "):x.rindex("</message>") + len("</message>")]
+both = FL[:FL.index("<message ")] + coll(far) + coll(FL) + FL[FL.rindex("</message>") + len("</message>"):]
+s.fdps_kept[:] = [0, 0]
+trimmed = s.fdps_trim(both)
+assert "FAR1" not in trimmed and "SWA615" in trimmed and s.fdps_kept[0] < s.fdps_kept[1], s.fdps_kept
+swim.ET.fromstring(trimmed)   # still one well-formed collection
+assert s.fdps_trim(trimmed) == trimmed, "nothing cut when every message is about the area"
+
 # a cancelled flight is not coming
 s.fdps(read("fdps_flight.xml").replace('arrivalPoint="KOKC"', 'arrivalPoint="KTUL"').replace('fdpsFlightStatus="ACTIVE"', 'fdpsFlightStatus="CANCELLED"'), {})
 assert s.snapshot()["flights"][0][8] == 2
