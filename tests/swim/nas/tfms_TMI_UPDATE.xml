@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?><ns5:tfmDataService xmlns:ns2="urn:us:gov:dot:faa:atm:tfm:flightdatacommonmessages" xmlns:ns4="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:ns3="urn:us:gov:dot:faa:atm:tfm:flightdata" xmlns:ns6="http://www.fixm.aero/tfm/3.1" xmlns:ns5="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:ns8="http://www.faa.aero/nas/3.1" xmlns:ns7="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:ns13="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:ns9="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xmlns:ns12="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:ns11="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:ns10="urn:us:gov:dot:faa:atm:tfm:tfmrequestreplytypes" xmlns:ns16="http://www.fixm.aero/foundation/3.0" xmlns:ns15="http://www.fixm.aero/base/3.0" xmlns:ns14="http://www.fixm.aero/flight/3.0">
+    <ns5:fiOutput>
+        <ns12:fiMessage sensitivity="A" destinationCodes="ALL" sourceFacility="TFMS" sourceTimeStamp="2026-12-21T04:22:17Z" msgType="TMI_UPDATE">
+            <ns12:eramAmendmentStatusUpdate>
+                <ns9:rrAmendment>
+                    <ns9:flightIdfr>147512731</ns9:flightIdfr>
+                    <ns9:acid>AAL2760</ns9:acid>
+                    <ns9:gufi>KB8193311n</ns9:gufi>
+                    <ns9:amendmentRequestType>UPDATE</ns9:amendmentRequestType>
+                    <ns9:controllingSector>ZAB15</ns9:controllingSector>
+                    <ns9:flightAmendmentStatus>
+                        <ns9:tmiId>TRZAB</ns9:tmiId>
+                        <ns9:routeAmendment>KBOS./.FLUTY..HIPPI..GABBL.HLYWD1.KLAX</ns9:routeAmendment>
+                        <ns9:amendmentStatus>DROP</ns9:amendmentStatus>
+                        <ns9:amendmentTime>2026-12-21T04:12:19Z</ns9:amendmentTime>
+                        <ns9:amendmentStatusUpdTime>1797826937637</ns9:amendmentStatusUpdTime>
+                        <ns9:finalControllingSectorInCenter>ZAB43</ns9:finalControllingSectorInCenter>
+                        <ns9:eramStatus>SUCCESS</ns9:eramStatus>
+                        <ns9:detailOne>The amendment was either rejected by the controller, </ns9:detailOne>
+                        <ns9:detailTwo>or the amendment is no longer valid because the route of flight has changed.</ns9:detailTwo>
+                        <ns9:msgId>b4ce6ce4-9b50-45ce-89f6-765087472ba4</ns9:msgId>
+                        <ns9:tmiIdSuffix>1</ns9:tmiIdSuffix>
+                        <ns9:amendmentGeneratedType>MANUAL</ns9:amendmentGeneratedType>
+                    </ns9:flightAmendmentStatus>
+                </ns9:rrAmendment>
+            </ns12:eramAmendmentStatusUpdate>
+        </ns12:fiMessage>
+    </ns5:fiOutput>
+</ns5:tfmDataService>

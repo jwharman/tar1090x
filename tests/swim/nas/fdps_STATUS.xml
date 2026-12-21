@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><FDPSMsg xmlns="us:gov:dot:faa:atm:enroute:entities:flightdata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:fdps="us:gov:dot:faa:atm:enroute:entities:flightdata">
+    <properties>
+        <propSourceSystem>ATL</propSourceSystem>
+        <propSourceFacility>ZAU</propSourceFacility>
+        <propMessageType>status</propMessageType>
+        <propRcvdTime>2026-12-21T04:34:34.111Z</propRcvdTime>
+        <propRcvdTimeEpoch>1797827674.111613</propRcvdTimeEpoch>
+        <propSentTime>2026-12-21T04:34:34.190Z</propSentTime>
+	<propSentTimeEpoch>1797827674.190000</propSentTimeEpoch>
+	<propSeqNo>0025928115</propSeqNo>
+        <propRRSubscriptionId xsi:nil="true"/>
+        <propRRSubscriptionResponseError xsi:nil="true"/>
+        <propRRSubscriptionResponseErrorDescription xsi:nil="true"/>
+        <propRRSeqNo xsi:nil="true"/>
+        <propRRSeqNoMax xsi:nil="true"/>
+        <propTopicId xsi:nil="true"/>
+        <propFdpsRequestDestinationId xsi:nil="true"/>
+        <propTestMsg xsi:nil="true"/>
+        <propDataType>STATUS</propDataType>
+        <propEnhancedData xsi:nil="true"/>
+        <propReportingStation xsi:nil="true"/>
+        <propReportingTime xsi:nil="true"/>
+        <propReportingTimeEpoch xsi:nil="true"/>
+    </properties>
+    <center>ZAU</center>
+    <msgTimes>
+        <arrivalTime xsi:nil="true"/>
+        <arrivalTimeEpoch xsi:nil="true"/>
+        <departureTime xsi:nil="true"/>
+        <departureTimeEpoch xsi:nil="true"/>
+    </msgTimes>
+    <status>
+        <classification>Public</classification>
+        <time>2026-12-21T04:34:34Z</time>
+        <statusType>HADDS Status</statusType>
+        <source>HADDS Interface</source>
+        <artcc>ZAU</artcc>
+        <details>connected</details>
+        <numberOfMsgs>82</numberOfMsgs>
+    </status>
+</FDPSMsg>

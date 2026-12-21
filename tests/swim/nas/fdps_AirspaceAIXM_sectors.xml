@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?><ns7:AIXMBasicMessage xmlns:ns7="http://www.aixm.aero/schema/5.1/message" xmlns:ns1="http://www.opengis.net/gml/3.2" xmlns:ns2="http://www.w3.org/1999/xlink" xmlns:ns3="http://www.aixm.aero/schema/5.1" xmlns:ns4="http://www.isotc211.org/2005/gco" xmlns:ns5="http://www.isotc211.org/2005/gmd" xmlns:ns6="http://www.isotc211.org/2005/gts" ns1:id="SH_aixmBasicMessage">
+    <ns1:name>SH_AIXM</ns1:name>
+    <ns1:boundedBy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>
+    <ns7:hasMember>
+        <ns3:Airspace ns1:id="SH_airspace_0">
+            <ns1:boundedBy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>
+            <ns3:timeSlice>
+                <ns3:AirspaceTimeSlice ns1:id="SH_airspaceTimeSlice_0">
+                    <ns1:validTime/>
+                    <ns3:interpretation>SNAPSHOT</ns3:interpretation>
+                    <ns3:designator>17</ns3:designator>
+                    <ns3:extension>
+                        <ns3:SectorAssignmentStatusExtension ns1:id="SH_sectorAssignmentStatusExtension_0">
+                            <ns3:FAVnumber>1701</ns3:FAVnumber>
+                            <ns3:FAVnumber>1901</ns3:FAVnumber>
+                            <ns3:FAVnumber>1910</ns3:FAVnumber>
+                            <ns3:FAVnumber>8201</ns3:FAVnumber>
+                            <ns3:FAVnumber>9201</ns3:FAVnumber>
+                            <ns3:FAVnumber>8101</ns3:FAVnumber>
+                            <ns3:FAVnumber>9101</ns3:FAVnumber>
+                        </ns3:SectorAssignmentStatusExtension>
+                    </ns3:extension>
+                </ns3:AirspaceTimeSlice>
+            </ns3:timeSlice>
+        </ns3:Airspace>
+    </ns7:hasMember>
+    <ns7:hasMember>
+        <ns3:Airspace ns1:id="SH_airspace_1">
+            <ns1:boundedBy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>
+            <ns3:timeSlice>
+                <ns3:AirspaceTimeSlice ns1:id="SH_airspaceTimeSlice_1">
+                    <ns1:validTime/>
+                    <ns3:interpretation>SNAPSHOT</ns3:interpretation>
+                    <ns3:designator>18</ns3:designator>
+                    <ns3:extension>
+                        <ns3:SectorAssignmentStatusExtension ns1:id="SH_sectorAssignmentStatusExtension_1">
+                            <ns3:FAVnumber>1801</ns3:FAVnumber>
+                            <ns3:FAVnumber>2001</ns3:FAVnumber>
+                            <ns3:FAVnumber>6601</ns3:FAVnumber>
+                            <ns3:FAVnumber>7001</ns3:FAVnumber>
+                            <ns3:FAVnumber>7601</ns3:FAVnumber>
+                        </ns3:SectorAssignmentStatusExtension>
+                    </ns3:extension>
+                </ns3:AirspaceTimeSlice>
+            </ns3:timeSlice>
+        </ns3:Airspace>
+    </ns7:hasMember>
+    <ns7:hasMember>
+        <ns3:Airspace ns1:id="SH_airspace_2">
+            <ns1:boundedBy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>
+            <ns3:timeSlice>
+                <ns3:AirspaceTimeSlice ns1:id="SH_airspaceTimeSlice_2">
+                    <ns1:validTime/>
+                    <ns3:interpretation>SNAPSHOT</ns3:interpretation>
+                    <ns3:designator>19</ns3:designator>
+                    <ns3:extension>
+                        <ns3:SectorAssignmentStatusExtension ns1:id="SH_sectorAssignmentStatusExtension_2">
+                            <ns3:FAVnumber>-</ns3:FAVnumber>
+                        </ns3:SectorAssignmentStatusExtension>
+                    </ns3:extension>
+                </ns3:AirspaceTimeSlice>
+            </ns3:timeSlice>
+        </ns3:Airspace>
+    </ns7:hasMember>
+    </ns7:AIXMBasicMessage>

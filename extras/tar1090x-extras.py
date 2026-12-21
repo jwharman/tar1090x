@@ -912,6 +912,10 @@ class Extras:
                 except Exception as e:
                     log("metering.json:", e)
                 try:
+                    write_json("nas.json", self.swim.nas_snapshot())
+                except Exception as e:
+                    log("nas.json:", e)
+                try:
                     snap = self.swim.snapshot()
                     off = self.route_offsets()
                     for row in snap["flights"]:   # nm from the filed route's line, -1 when not known

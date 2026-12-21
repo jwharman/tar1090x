@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?><ds:tfmDataService xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ds="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:fcm="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:nxce="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:fce="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:frt="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:fi="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:fm2="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xsi:schemaLocation="urn:us:gov:dot:faa:atm:tfm:tfmdataservice TFMData_Service.xsd"><ds:fiOutput><fi:fiMessage refresh="RFRS" sensitivity="A" destinationCodes="ALL" sourceFacility="ZOB" sourceTimeStamp="2026-12-20T12:07:46Z" msgType="DICE">
+<fi:deicingMessage>
+   <fcm:eventTime>2026-12-20T12:05:00Z</fcm:eventTime>
+   <fcm:entryTime>2026-12-20T12:07:00Z</fcm:entryTime>
+   <fcm:facility>ZOB</fcm:facility>
+   <fcm:airport>MBS</fcm:airport>
+   <fcm:status>2</fcm:status>
+   <fcm:remarks> </fcm:remarks>
+</fi:deicingMessage></fi:fiMessage></ds:fiOutput></ds:tfmDataService>

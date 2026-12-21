@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?><ns5:tfmDataService xmlns:ns2="urn:us:gov:dot:faa:atm:tfm:flightdatacommonmessages" xmlns:ns4="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:ns3="urn:us:gov:dot:faa:atm:tfm:flightdata" xmlns:ns6="http://www.fixm.aero/tfm/3.1" xmlns:ns5="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:ns8="http://www.faa.aero/nas/3.1" xmlns:ns7="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:ns13="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:ns9="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xmlns:ns12="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:ns11="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:ns10="urn:us:gov:dot:faa:atm:tfm:tfmrequestreplytypes" xmlns:ns16="http://www.fixm.aero/foundation/3.0" xmlns:ns15="http://www.fixm.aero/base/3.0" xmlns:ns14="http://www.fixm.aero/flight/3.0">
+    <ns5:fiOutput>
+        <ns12:fiMessage sensitivity="A" visDomain="PUBLIC" destinationCodes="ALL" sourceFacility="TFMS" sourceTimeStamp="2026-12-21T02:45:16Z" msgType="FADT">
+            <ns12:fadtBcast>
+                <ns9:controlElement>SEA</ns9:controlElement>
+                <ns9:reportTime>2026-12-21T02:45:16.000Z</ns9:reportTime>
+                <ns9:parameter>GS</ns9:parameter>
+                <ns9:delayMode>DAS</ns9:delayMode>
+                <ns9:startTime>2026-12-21T02:32:00.000Z</ns9:startTime>
+                <ns9:endTime>2026-12-21T04:00:00.000Z</ns9:endTime>
+                <ns9:cumulativeStartTime>2026-12-21T02:32:00.000Z</ns9:cumulativeStartTime>
+                <ns9:cumulativeEndTime>2026-12-21T04:00:00.000Z</ns9:cumulativeEndTime>
+                <ns9:slotList>
+                    <ns9:slot>
+                        <ns9:aircraftId>QXE2284</ns9:aircraftId>
+                        
+                        <ns9:assignedArrivalSlot>
+                            <ns9:controlledElement>SEA</ns9:controlledElement>
+                            <ns9:slotTime>202306</ns9:slotTime>
+                            <ns9:uniqueLetter>A</ns9:uniqueLetter>
+                        </ns9:assignedArrivalSlot>
+                        <ns9:departureAirport>PDX</ns9:departureAirport>
+                        <ns9:arrivalAirport>SEA</ns9:arrivalAirport>
+                        <ns9:controlledDepartureTime>202246</ns9:controlledDepartureTime>
+                        <ns9:controlledArrivalTime>202306</ns9:controlledArrivalTime>
+                        <ns9:controlType>GS</ns9:controlType>
+                        <ns9:exemptFlag>false</ns9:exemptFlag>
+                        <ns9:cancelFlag>false</ns9:cancelFlag>
+                        <ns9:slotHoldFlag>false</ns9:slotHoldFlag>
+                        <ns9:earliestRunwayArrivalTimeOrEntryTime>202245</ns9:earliestRunwayArrivalTimeOrEntryTime>
+                        <ns9:initialGateDepartureTime>202152</ns9:initialGateDepartureTime>
+                    </ns9:slot>
+                    <ns9:slot>
+                        <ns9:aircraftId>QXE2247</ns9:aircraftId>
+                        
+                        <ns9:assignedArrivalSlot>
+                            <ns9:controlledElement>SEA</ns9:controlledElement>
+                            <ns9:slotTime>202309</ns9:slotTime>
+                            <ns9:uniqueLetter>A</ns9:uniqueLetter>
+                        </ns9:assignedArrivalSlot>
+                        <ns9:departureAirport>PSC</ns9:departureAirport>
+                        <ns9:arrivalAirport>SEA</ns9:arrivalAirport>
+                        <ns9:controlledDepartureTime>202246</ns9:controlledDepartureTime>
+                        <ns9:controlledArrivalTime>202309</ns9:controlledArrivalTime>
+                        <ns9:controlType>GS</ns9:controlType>
+                        <ns9:exemptFlag>false</ns9:exemptFlag>
+                        <ns9:cancelFlag>false</ns9:cancelFlag>
+                        <ns9:slotHoldFlag>false</ns9:slotHoldFlag>
+                        <ns9:earliestRunwayArrivalTimeOrEntryTime>202235</ns9:earliestRunwayArrivalTimeOrEntryTime>
+                        <ns9:initialGateDepartureTime>202104</ns9:initialGateDepartureTime>
+                    </ns9:slot>
+                    <ns9:slot>
+                        <ns9:aircraftId>SKW3779</ns9:aircraftId>
+                        
+                        <ns9:assignedArrivalSlot>
+                            <ns9:controlledElement>SEA</ns9:controlledElement>
+                            <ns9:slotTime>202332</ns9:slotTime>
+                            <ns9:uniqueLetter>A</ns9:uniqueLetter>
+                        </ns9:assignedArrivalSlot>
+                        <ns9:departureAirport>MFR</ns9:departureAirport>
+                        <ns9:arrivalAirport>SEA</ns9:arrivalAirport>
+                        <ns9:controlledDepartureTime>202246</ns9:controlledDepartureTime>
+                        <ns9:controlledArrivalTime>202332</ns9:controlledArrivalTime>
+                        <ns9:controlType>GS</ns9:controlType>
+                        <ns9:exemptFlag>false</ns9:exemptFlag>
+                        <ns9:cancelFlag>false</ns9:cancelFlag>
+                        <ns9:slotHoldFlag>false</ns9:slotHoldFlag>
+                        <ns9:initialGateDepartureTime>202030</ns9:initialGateDepartureTime>
+                    </ns9:slot>
+                    </ns9:slotList>
+            </ns12:fadtBcast>
+        </ns12:fiMessage>
+    </ns5:fiOutput>
+</ns5:tfmDataService>

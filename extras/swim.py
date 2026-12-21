@@ -41,6 +41,9 @@ import time
 import xml.etree.ElementTree as ET
 from calendar import timegm
 
+import nas
+from nas import NasMixin
+
 import glob
 import struct
 
@@ -138,7 +141,7 @@ def text(el, name):
     return (c.text or "").strip() if c is not None and c.text else ""
 
 
-class Swim:
+class Swim(NasMixin):
     def __init__(self, airports, rx, log, samples="", on_divert=None):
         """airports: {ident: (lat, lon)}; rx: a callable giving (lat, lon) or None;
         samples: a folder to keep the first few messages of kinds not seen in
@@ -168,6 +171,7 @@ class Swim:
         self.programs = {}    # (airport, "S" | "G") -> ground stop or delay program (TFMS)
         self.meter = {}       # (gufi, destination) -> a flight TBFM is scheduling: meter fix, runway, ETAs and STAs
         self.meter_ap = {}    # airport -> its TBFM rates, configuration and which centres meter to it
+        self.nas_init()       # TFDM, TFMS flow, SFDPS airspace and status, hold bars (nas.py)
 
     # ---- what is kept -----------------------------------------------------------------------
     def near(self, lat, lon):
@@ -240,7 +244,9 @@ class Swim:
     def fdps(self, body, props):
         dt = props.get("FDPS_DataType", "FlightFIXM")
         if dt != "FlightFIXM" or "<flight" not in body:
-            self.keep_sample("fdps_" + (dt or "none")[:30], body)   # general messages, airspace: examples kept
+            if dt in ("AirspaceAIXM", "ERGMP", "STATUS"):
+                return self.fdps_other(dt, body, props)   # airspace, host and feed status (nas.py)
+            self.keep_sample("fdps_" + (dt or "none")[:30], "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + body)
             return
         if not self.fdps_concerns(body):
             self.skipped["FDPS"] = self.skipped.get("FDPS", 0) + 1
@@ -356,6 +362,8 @@ class Swim:
         kind = m.group(1) if m else ""
         if kind in ("GS", "GDP", "APTC") or kind.endswith("_CNX"):
             return self.tfms_flow(kind, body)
+        if kind in self.TFMS_MORE or "tfmsStatusOutput" in body[:3000]:
+            return self.tfms_more(kind, body)
         self.keep_sample("tfms_" + (kind or "unknown")[:40], body)
 
     def tfms_flights(self, body):
@@ -810,9 +818,14 @@ class Swim:
                     if k in got:
                         f[k] = iso_t(got[k])
             elif p == "mrp":
-                for k, n in (("mfx", "fix"), ("gat", "gate"), ("rwy", "rwy"), ("cfg", "cfg")):
-                    if k in got:
-                        f[n] = got[k]
+                # centres before the arrival one meter the flight to points of their own: the one that gives
+                # a runway (the arrival airport's) wins, and the others count only until it is heard from
+                if got.get("rwy") or not f.get("fix_rwy") or f.get("fix_by") == centre:
+                    if got.get("rwy") or not f.get("fix_rwy"):
+                        f["fix_by"], f["fix_rwy"] = centre, bool(got.get("rwy")) or f.get("fix_rwy", False)
+                    for k, n in (("mfx", "fix"), ("gat", "gate"), ("rwy", "rwy"), ("cfg", "cfg")):
+                        if k in got:
+                            f[n] = got[k]
             elif p in ("eta", "sta"):
                 # an eta block per meter fix the flight could cross; sta only for the one it is scheduled at
                 times = f[p].setdefault(got.get("mfx", "") or f["fix"], {})
@@ -919,6 +932,9 @@ class Swim:
             m = re.search(r"<(?:\w+:)?(\w+)[\s>]", body[body.find("?>") + 2 if "?>" in body[:100] else 0:][:300])
             k = "SMES:" + (m.group(1) if m else "unknown")
             self.stdds_kinds[k] = self.stdds_kinds.get(k, 0) + 1
+            self.keep_sample("smes_" + k[5:40], body)
+            if k == "SMES:SafetyLogicHoldBar":
+                self.holdbar(body)
             return
         if mex == "SMES" and "SurfaceMovementEventMessage" in body:
             root = ET.fromstring(body)
@@ -928,7 +944,7 @@ class Swim:
             dep_ap, arr_ap = text(enh, "departureAirport"), text(enh, "destinationAirport")
             for rec in (r for r in root.iter() if local(r.tag) == "eventRecord"):
                 ev, rwy, at = text(rec, "event"), text(rec, "runway"), iso_t(text(rec, "at"))
-                if ev not in ("on", "runwayin", "runwayout", "spotin", "spotout"):
+                if ev not in ("on", "off", "runwayin", "runwayout", "spotin", "spotout"):
                     self.keep_sample(f"smes-{ev}", body)
                 if ev == "on":
                     self.add_event(ap, "A", cs, hexid, typ, self.rwy_end(rwy, cs, ap, "A", root), at, dep_ap, "SMES")
@@ -1099,7 +1115,7 @@ class Swim:
         from solace.messaging.config.transport_security_strategy import TLS
         from solace.messaging.messaging_service import MessagingService
         from solace.messaging.resources.queue import Queue
-        handler = {"FDPS": self.fdps, "STDDS": self.stdds, "TFMS": self.tfms, "TBFM": self.tbfm}.get(name) or (lambda b, p: self.sampled(name, b, p))
+        handler = {"FDPS": self.fdps, "STDDS": self.stdds, "TFMS": self.tfms, "TBFM": self.tbfm, "TFDM": self.tfdm}.get(name) or (lambda b, p: self.sampled(name, b, p))
         while True:
             s = feed_settings(name)
             svc = rx = None
@@ -1130,6 +1146,12 @@ class Swim:
                         if props.get("msgType") != "FP" and self.saved.get("stdds_TAIS_" + props.get("msgType", "")[:10], 0) < 2:
                             raw = m.get_payload_as_string() or (m.get_payload_as_bytes() or b"").decode("utf-8", "replace")
                             self.keep_sample("stdds_TAIS_" + props.get("msgType", "")[:10], "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + raw)
+                        if props.get("msgType") == "ST":   # the approach control's status (nas.py)
+                            try:
+                                self.tais_state(m.get_payload_as_string() or (m.get_payload_as_bytes() or b"").decode("utf-8", "replace"),
+                                                props.get("srcTracon", ""))
+                            except Exception:
+                                pass
                         if props.get("msgType") != "FP" or self.tracon_near.get(props.get("srcTracon", "")) is False:
                             self.skipped[name] = self.skipped.get(name, 0) + 1
                             continue   # status messages, and approach controls far away: not even decoded

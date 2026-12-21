@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?><ds:tfmDataService xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ds="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:fcm="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:nxce="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:fce="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:frt="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:fi="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:fm2="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xsi:schemaLocation="urn:us:gov:dot:faa:atm:tfm:tfmdataservice TFMData_Service.xsd"><ds:fiOutput><fi:fiMessage refresh="RFRS" sensitivity="A" destinationCodes="ALL" sourceFacility="DCCO" sourceTimeStamp="2026-12-21T00:49:28Z" msgType="GADV"><fi:generalAdvisory><fcm:advisoryNumber>0020</fcm:advisoryNumber><fcm:origin>ATCSCC</fcm:origin><fcm:dateSent>2026-12-21T00:49:28Z</fcm:dateSent><fcm:facilities>ZSU/ZWY/ZNY/ZBW/CZU/CZY</fcm:facilities><fcm:effectivePeriod><fce:startTime>2026-12-21T14:00:00Z</fce:startTime><fce:endTime>2026-12-21T22:00:00Z</fce:endTime></fcm:effectivePeriod><fcm:advisoryTitle>ATCSCC ADVZY 020 DCC 12/21/26 FCA RQD</fcm:advisoryTitle><fcm:advisoryText>NAME: FCA025:ZNY_TO_TNCM_TQPF
+CONSTRAINED AREA: ZSU
+REASON: VOLUME
+INCLUDE TRAFFIC: UNKN DEPARTURES TO TNCM/TQPF
+FACILITIES INCLUDED: ZSU/ZWY/ZNY/ZBW/CZU/CZY
+FLIGHT STATUS: ALL_FLIGHTS
+VALID: FCA ENTRY TIME FROM 211400 TO 212200
+PROBABILITY OF EXTENSION: LOW
+REMARKS: SEE DYNAMIC LIST FOR UPDATES.
+ASSOCIATED RESTRICTIONS: 
+MODIFICATIONS: 
+ROUTES:
+
+ORIG                DEST                 ROUTE
+----                ----                 -----
+UNKN                TQPF                 &gt;OPAUL L461 TRNKY&lt;         
+UNKN                TNCM                 &gt;KEEKA L459 ODUCA SLUGO&lt;   
+
+
+TMI ID: RRDCC519
+210049-212200
+26/12/21 00:49  DCCOPS.lxstn21</fcm:advisoryText></fi:generalAdvisory></fi:fiMessage></ds:fiOutput></ds:tfmDataService>

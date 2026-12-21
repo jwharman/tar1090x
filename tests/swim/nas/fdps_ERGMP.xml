@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?><FDPSMsg xmlns="us:gov:dot:faa:atm:enroute:entities:flightdata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:fdps="us:gov:dot:faa:atm:enroute:entities:flightdata">
+    <properties>
+        <propSourceSystem>ATL</propSourceSystem>
+        <propSourceFacility>ZJX</propSourceFacility>
+        <propMessageType>HS</propMessageType>
+        <propSensitive>false</propSensitive>
+        <propBlockAtFAA>false</propBlockAtFAA>
+        <propAuthoritative>true</propAuthoritative>
+        <propRcvdTime>2026-12-21T02:44:39.035Z</propRcvdTime>
+        <propRcvdTimeEpoch>1797821079.035143</propRcvdTimeEpoch>
+        <propSentTime>2026-12-21T02:44:39.050Z</propSentTime>
+	<propSentTimeEpoch>1797821079.050000</propSentTimeEpoch>
+	<propSeqNo>0169613838</propSeqNo>
+        <propRRSubscriptionId xsi:nil="true"/>
+        <propRRSubscriptionResponseError xsi:nil="true"/>
+        <propRRSubscriptionResponseErrorDescription xsi:nil="true"/>
+        <propRRSeqNo xsi:nil="true"/>
+        <propRRSeqNoMax xsi:nil="true"/>
+        <propTopicId xsi:nil="true"/>
+        <propFdpsRequestDestinationId xsi:nil="true"/>
+        <propTestMsg xsi:nil="true"/>
+        <propDataType>ERGMP</propDataType>
+        <propEnhancedData xsi:nil="true"/>
+        <propReportingStation xsi:nil="true"/>
+        <propReportingTime xsi:nil="true"/>
+        <propReportingTimeEpoch xsi:nil="true"/>
+    </properties>
+    <center>ZJX</center>
+    <msgTimes>
+        <arrivalTime xsi:nil="true"/>
+        <arrivalTimeEpoch xsi:nil="true"/>
+        <departureTime xsi:nil="true"/>
+        <departureTimeEpoch xsi:nil="true"/>
+    </msgTimes>
+    <HS>
+        <sourceId_00e>0244399547</sourceId_00e>
+        <sourceTime_00e1>02_44_39</sourceTime_00e1>
+        <sourceSeqNo_00e2>9547</sourceSeqNo_00e2>
+        <operationalNativeStatus_140a>ON2</operationalNativeStatus_140a>
+        <plannedShutdownStatus_140b>PSN</plannedShutdownStatus_140b>
+        <switchOverStatus_140c>SSN</switchOverStatus_140c>
+        <meteringStatus_140d>DOF</meteringStatus_140d>
+        <RVSMStatus_140e>ON</RVSMStatus_140e>
+        <systemTypeId_168a>ERAM</systemTypeId_168a>
+        <CMSVersionNo_169a>G110</CMSVersionNo_169a>
+        <CMSReleaseInformation_169b>J467AB26</CMSReleaseInformation_169b>
+    </HS>
+</FDPSMsg>

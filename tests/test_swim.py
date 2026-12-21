@@ -264,13 +264,16 @@ for line in read("tbfm.xml").splitlines()[1:]:
     frm = swim.re.search(r'dap="(\w+)"', body)
     m.tbfm(body, {"DATA_CAT": cat, "DATA_GROUP": grp, "ARTCC": "ZFW", "DEST_APT": "K" + to.group(1) if to else "DEST_APT",
                   "DEPART_APT": "K" + frm.group(1) if frm else "DEPART_APT"})
+# an adjacent centre metering it to a point of its own does not replace the arrival centre's meter fix
+m.tbfm(read("tbfm.xml").splitlines()[2].split("|", 1)[1].replace("TMA.ZFW", "TMA.ZKC").replace("<mfx>BOOVE</mfx>", "<mfx>ZKC_MP</mfx>").replace("<rwy>17C</rwy>", "<rwy/>"),
+       {"DATA_CAT": "air", "DATA_GROUP": "mrp", "DEST_APT": "KDFW", "DEPART_APT": "KMIA"})
 mj = m.meter_snapshot()
 assert [f[0] for f in mj["flights"]] == ["AAL1793"], ("DFW kept, HOU far, ENY3378 deleted", mj["flights"])
 f = mj["flights"][0]
 assert f[1:7] == ["KMIA", "KDFW", "B738", "BOOVE", "BOOVE_GATE", "17C"], f
 assert f[7] == T("2026-12-19T07:14:30") and f[8] == T("2026-12-19T07:10:00"), ("STA and ETA at the meter fix", f)
 assert f[9] == T("2026-12-19T07:26:30") and f[10] == T("2026-12-19T07:22:00"), ("at the runway, the ETA from an amendment", f)
-assert f[11] == 270 and f[12] == "F" and f[13] == ["ZFW"], ("4 1/2 min of delay at the meter fix, frozen", f)
+assert f[11] == 270 and f[12] == "F" and f[13] == ["ZFW", "ZKC"], ("4 1/2 min of delay at the meter fix, frozen", f)
 a = mj["airports"]
 assert set(a) == {"KDFW"}, ("SLC is far", a)
 assert a["KDFW"] == {"tra": "D10", "cfg": "SOUTH_17C_17L", "aar": 96, "tar": 110, "rwy": {"17C": 36}, "fix": {"BOOVE": 24},
@@ -278,6 +281,84 @@ assert a["KDFW"] == {"tra": "D10", "cfg": "SOUTH_17C_17L", "aar": 96, "tar": 110
 assert m.skipped.get("TBFM") == 1 and m.kinds["TBFM"]["air-sta-NEW"] == 3, (m.skipped, m.kinds)
 swim.time.time = lambda: T("2026-12-19T08:00:00")
 assert not m.meter_snapshot()["flights"], "gone half an hour after its times"
+swim.time.time = lambda: T("2026-12-19T07:00:00")
+
+# nas.py: TFDM, the other TFMS flow messages, SFDPS airspace and status, TAIS status (tests/swim/nas/, real
+# messages trimmed). Which airports count as near is set here, so one receiver covers them all.
+import ast
+NAS = os.path.join(HERE, "swim", "nas")
+def nas_msg(name):
+    b = open(os.path.join(NAS, name), encoding="utf-8").read()
+    m = swim.re.match(r"<!-- (\{.*?\}) -->\s*", b, swim.re.S)
+    return (b[m.end():], ast.literal_eval(m.group(1))) if m else (b, {})
+n = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+NEAR = {"KAUS", "KMIA", "KFLL", "KLGA", "KSJC", "KRDU", "KRSW", "KSEA", "KMBS", "KIAH"}
+n.near_airport = lambda ap: ap in NEAR
+swim.time.time = lambda: T("2026-12-20T23:00:00")
+for f in ("tfdm_FlightAdd.xml", "tfdm_FlightUpdate.xml", "tfdm_FlightDelay.xml", "tfdm_AirportInformation.xml",
+          "tfdm_AirportInformation_fll.xml", "tfdm_AirportInformation_demand.xml", "tfdm_TMR.xml"):
+    n.tfdm(*nas_msg(f))
+b, pr = nas_msg("tfdm_FlightDelete.xml")
+n.tfdm(b, dict(pr, MESSAGE_TYPE="FlightAdd"))
+assert "DAL716" in [f[0] for f in n.nas_snapshot()["tfdm"]["flights"]], "added"
+n.tfdm(b, pr)
+n.tfdm(b, dict(pr, AERODROME="KDEN"))
+j = n.nas_snapshot()
+fl = {f[0]: f for f in j["tfdm"]["flights"]}
+assert sorted(fl) == ["AAL339", "EJA972", "SWA3298"], ("DAL716 deleted", sorted(fl))
+assert fl["SWA3298"][1:6] == ["KAUS", "A", "KONT", "KAUS", "EN_ROUTE"] and fl["SWA3298"][7] == T("2026-12-20T23:30:00"), fl["SWA3298"]
+assert fl["SWA3298"][9] == 780 and fl["SWA3298"][11:13] == ["18L", "DILLO"], ("taxi in 13 min, runway, arrival fix", fl["SWA3298"])
+assert fl["AAL339"][2] == "D" and fl["AAL339"][7] == T("2026-12-21T22:02:00") and fl["AAL339"][9:11] == [25320, 24240], fl["AAL339"]
+assert fl["EJA972"][13:16] == [960, "VOL:VOLUME", "MIT"], ("16 min of delay for miles in trail", fl["EJA972"])
+assert n.skipped["TFDM"] == 1, "far away: not parsed"
+sj = j["tfdm"]["airports"]["KSJC"]
+assert (sj["cfg"], sj["aar"], sj["adr"], sj["arr_rwy"]) == ("30s", 52, 40, {"30L": 32, "30R": 32}), sj
+assert sj["closures"] == [["RS_D", "ACTIVATED", T("2026-02-22T19:46:23"), 0, "taxiway", ["Taxiway_V"]]], sj["closures"]
+assert (j["tfdm"]["airports"]["KFLL"]["cfg"], j["tfdm"]["airports"]["KFLL"]["dep_rwy"]) == ("EAST_BY_DTA", {"10R": 50, "10L": 50}), j["tfdm"]["airports"]["KFLL"]
+swim.time.time = lambda: T("2026-12-21T04:40:00")
+rs = n.nas_snapshot()["tfdm"]["airports"]["KRSW"]
+assert rs["demand"] == [[T("2026-12-21T04:30:00"), T("2026-12-21T04:45:00"), 2, 0], [T("2026-12-21T04:45:00"), T("2026-12-21T05:00:00"), 3, 0]], rs
+assert rs["gridlock"] == "NO_PREDICTED_GRIDLOCK", rs
+swim.time.time = lambda: T("2026-12-20T23:00:00")
+assert [t["type"] for t in j["tfdm"]["restrictions"]["KRDU"]] == ["APREQ", "SWAP", "GDP"], j["tfdm"]["restrictions"]
+
+swim.time.time = lambda: T("2026-12-20T12:30:00")
+n.flights["AAL2760"] = {"cs": "AAL2760"}
+for f in sorted(os.listdir(NAS)):
+    if f.startswith("tfms_"):
+        n.tfms(*nas_msg(f))
+fw = n.nas_snapshot()["flow"]
+assert fw["deicing"] == {"MBS": ["2", T("2026-12-20T12:05:00"), ""]}, fw["deicing"]
+r = fw["restrictions"][0]
+assert (r["airports"], r["value"], r["cat"], r["near"]) == ("FLL", 15, "MIT", True), r
+assert fw["advisories"][0]["title"].startswith("ATCSCC ADVZY 020") and not fw["advisories"][0]["near"], fw["advisories"]
+assert fw["reroutes"][0]["name"] == "FCA025:ZNY_TO_TNCM_TQPF" and ["UNKN", "TQPF", "OPAUL L461 TRNKY"] in fw["reroutes"][0]["routes"], fw["reroutes"]
+assert [(a["name"], a["airports"]) for a in fw["areas"]] == [("0_MCO", ["MCO"])], ("the AFP was purged", fw["areas"])
+g = fw["programs"][0]
+assert (g["kind"], g["element"], g["rates"][1]) == ("GDP", "SFO", [9, 9, 9, 9]), g
+assert [s[1] for s in fw["slots"]] == ["QXE2284", "QXE2247", "SKW3779"] and fw["slots"][0][4] == T("2026-12-20T22:46:00"), fw["slots"]
+assert list(fw["captured"]) == ["THY6088"] and list(fw["captured"]["THY6088"]) == ["CZY_AVOIDANCE"], fw["captured"]
+assert fw["amendments"]["AAL2760"]["status"] == "DROP", fw["amendments"]
+assert [x[:2] for x in fw["rapt"]] == [["PCT", "JERES-J220"], ["PCT", "JERES-J220-J49"]], fw["rapt"]
+st = n.nas_snapshot()["status"]
+assert len(st["tfms"]) == 6 and st["tfms"][0][:5] == ["AIM", "---", "---", "IN", "ENABLED"], st["tfms"]
+
+n.fdps(*(lambda b, p: (b, dict(p, FDPS_DataType="AirspaceAIXM", ARTCC="ZLA")))(*nas_msg("fdps_AirspaceAIXM.xml")))
+n.fdps(*(lambda b, p: (b, dict(p, FDPS_DataType="AirspaceAIXM", ARTCC="ZFW")))(*nas_msg("fdps_AirspaceAIXM_sectors.xml")))
+n.fdps(nas_msg("fdps_ERGMP.xml")[0], {"FDPS_DataType": "ERGMP"})
+n.fdps(nas_msg("fdps_STATUS.xml")[0], {"FDPS_DataType": "STATUS"})
+n.tais_state(nas_msg("stdds_TAIS_ST.xml")[0], "CLT")
+j = n.nas_snapshot()
+assert j["airspace"]["routes"] == {"ZLA": {"LAX19": "OPEN", "LAX77": "OPEN"}}, j["airspace"]["routes"]
+assert j["airspace"]["sectors"]["ZFW"]["17"][:3] == ["1701", "1901", "1910"], j["airspace"]["sectors"]
+assert j["status"]["hosts"]["ZJX"]["metering"] == "DOF" and j["status"]["hosts"]["ZJX"]["rvsm"] == "ON", j["status"]["hosts"]
+assert j["status"]["fdps"] == [["ZAU", "HADDS Status", "connected", T("2026-12-21T04:34:34"), 82]], j["status"]["fdps"]
+assert j["status"]["tais"] == {"CLT": ["normal", "0"]}, j["status"]["tais"]
+NEAR.add("KMSP")
+assert n.holdbar(open(os.path.join(NAS, "smes_holdbar.xml"), encoding="utf-8").read())
+assert not n.holdbar(open(os.path.join(NAS, "smes_holdbar.xml"), encoding="utf-8").read().replace("KMSP", "KSFO")), "far away"
+assert n.nas_snapshot()["holdbars"] == {"KMSP": {"1": [0, 1, 2, 3, 4, 5, 6, 7, 89]}}, n.nas_snapshot()["holdbars"]
+assert swim.nas.duration("PT1H30M15S") == 5415 and swim.nas.duration("") is None
 swim.time.time = lambda: T("2026-12-19T07:00:00")
 
 # TFDM and TBFM: counted by kind, examples kept

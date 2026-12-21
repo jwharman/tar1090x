@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?><ds:tfmDataService xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ds="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:fcm="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:nxce="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:fce="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:frt="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:fi="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:fm2="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xsi:schemaLocation="urn:us:gov:dot:faa:atm:tfm:tfmdataservice TFMData_Service.xsd"><ds:fiOutput><fi:fiMessage refresh="RFRS" sensitivity="A" sourceFacility="DCC" sourceTimeStamp="2026-12-21T00:49:26Z" visDomain="PUBLIC" destinationCodes="ALL" msgType="REROUTE"><fi:reroute><fm2:rerouteGeneralData><fcm:rerouteId>rr.dccops.lxstn19.20261220215805</fcm:rerouteId><fcm:rerouteName>FCA025:ZNY_TO_TNCM_TQPF</fcm:rerouteName><fcm:rerouteStatus>ACTIVE</fcm:rerouteStatus><fcm:tmiId>RRDCC519</fcm:tmiId><fcm:tmiStatus>UPDATED</fcm:tmiStatus><fcm:rerouteDataDomain>PUBLIC</fcm:rerouteDataDomain><fcm:lastUpdateDateTime>2026-12-21T00:49:26Z</fcm:lastUpdateDateTime><fcm:originalCreateTime>2026-12-20T21:58:05Z</fcm:originalCreateTime><fcm:site>dccops</fcm:site><fcm:rerouteWorkstationId>lxstn21</fcm:rerouteWorkstationId><fcm:rerouteAirborne>ALL_FLIGHTS</fcm:rerouteAirborne><fcm:applyProtectedSegments>true</fcm:applyProtectedSegments><fcm:protectedSegment>OPAUL L461 TRNKY KEEKA L459 ODUCA SLUGO </fcm:protectedSegment><fcm:monitorReroute>true</fcm:monitorReroute><fcm:drawFixes>0</fcm:drawFixes><fcm:drawNavaids>0</fcm:drawNavaids><fcm:drawRerouteLabel>0</fcm:drawRerouteLabel><fcm:drawRerouteByDefault>0</fcm:drawRerouteByDefault><fcm:colorId>21</fcm:colorId><fcm:rerouteTimeType>FCA</fcm:rerouteTimeType><fcm:rerouteStartTime>2026-12-21T14:00:00Z</fcm:rerouteStartTime><fcm:rerouteEndTime>2026-12-21T22:00:00Z</fcm:rerouteEndTime><fcm:fcaName>FCA025</fcm:fcaName><fcm:fcaStartTime>2026-12-21T14:00:00Z</fcm:fcaStartTime><fcm:fcaEndTime>2026-12-21T22:00:00Z</fcm:fcaEndTime></fm2:rerouteGeneralData><fm2:rerouteRouteData><fm2:rerouteSegmentData><fcm:includeSeg>INCLUDE</fcm:includeSeg><fcm:validSegment>true</fcm:validSegment><fcm:originList><fce:airport>UNKN</fce:airport><fce:center>ZSU</fce:center></fcm:originList><fcm:destinList><fce:airport>TQPF</fce:airport><fce:center>ZSU</fce:center></fcm:destinList><fcm:fullRouteIndicator>FULL</fcm:fullRouteIndicator><fcm:routeSegment>OPAUL L461 TRNKY</fcm:routeSegment><fcm:waypoint>OPAUL</fcm:waypoint><fcm:waypoint>YIYYO</fcm:waypoint><fcm:waypoint>TRNKY</fcm:waypoint><fcm:routeType>NONE</fcm:routeType><fcm:segmentSourcename>ZNY TO TNCM TQPF</fcm:segmentSourcename><fcm:segmentId>O40</fcm:segmentId><fcm:routeSegFilterConditions><fcm:lowFltLevelFilter>0</fcm:lowFltLevelFilter><fcm:highFltLevelFilter>600</fcm:highFltLevelFilter><fcm:aircraftCategoryFilter><fcm:category>JET</fcm:category></fcm:aircraftCategoryFilter><fcm:userCatFilter><fcm:userCategory>GENERAL_AVIATION</fcm:userCategory><fcm:userCategory>AIR_TAXI</fcm:userCategory><fcm:userCategory>CARGO</fcm:userCategory><fcm:userCategory>COMMERCIAL</fcm:userCategory></fcm:userCatFilter><fcm:rvsmFilter>ALL</fcm:rvsmFilter></fcm:routeSegFilterConditions></fm2:rerouteSegmentData><fm2:rerouteSegmentData><fcm:includeSeg>INCLUDE</fcm:includeSeg><fcm:validSegment>true</fcm:validSegment><fcm:originList><fce:airport>UNKN</fce:airport><fce:center>ZSU</fce:center></fcm:originList><fcm:destinList><fce:airport>TNCM</fce:airport><fce:center>ZSU</fce:center></fcm:destinList><fcm:fullRouteIndicator>FULL</fcm:fullRouteIndicator><fcm:routeSegment>KEEKA L459 ODUCA SLUGO</fcm:routeSegment><fcm:waypoint>KEEKA</fcm:waypoint><fcm:waypoint>ODUCA</fcm:waypoint><fcm:waypoint>SLUGO</fcm:waypoint><fcm:routeType>NONE</fcm:routeType><fcm:segmentSourcename>ZNY TO TNCM TQPF</fcm:segmentSourcename><fcm:segmentId>O41</fcm:segmentId><fcm:routeSegFilterConditions><fcm:lowFltLevelFilter>0</fcm:lowFltLevelFilter><fcm:highFltLevelFilter>600</fcm:highFltLevelFilter><fcm:aircraftCategoryFilter><fcm:category>JET</fcm:category></fcm:aircraftCategoryFilter><fcm:userCatFilter><fcm:userCategory>GENERAL_AVIATION</fcm:userCategory><fcm:userCategory>AIR_TAXI</fcm:userCategory><fcm:userCategory>CARGO</fcm:userCategory><fcm:userCategory>COMMERCIAL</fcm:userCategory></fcm:userCatFilter><fcm:rvsmFilter>ALL</fcm:rvsmFilter></fcm:routeSegFilterConditions></fm2:rerouteSegmentData></fm2:rerouteRouteData><fm2:rerouteAdvisoryList><fcm:tmiId>RRDCC519</fcm:tmiId><fcm:advisoryNumber>020</fcm:advisoryNumber><fcm:advisoryDate>2026-12-20</fcm:advisoryDate><fcm:advisoryMsgType>ADVISORY</fcm:advisoryMsgType><fcm:advisoryCategory>FCA</fcm:advisoryCategory><fcm:advisoryAction>RQD</fcm:advisoryAction><fcm:constrainedArea>ZSU</fcm:constrainedArea><fcm:reason>VOLUME</fcm:reason><fcm:includeTraffic>UNKN DEPARTURES TO TNCM/TQPF</fcm:includeTraffic><fcm:facilitiesIncludedList><fce:facilityId>ZSU</fce:facilityId><fce:facilityId>ZWY</fce:facilityId><fce:facilityId>ZNY</fce:facilityId><fce:facilityId>ZBW</fce:facilityId><fce:facilityId>CZU</fce:facilityId><fce:facilityId>CZY</fce:facilityId></fcm:facilitiesIncludedList><fcm:advisoryValidPeriod><fce:startTime>2026-12-21T14:00:00Z</fce:startTime><fce:endTime>2026-12-21T22:00:00Z</fce:endTime></fcm:advisoryValidPeriod><fcm:probabilityOfExtension>LOW</fcm:probabilityOfExtension><fcm:remarks>ATCSCC ADVZY 020 DCC 12/21/26 FCA RQD
+NAME: FCA025:ZNY_TO_TNCM_TQPF
+CONSTRAINED AREA: ZSU
+REASON: VOLUME
+INCLUDE TRAFFIC: UNKN DEPARTURES TO TNCM/TQPF
+FACILITIES INCLUDED: ZSU/ZWY/ZNY/ZBW/CZU/CZY
+FLIGHT STATUS: ALL_FLIGHTS
+VALID: FCA ENTRY TIME FROM 211400 TO 212200
+PROBABILITY OF EXTENSION: LOW
+REMARKS: SEE DYNAMIC LIST FOR UPDATES.
+ASSOCIATED RESTRICTIONS: 
+MODIFICATIONS: 
+ROUTES:
+ORIG                DEST                 ROUTE
+----                ----                 -----
+UNKN                TQPF                 &gt;OPAUL L461 TRNKY&lt;         
+UNKN                TNCM                 &gt;KEEKA L459 ODUCA SLUGO&lt;   
+TMI ID: RRDCC519
+210049-212200</fcm:remarks><fcm:advisoryText>ATCSCC ADVZY 020 DCC 12/21/26 FCA RQD
+NAME: FCA025:ZNY_TO_TNCM_TQPF
+CONSTRAINED AREA: ZSU
+REASON: VOLUME
+INCLUDE TRAFFIC: UNKN DEPARTURES TO TNCM/TQPF
+FACILITIES INCLUDED: ZSU/ZWY/ZNY/ZBW/CZU/CZY
+FLIGHT STATUS: ALL_FLIGHTS
+VALID: FCA ENTRY TIME FROM 211400 TO 212200
+PROBABILITY OF EXTENSION: LOW
+REMARKS: SEE DYNAMIC LIST FOR UPDATES.
+ASSOCIATED RESTRICTIONS: 
+MODIFICATIONS: 
+ROUTES:
+ORIG                DEST                 ROUTE
+----                ----                 -----
+UNKN                TQPF                 &gt;OPAUL L461 TRNKY&lt;         
+UNKN                TNCM                 &gt;KEEKA L459 ODUCA SLUGO&lt;   
+TMI ID: RRDCC519
+210049-212200</fcm:advisoryText></fm2:rerouteAdvisoryList></fi:reroute></fi:fiMessage></ds:fiOutput></ds:tfmDataService>

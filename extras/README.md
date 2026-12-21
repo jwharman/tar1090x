@@ -12,6 +12,8 @@ fetches as `extras/<file>`:
 | `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, arrivals and departures the FAA reported, the ATIS and departure clearances on the Airports board (only when SWIM is set up) |
 | `tracks.json` | **FAA SWIM**: approach control radar tracks (STDDS TAIS) and TFMS position reports near the receiver, every 3 s; the map draws the aircraft not heard here (only when SWIM is set up) |
 | `surface.json` | **FAA SWIM**: the aircraft the FAA's surface radar sees at airports near the receiver, every 3 s (only with an STDDS subscription that includes SMES) |
+| `metering.json` | **FAA SWIM**: TBFM metering for flights to and from airports near the receiver (meter fix, runway, ETA and STA, delay) and those airports' metering rates, every 30 s (with a TBFM subscription) |
+| `nas.json` | **FAA SWIM**: TFDM airport and flight data, traffic flow restrictions, advisories, reroutes and programs, en route and approach control status, every 30 s; the sections are described in `nas.py` |
 | `faa.json` | **FAA airport delays and TFRs**: ground stops, ground delay programs and delays on the board and as map badges; temporary flight restrictions drawn on the map (public FAA data, no account) |
 | `routes/<xx>.json` | **Filed route and next fixes**: the FAA's filed route and the fixes ahead with estimated times, in the aircraft's details, and the route drawn on the map for the selected aircraft (only when SWIM is set up) |
 | `history/<xx>.json` | **Seen here**: each aircraft's flights at this receiver over the last 30 days, in its details panel |
@@ -198,11 +200,33 @@ authority for routes and for arrivals and departures:
   `Approach D10  assigned 11,000 ft  scratchpad 17R  IFR`; aircraft the FAA's
   flight plans lack (VFR flights on flight following, say) get their origin
   and destination, and flight plans without an aircraft address get one.
-- **TFDM and TBFM** (Terminal Flight Data Manager; Time-Based Flow
-  Management metering): connected, and their messages counted by kind in
-  the 15-minute log line, with examples kept in
-  `/var/lib/tar1090x-extras/swim-samples/` (`tfdm_*`, `tbfm_*`). Nothing
-  from them is shown yet: their formats are read from those examples first.
+- **Metering** (TBFM): for flights to and from airports within 330 nm, the
+  meter fix, gate, runway and configuration TBFM assigned, the estimated and
+  scheduled times at the meter fix and the runway, the delay between them and
+  whether the schedule is frozen; for those airports, their arrival, runway,
+  meter fix and gate rates, their configuration and which centres are
+  metering to them. Written to `metering.json` every 30 s. Where several
+  centres meter one flight, the one that gives it a runway (the arrival
+  airport's) sets its meter fix.
+- **The tower's flight data** (TFDM), at airports within 330 nm that have it:
+  the airport's configuration and rates, demand in 15-minute bins, predicted
+  gridlock and closed taxiways and runways; each flight's off-block, runway
+  and taxi times, queue wait, runway, fix and departure delay with its cause;
+  and the tower's traffic management restrictions (APREQs, miles in trail,
+  programs that reach it). In `nas.json`.
+- **Traffic flow management** (the rest of TFMS flow data): deicing,
+  restrictions, general advisories, reroutes, flow constrained areas, program
+  parameters (flights, delays, rates of ground stops and delay programs), slot
+  lists, flights caught by a flow constrained area, reroute amendments, route
+  availability (RAPT) and TFMS's service status. Nationwide, with what names
+  an airport within 330 nm marked `near`. In `nas.json`.
+- **En route status** (SFDPS): route segments opened and closed and how
+  sectors are combined (AIXM), each centre's host computer status (metering
+  on or off, RVSM), and the feed's own status. Approach controls' status
+  (STDDS TAIS) and runway safety logic hold bars (STDDS SMES) too. In
+  `nas.json`. A hold bar message is a bit mask of the airport's lit hold
+  bars; which hold bar a bit is, the FAA does not send, so they are kept by
+  number.
 - **Only the receiver's area.** The feeds can send the whole country. A
   message is read only when one of its flights departs from or arrives at an
   airport within 330 nm, is reported within 330 nm (passing over), or is a

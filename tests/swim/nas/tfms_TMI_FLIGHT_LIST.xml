@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?><ns5:tfmDataService xmlns:ns2="urn:us:gov:dot:faa:atm:tfm:flightdatacommonmessages" xmlns:ns4="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:ns3="urn:us:gov:dot:faa:atm:tfm:flightdata" xmlns:ns6="http://www.fixm.aero/tfm/3.1" xmlns:ns5="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:ns8="http://www.faa.aero/nas/3.1" xmlns:ns7="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:ns13="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:ns9="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xmlns:ns12="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:ns11="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:ns10="urn:us:gov:dot:faa:atm:tfm:tfmrequestreplytypes" xmlns:ns16="http://www.fixm.aero/flight/3.0" xmlns:ns15="http://www.fixm.aero/foundation/3.0" xmlns:ns14="http://www.fixm.aero/base/3.0">
+    <ns5:fiOutput>
+        <ns12:fiMessage sensitivity="A" visDomain="SHARED" destinationCodes="ALL" sourceFacility="TFMS" sourceTimeStamp="2026-12-21T04:34:24Z" msgType="TMI_FLIGHT_LIST">
+            <ns12:tmiFlightDataList>
+                <ns12:flightData>
+                    <ns9:flight>
+                        <ns7:aircraftId>THY6088</ns7:aircraftId>
+                        <ns7:gufi>KH056022KN</ns7:gufi>
+                        <ns7:igtd>2026-12-21T02:45:00Z</ns7:igtd>
+                        <ns7:departurePoint>
+                            <ns7:airport>IAH</ns7:airport>
+                        </ns7:departurePoint>
+                        <ns7:arrivalPoint>
+                            <ns7:airport>LTFM</ns7:airport>
+                        </ns7:arrivalPoint>
+                    </ns9:flight>
+                    <ns9:flightReference>147520230</ns9:flightReference>
+                    <ns9:status>ACTIVE</ns9:status>
+                    <ns9:tmiFlightInfoList>
+                        <ns9:tmi updateType="UPDATE" lastUpdateTime="2026-12-20T10:20:36Z">
+                            <ns9:fcaId>fca.zob.lxstn16.20231023094904</ns9:fcaId>
+                        </ns9:tmi>
+                        <ns9:fxaFlightData>
+                            <ns9:fxaFlight>
+                                <ns9:fxaId>
+                                    <ns11:fcaId>fca.zob.lxstn16.20231023094904</ns11:fcaId>
+                                    <ns11:fcaName>CZY_AVOIDANCE</ns11:fcaName>
+                                    <ns11:lastUpdate>2026-12-20T10:20:36Z</ns11:lastUpdate>
+                                </ns9:fxaId>
+                                <ns9:bentryTm>2026-12-21T06:21:30Z</ns9:bentryTm>
+                                <ns9:createTm>2026-12-21T04:34:24Z</ns9:createTm>
+                                <ns9:eentryTm>2026-12-21T05:02:16Z</ns9:eentryTm>
+                                <ns9:entryTm>2026-12-21T06:26:16Z</ns9:entryTm>
+                                <ns9:exitTm>2026-12-21T06:26:16Z</ns9:exitTm>
+                                <ns9:extendedExitTm>2026-12-21T06:26:16Z</ns9:extendedExitTm>
+                                <ns9:ientryTm>2026-12-21T05:02:16Z</ns9:ientryTm>
+                                <ns9:oentryTm>2026-12-21T05:06:30Z</ns9:oentryTm>
+                                <ns9:entryLat>43.6861197</ns9:entryLat>
+                                <ns9:entryLon>-82.1902539</ns9:entryLon>
+                                <ns9:entryHeading>42</ns9:entryHeading>
+                                <ns9:exitInd>No</ns9:exitInd>
+                            </ns9:fxaFlight>
+                        </ns9:fxaFlightData>
+                    </ns9:tmiFlightInfoList>
+                </ns12:flightData>
+            </ns12:tmiFlightDataList>
+        </ns12:fiMessage>
+    </ns5:fiOutput>
+</ns5:tfmDataService>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?><ds:tfmDataService xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ds="urn:us:gov:dot:faa:atm:tfm:tfmdataservice" xmlns:fcm="urn:us:gov:dot:faa:atm:tfm:ficommonmessages" xmlns:nxce="urn:us:gov:dot:faa:atm:tfm:tfmdatacoreelements" xmlns:fce="urn:us:gov:dot:faa:atm:tfm:ficommondatatypes" xmlns:frt="urn:us:gov:dot:faa:atm:tfm:rapttimeline" xmlns:fi="urn:us:gov:dot:faa:atm:tfm:flowinformation" xmlns:fm2="urn:us:gov:dot:faa:atm:tfm:ficommonmessages2" xsi:schemaLocation="urn:us:gov:dot:faa:atm:tfm:tfmdataservice TFMData_Service.xsd"><ds:fiOutput><fi:fiMessage refresh="RFRS" sensitivity="A" destinationCodes="ALL" sourceFacility="DCC" sourceTimeStamp="2026-12-20T12:03:48Z" msgType="RSTR">
+<fi:restrictionMessage>
+   <fcm:eventTime>2026-12-20T12:03:00Z</fcm:eventTime>
+   <fcm:entryTime>2026-12-20T12:03:00Z</fcm:entryTime>
+   <fcm:facility>DCC</fcm:facility>
+   <fcm:action>5</fcm:action>
+   <fcm:restrictionId>17176750</fcm:restrictionId>
+   <fcm:restrictedNasElements>INLAND</fcm:restrictedNasElements>
+   <fcm:startTime>2026-12-20T12:00:00Z</fcm:startTime>
+   <fcm:stopTime>2026-12-20T14:30:00Z</fcm:stopTime>
+   <fcm:airports>FLL</fcm:airports>
+   <fcm:aircraftType>ALL</fcm:aircraftType>
+   <fcm:restrictionType>ENROUTE</fcm:restrictionType>
+   <fcm:restrictionCategory>MIT</fcm:restrictionCategory>
+   <fcm:mitNumber>278529</fcm:mitNumber>
+   <fcm:mitValue>15</fcm:mitValue>
+   <fcm:reasonText>VOL:VOLUME</fcm:reasonText>
+   <fcm:qualifier>NONE</fcm:qualifier>
+   <fcm:passback>N</fcm:passback>
+   <fcm:approvalTime>2026-12-20T12:03:00Z</fcm:approvalTime>
+   <fcm:providerStatus>ZDC/7/£</fcm:providerStatus>
+   <fcm:referenceRestrictionEndTime>2026-12-20T13:00:00Z</fcm:referenceRestrictionEndTime>
+   <fcm:referenceRestrictionId>17176631</fcm:referenceRestrictionId>
+   <fcm:remarks>SEE FEA 1_FLL_INLAND</fcm:remarks>
+</fi:restrictionMessage></fi:fiMessage></ds:fiOutput></ds:tfmDataService>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><ns7:AIXMBasicMessage xmlns:ns7="http://www.aixm.aero/schema/5.1/message" xmlns:ns1="http://www.opengis.net/gml/3.2" xmlns:ns2="http://www.w3.org/1999/xlink" xmlns:ns3="http://www.aixm.aero/schema/5.1" xmlns:ns4="http://www.isotc211.org/2005/gco" xmlns:ns5="http://www.isotc211.org/2005/gmd" xmlns:ns6="http://www.isotc211.org/2005/gts" ns1:id="HR_aixmBasicMessage">
+    <ns1:name>HR_AIXM</ns1:name>
+    <ns1:boundedBy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>
+    <ns7:hasMember>
+        <ns3:RouteSegment ns1:id="HR_routeSegment_0">
+            <ns1:name>LAX19</ns1:name>
+            <ns1:boundedBy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>
+            <ns3:timeSlice>
+                <ns3:RouteSegmentTimeSlice ns1:id="HR_routeSegmentTimeSlice_0">
+                    <ns1:validTime/>
+                    <ns3:interpretation>SNAPSHOT</ns3:interpretation>
+                    <ns3:availability>
+                        <ns3:RouteAvailability ns1:id="HR_routeAvailability_0">
+                            <ns3:status>OPEN</ns3:status>
+                        </ns3:RouteAvailability>
+                    </ns3:availability>
+                </ns3:RouteSegmentTimeSlice>
+            </ns3:timeSlice>
+        </ns3:RouteSegment>
+    </ns7:hasMember>
+    <ns7:hasMember>
+        <ns3:RouteSegment ns1:id="HR_routeSegment_1">
+            <ns1:name>LAX77</ns1:name>
+            <ns1:boundedBy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>
+            <ns3:timeSlice>
+                <ns3:RouteSegmentTimeSlice ns1:id="HR_routeSegmentTimeSlice_1">
+                    <ns1:validTime/>
+                    <ns3:interpretation>SNAPSHOT</ns3:interpretation>
+                    <ns3:availability>
+                        <ns3:RouteAvailability ns1:id="HR_routeAvailability_1">
+                            <ns3:status>OPEN</ns3:status>
+                        </ns3:RouteAvailability>
+                    </ns3:availability>
+                </ns3:RouteSegmentTimeSlice>
+            </ns3:timeSlice>
+        </ns3:RouteSegment>
+    </ns7:hasMember>
+</ns7:AIXMBasicMessage>
