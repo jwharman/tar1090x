@@ -418,7 +418,7 @@ function arrStatus(r, a, g, ap, t) {
         return { text: 'Arrived', cls: 'ok', sub: `${when}${r.rwy ? ' · rwy ' + r.rwy : ''}`, done: 1, past: 1 };
     }
     if (r.ga && t - r.ga < 1200) return { text: 'Go-around', cls: 'ga', sub: `${r.gaRwy ? 'runway ' + r.gaRwy + ' · ' : ''}${hhmm(r.ga)}` };
-    if (r.act && !(a && !g && a.dist > 5 && t - r.act > 300)) return { text: `Landed ${hhmm(r.act)}`, cls: t - r.act < 300 ? 'go' : 'done', sub: r.rwy ? `runway ${r.rwy}` : '', done: t - r.act >= 300, past: 1 };
+    if (r.act && !(a && r.fin && t - r.act > 300)) return { text: `Landed ${hhmm(r.act)}`, cls: t - r.act < 300 ? 'go' : 'done', sub: r.rwy ? `runway ${r.rwy}` : '', done: t - r.act >= 300, past: 1 };
     if (a && r.fin) {
         const sec = r.fin.gs > 40 ? r.fin.d / r.fin.gs * 3600 : 0;
         const sub = `${r.fin.d.toFixed(1)} nm${sec ? ' · ' + mmss(sec) : ''} · ${fmtAlt(a.alt)}`;
