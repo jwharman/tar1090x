@@ -482,7 +482,7 @@ function renderBoards(ap, boards, t) {
     const ah = boards.arrs.map((r, i) => {
         const prevDone = i > 0 && boards.arrs[i - 1].status.past && !r.status.past;
         return `<tr ${rowAttrs(r, t)}${prevDone ? ' style="border-top:2px solid #3a4a6e"' : ''}>${timeCell(r, 'A', t)}${flightCell(r)}${apCell(r.from)}${typeCell(r)}`
-            + `<td class="hide-m ac">${esc((r.fin && r.fin.rwy) || r.rwy || '')}</td>${statusCell(r.status)}</tr>`;
+            + `<td class="hide-m ac">${esc((!r.act && r.fin && r.fin.rwy) || r.rwy || '')}</td>${statusCell(r.status)}</tr>`;
     }).join('') || `<tr class="empty"><td colspan="6">${emptyText('arrivals')}</td></tr>`;
     if (dh !== st.lastDep) { $('#dep-rows').innerHTML = dh; st.lastDep = dh; }
     if (ah !== st.lastArr) { $('#arr-rows').innerHTML = ah; st.lastArr = ah; }
