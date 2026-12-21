@@ -908,6 +908,10 @@ class Extras:
             if self.swim and (t - last_swim >= 30 or once):
                 last_swim = t
                 try:
+                    write_json("metering.json", self.swim.meter_snapshot())
+                except Exception as e:
+                    log("metering.json:", e)
+                try:
                     snap = self.swim.snapshot()
                     off = self.route_offsets()
                     for row in snap["flights"]:   # nm from the filed route's line, -1 when not known

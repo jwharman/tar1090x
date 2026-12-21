@@ -17,9 +17,12 @@ SWIM_<FEED>_URL, _VPN, _USER, _QUEUE and _PASSWORD:
          approach control tracks with their flight data (tracks.json)
   TFMS   flight times, delay programs, runway configurations, and the
          TFMS position reports for flights near the receiver (tracks.json)
-  TFDM   Terminal Flight Data Manager, and
-  TBFM   Time-Based Flow Management (metering): connected and their messages
-         counted, with examples kept in the samples folder; not read yet
+  TBFM   Time-Based Flow Management: the metering times (ETA and STA at the
+         meter fix and the runway), meter fix and runway of flights to and
+         from airports near the receiver, and those airports' metering rates
+         and configuration (metering.json)
+  TFDM   Terminal Flight Data Manager: connected and its messages counted,
+         with examples kept in the samples folder; not read yet
 
 What it holds is saved to a file every few minutes (save, load), so a restart
 keeps the flight plans and the board does not start empty.
@@ -163,6 +166,8 @@ class Swim:
         self.stdds_kinds = {}  # STDDS message kinds not read, counted
         self.aptc = {}        # airport -> {"arr", "dep", "aar", "adr", "wx", "t"}: runways in use and rates (TFMS)
         self.programs = {}    # (airport, "S" | "G") -> ground stop or delay program (TFMS)
+        self.meter = {}       # (gufi, destination) -> a flight TBFM is scheduling: meter fix, runway, ETAs and STAs
+        self.meter_ap = {}    # airport -> its TBFM rates, configuration and which centres meter to it
 
     # ---- what is kept -----------------------------------------------------------------------
     def near(self, lat, lon):
@@ -715,7 +720,7 @@ class Swim:
                     for v in self.tfms_tracks.values() if v["cs"] not in in_tais and not (v["hex"] and v["hex"] in in_tais)]
         return {"t": round(now, 1), "src": "FAA SWIM STDDS TAIS, TFMS", "tais": tais, "tfms": tfms}
 
-    # ---- TFDM and TBFM: counted and examples kept until their formats are known --------------
+    # ---- TFDM, and TBFM's kinds: counted and examples kept ---------------------------------
     def sampled(self, name, body, props):
         """a message from a feed not read yet: counted by kind, and by the airport (TFDM) or centre
         (TBFM) it is from, with a few examples of each kind kept. TFDM names its kind in
@@ -739,6 +744,170 @@ class Swim:
             return
         self.keep_sample(name.lower() + "_" + re.sub(r"[^A-Za-z0-9_.-]", "_", kind)[:60],
                          "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + body)
+
+    # ---- TBFM: time-based metering ------------------------------------------------------------
+    # The points TBFM gives times at, in the order a delay is read from: the meter fix (sfx, the
+    # fix the flight is scheduled at; dfx and mfx usually the same place), the runway, then the
+    # outer meter arcs (oma, ooa, o3a, o4a) further out.
+    TBFM_POINTS = ("sfx", "dfx", "mfx", "rwy", "oma", "ooa", "o3a", "o4a")
+
+    def tbfm(self, body, props):
+        """a TBFM metering message (tbfmmeteringpublication 1.1). One <air> per message is one
+        part of one flight, named by DATA_GROUP: flt (the flight plan; airType DEL when TBFM
+        drops it), mrp (its meter fix, gate, runway and configuration), eta and sta (estimated
+        and scheduled times at those points), sch (whether its schedule is frozen, suspended or
+        set by hand). NEW gives every field; AMD only those that changed, an empty one cleared.
+        <con> messages give an airport's rates and runway configuration, <oth><tmg> which
+        centres are metering to it. Flights to or from airports near the receiver are kept."""
+        self.sampled("TBFM", body, props)   # counted by kind
+        cat, grp = props.get("DATA_CAT", ""), props.get("DATA_GROUP", "")
+        if cat == "air":
+            to, frm = self.ap_id(props.get("DEST_APT", "")), self.ap_id(props.get("DEPART_APT", ""))
+            if not (self.near_airport(to) or self.near_airport(frm)):
+                self.skipped["TBFM"] = self.skipped.get("TBFM", 0) + 1   # most of the country: not parsed
+                return
+        elif cat not in ("con", "oth") or grp not in ("aar", "rar", "mar", "gar", "aac", "tar", "tmg", ""):
+            return   # adaptation (names of fixes and streams), interface status, sync markers
+        root = ET.fromstring(body)
+        src = (root.get("envSrce") or "").split(".")
+        centre = src[1] if len(src) > 2 else props.get("ARTCC", "")
+        now = time.time()
+        with self.lock:
+            for air in root.iter():
+                tag = local(air.tag)
+                if tag == "air":
+                    self.tbfm_air(air, centre, now)
+                elif tag in ("aar", "rar", "mar", "gar", "aac", "tar"):
+                    self.tbfm_rate(tag, air, centre, now)
+                elif tag == "tmg":
+                    self.tbfm_metering(air, centre, now)
+
+    def tbfm_air(self, air, centre, now):
+        to, frm = self.ap_id(air.get("apt", "")), self.ap_id(air.get("dap", ""))
+        key = (air.get("gufi") or air.get("aid", ""), to)
+        if not key[0]:
+            return
+        if air.get("airType") == "DEL":
+            self.meter.pop(key, None)
+            return
+        f = self.meter.get(key)
+        if f is None:
+            f = self.meter[key] = {"cs": "", "from": frm, "to": to, "type": "", "fix": "", "gate": "", "rwy": "",
+                                   "cfg": "", "eta": {}, "sta": {}, "frozen": 0, "sus": 0, "man": 0, "rfz": 0,
+                                   "centres": [], "etd": 0, "std": 0}
+        f["cs"] = air.get("aid") or f["cs"]
+        f["from"] = frm or f["from"]
+        f["seen"] = now
+        if centre and centre not in f["centres"]:
+            f["centres"].append(centre)
+        for part in air:
+            p = local(part.tag)
+            got = {local(c.tag): (c.text or "").strip() for c in part}
+            if p == "flt":
+                if "typ" in got:
+                    f["type"] = got["typ"].split("/")[0]
+                for k in ("etd", "std"):
+                    if k in got:
+                        f[k] = iso_t(got[k])
+            elif p == "mrp":
+                for k, n in (("mfx", "fix"), ("gat", "gate"), ("rwy", "rwy"), ("cfg", "cfg")):
+                    if k in got:
+                        f[n] = got[k]
+            elif p in ("eta", "sta"):
+                # an eta block per meter fix the flight could cross; sta only for the one it is scheduled at
+                times = f[p].setdefault(got.get("mfx", "") or f["fix"], {})
+                for k, v in got.items():
+                    if k.startswith(p + "_"):
+                        if v:
+                            times[k[4:]] = iso_t(v)
+                        else:
+                            times.pop(k[4:], None)
+                if p == "sta" and got.get("mfx"):
+                    f["fix"] = f["fix"] or got["mfx"]
+            elif p == "sch":
+                for k, n in (("sfz", "frozen"), ("sus", "sus"), ("man", "man"), ("rfz", "rfz")):
+                    if k in got:
+                        f[n] = 1 if got[k] == "YES" else 0
+
+    def tbfm_rate(self, tag, el, centre, now):
+        """an airport's rate (aar: arrivals, rar: a runway's, mar: a meter fix's, gar: a gate's,
+        in aircraft an hour) or its configuration (aac); tar is the whole system's rate"""
+        got = {local(c.tag): (c.text or "").strip() for c in el}
+        tra = got.get("tra", "")
+        aps = [self.ap_id(got["apt"])] if got.get("apt") else [ap for ap, a in self.meter_ap.items() if a["tra"] == tra]
+        for ap in aps:
+            if not self.near_airport(ap):
+                continue
+            a = self.meter_ap.setdefault(ap, {"tra": tra, "cfg": "", "aar": None, "tar": None, "rwy": {}, "fix": {}, "gate": {},
+                                              "metering": {}, "t": 0})
+            a["tra"], a["t"] = tra or a["tra"], now
+            try:
+                rate = int(float(got.get("rat", "")))
+            except ValueError:
+                rate = None
+            if rate is not None and rate >= 900:   # 3600 when none is set: no airport takes 900 an hour
+                rate = None
+            if tag == "aac":
+                a["cfg"] = got.get("cfg", a["cfg"])
+            elif tag in ("aar", "tar"):
+                a[tag] = rate
+            else:
+                name = got.get({"rar": "rwy", "mar": "mfx", "gar": "gat"}[tag], "")
+                d = a[{"rar": "rwy", "mar": "fix", "gar": "gate"}[tag]]
+                if name and rate is None:
+                    d.pop(name, None)
+                elif name:
+                    d[name] = rate
+
+    def tbfm_metering(self, el, centre, now):
+        """which centres are metering flights to an airport (mas YES) and which are not"""
+        tra = text(el, "tra")
+        for tms in el.iter():
+            if local(tms.tag) != "tms":
+                continue
+            got = {local(c.tag): (c.text or "").strip() for c in tms}
+            ap = self.ap_id(got.get("apt", ""))
+            if not ap or not self.near_airport(ap):
+                continue
+            a = self.meter_ap.setdefault(ap, {"tra": tra, "cfg": "", "aar": None, "tar": None, "rwy": {}, "fix": {}, "gate": {},
+                                              "metering": {}, "t": 0})
+            a["tra"], a["t"] = tra or a["tra"], now
+            if got.get("ctr"):
+                a["metering"][got["ctr"]] = 1 if got.get("mas") == "YES" else 0
+
+    def meter_snapshot(self):
+        """metering.json: {"t", "src", "flights": [[callsign, from, to, type, meter fix, gate, runway,
+        STA at the meter fix, ETA there, STA at the runway, ETA there, delay s (STA - ETA, at the
+        first point with both), flags (F frozen, S suspended, M set by hand, R runway frozen),
+        centres]], "airports": {"KDFW": {"tra", "cfg", "aar", "tar", "rwy": {runway: rate},
+        "fix": {meter fix: rate}, "gate": {gate: rate}, "metering": [centres metering now]}}}.
+        Times are unix seconds, 0 when TBFM has none; a rate is aircraft an hour, null when none is set."""
+        now, flights, airports = time.time(), [], {}
+        with self.lock:
+            for k in [k for k, f in self.meter.items() if now - f["seen"] > 2 * 3600
+                      or max(list(f["sta"].get(f["fix"], {}).values()) + list(f["eta"].get(f["fix"], {}).values()), default=now) < now - 1800]:
+                del self.meter[k]
+            for k in [k for k, a in self.meter_ap.items() if now - a["t"] > 12 * 3600]:
+                del self.meter_ap[k]
+            for f in sorted(self.meter.values(), key=lambda f: (f["to"], f["cs"])):
+                sta = f["sta"].get(f["fix"]) or (next(iter(f["sta"].values())) if len(f["sta"]) == 1 else {})
+                eta = f["eta"].get(f["fix"]) or (next(iter(f["eta"].values())) if len(f["eta"]) == 1 else {})
+                if not sta and not eta:
+                    continue
+                at_fix = lambda d: d.get("sfx") or d.get("dfx") or d.get("mfx") or 0
+                delay = None
+                for p in self.TBFM_POINTS:
+                    if sta.get(p) and eta.get(p):
+                        delay = round(sta[p] - eta[p])
+                        break
+                flags = "".join(c for c, n in (("F", "frozen"), ("S", "sus"), ("M", "man"), ("R", "rfz")) if f[n])
+                flights.append([f["cs"], f["from"], f["to"], f["type"], f["fix"], f["gate"], f["rwy"],
+                                round(at_fix(sta)), round(at_fix(eta)), round(sta.get("rwy", 0)), round(eta.get("rwy", 0)),
+                                delay, flags, f["centres"]])
+            for ap, a in self.meter_ap.items():
+                airports[ap] = {"tra": a["tra"], "cfg": a["cfg"], "aar": a["aar"], "tar": a["tar"], "rwy": a["rwy"],
+                                "fix": a["fix"], "gate": a["gate"], "metering": sorted(c for c, on in a["metering"].items() if on)}
+        return {"t": round(now), "src": "FAA SWIM TBFM", "flights": flights, "airports": airports}
 
     # ---- STDDS -------------------------------------------------------------------------------
     def stdds(self, body, props):
@@ -930,7 +1099,7 @@ class Swim:
         from solace.messaging.config.transport_security_strategy import TLS
         from solace.messaging.messaging_service import MessagingService
         from solace.messaging.resources.queue import Queue
-        handler = {"FDPS": self.fdps, "STDDS": self.stdds, "TFMS": self.tfms}.get(name) or (lambda b, p: self.sampled(name, b, p))
+        handler = {"FDPS": self.fdps, "STDDS": self.stdds, "TFMS": self.tfms, "TBFM": self.tbfm}.get(name) or (lambda b, p: self.sampled(name, b, p))
         while True:
             s = feed_settings(name)
             svc = rx = None

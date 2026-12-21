@@ -253,6 +253,33 @@ x.tais_tracks = w.tais_tracks
 assert not x.tracks_snapshot()["tfms"], "a flight the approach control has is left out of tfms"
 swim.time.time = lambda: T("2026-12-19T07:00:00")
 
+# TBFM metering: a flight to DFW with its meter fix, runway, ETAs and STAs and a frozen schedule;
+# far airports (HOU) not kept; a flight TBFM deletes goes; DFW's rates, configuration and which
+# centres meter to it; a rate of 3600 (none set) and an airport far away (SLC) left out
+m = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+for line in read("tbfm.xml").splitlines()[1:]:
+    kind, body = line.split("|", 1)
+    cat, grp = kind.split()
+    to = swim.re.search(r'apt="(\w+)"', body)
+    frm = swim.re.search(r'dap="(\w+)"', body)
+    m.tbfm(body, {"DATA_CAT": cat, "DATA_GROUP": grp, "ARTCC": "ZFW", "DEST_APT": "K" + to.group(1) if to else "DEST_APT",
+                  "DEPART_APT": "K" + frm.group(1) if frm else "DEPART_APT"})
+mj = m.meter_snapshot()
+assert [f[0] for f in mj["flights"]] == ["AAL1793"], ("DFW kept, HOU far, ENY3378 deleted", mj["flights"])
+f = mj["flights"][0]
+assert f[1:7] == ["KMIA", "KDFW", "B738", "BOOVE", "BOOVE_GATE", "17C"], f
+assert f[7] == T("2026-12-19T07:14:30") and f[8] == T("2026-12-19T07:10:00"), ("STA and ETA at the meter fix", f)
+assert f[9] == T("2026-12-19T07:26:30") and f[10] == T("2026-12-19T07:22:00"), ("at the runway, the ETA from an amendment", f)
+assert f[11] == 270 and f[12] == "F" and f[13] == ["ZFW"], ("4 1/2 min of delay at the meter fix, frozen", f)
+a = mj["airports"]
+assert set(a) == {"KDFW"}, ("SLC is far", a)
+assert a["KDFW"] == {"tra": "D10", "cfg": "SOUTH_17C_17L", "aar": 96, "tar": 110, "rwy": {"17C": 36}, "fix": {"BOOVE": 24},
+                     "gate": {}, "metering": ["ZFW", "ZHU"]}, a["KDFW"]
+assert m.skipped.get("TBFM") == 1 and m.kinds["TBFM"]["air-sta-NEW"] == 3, (m.skipped, m.kinds)
+swim.time.time = lambda: T("2026-12-19T08:00:00")
+assert not m.meter_snapshot()["flights"], "gone half an hour after its times"
+swim.time.time = lambda: T("2026-12-19T07:00:00")
+
 # TFDM and TBFM: counted by kind, examples kept
 import tempfile
 z = swim.Swim(aps, lambda: (35.4, -97.6), logs.append, samples=tempfile.mkdtemp())
