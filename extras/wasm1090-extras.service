@@ -1,5 +1,5 @@
 [Unit]
-Description=tar1090x extras for the WebAssembly plotter: range by altitude, seen today, alerts, aggregator comparison, FAA SWIM
+Description=wasm1090-extras for the WebAssembly plotter: range by altitude, seen today, alerts, aggregator comparison, FAA SWIM
 After=network-online.target readsb.service
 Wants=network-online.target
 

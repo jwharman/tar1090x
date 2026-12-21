@@ -66,6 +66,8 @@ OUT = env("EXTRAS_OUT", "/run/wasm1090-extras")
 STATE = env("EXTRAS_STATE", "/var/lib/wasm1090-extras")
 DB = env("EXTRAS_DB", "auto")
 HTML = env("EXTRAS_HTML", "/usr/local/share/tar1090/html")
+if "EXTRAS_HTML" not in os.environ and not os.path.isdir(HTML) and os.path.isdir(HTML + "-webroot"):
+    HTML += "-webroot"  # the map is the webroot instance, served at the site root
 RANGE_DAYS = int(env("EXTRAS_RANGE_DAYS", "7") or 7)
 
 ALERT_EMERGENCY = env("ALERT_EMERGENCY", "1") == "1"

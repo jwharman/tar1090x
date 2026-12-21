@@ -85,7 +85,7 @@ because it can hold an SMTP password.
 | --- | --- | --- |
 | `EXTRAS_AIRCRAFT` | `/run/readsb/aircraft.json` | readsb's aircraft file |
 | `EXTRAS_RECEIVER` | `/run/readsb/receiver.json` | the receiver position (for range and the comparison) |
-| `EXTRAS_HTML` | `/usr/local/share/tar1090/html` | where the newest `db-*` aircraft database folder is found |
+| `EXTRAS_HTML` | `/usr/local/share/tar1090/html` (`html-webroot` when only that exists) | where the newest `db-*` aircraft database folder is found |
 | `EXTRAS_RANGE_DAYS` | `7` | days of range history |
 | `ALERT_EMERGENCY` | `1` | alert on squawks 7500, 7600, 7700 and readsb's emergency field |
 | `ALERT_DIVERT` | `1` | alert when the FAA gives a flight in the air a new destination (needs FAA SWIM) |
