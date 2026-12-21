@@ -355,7 +355,7 @@ static void draw_seen(double now) {
     sb_t *p = SN();
     sb_i(p, seen_total); sb_s(p, " aircraft ");
     if (seen_state == 2) { sb_s(p, "since midnight"); if (seen_day[0]) { sb_s(p, " ("); sb_s(p, seen_day); sb_c(p, ')'); } }
-    else sb_s(p, "in this visit (the tar1090x-extras service counts the whole day)");
+    else sb_s(p, "in this visit (the wasm1090-extras service counts the whole day)");
     for (int pass = 0; pass < 2; pass++) {
         int n = pass ? seen_ops_n : seen_types_n;
         if (!n) continue;

@@ -244,7 +244,7 @@ static void draw_obstacles(void) {
 /* ---- range by altitude band ------------------------------------------------------- */
 /* The furthest position in each 2-degree direction for aircraft below 10,000 ft,
  * from 10,000 to 25,000 ft and above: from the server's extras/range.json
- * (seven days, tar1090x-extras) when it is there, else from the positions this
+ * (seven days, wasm1090-extras) when it is there, else from the positions this
  * page holds (replay.h). */
 #define BAND_BINS 180
 static float band_lat[3][BAND_BINS], band_lon[3][BAND_BINS], band_nm[3][BAND_BINS];

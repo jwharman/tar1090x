@@ -307,7 +307,7 @@ KOKC", and the choice is saved; unpinning the airport turns it off. While the bo
 digit keys type into this search instead of acting as shortcuts (use the
 Airports button or Esc to close it).
 
-With FAA SWIM set up in tar1090x-extras (extras/README.md), the board also
+With FAA SWIM set up in wasm1090-extras (extras/README.md), the board also
 shows the landings and take-offs the FAA reported, marked **FAA** with the
 FAA's time and runway, including ones this receiver did not hear. When the FAA
 and the page saw the same movement, they make one row and the FAA's runway
@@ -481,7 +481,7 @@ Two kinds get a ring around the icon instead of a star:
   hold turns 360 degrees every 4 to 6 minutes; vectors onto an approach turn
   less, and S-turns cancel out. It is worked out from live positions, so it
   shows after 3 minutes of circling and not during replay.
-- **Diverting** (orange): with FAA SWIM in tar1090x-extras, the FAA gave the
+- **Diverting** (orange): with FAA SWIM in wasm1090-extras, the FAA gave the
   flight a new destination while it was in the air.
 - **Inside a TFR** (red), or **heading into a TFR** within 2 minutes at its
   track and speed (dashed red): with the extras service's FAA data, the
@@ -726,7 +726,7 @@ as ICAO codes, for example `KOKC - KDFW`. Set `routeApiUrl = ""` in `config.js`
 to disable lookups for everyone. The service decides whether to answer; when it
 refuses, the Route column stays empty and nothing else changes.
 
-With FAA SWIM set up in tar1090x-extras (extras/README.md), the origin and
+With FAA SWIM set up in wasm1090-extras (extras/README.md), the origin and
 destination in the FAA's flight plan are shown first, and the route API is
 only the fallback, in the list, labels and tooltips. The Airports board
 shows the FAA's routes only. A flight the FAA has given a new destination while in the
