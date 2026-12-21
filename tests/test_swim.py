@@ -198,4 +198,65 @@ assert s3.skipped.get("STDDS") == 1, s3.skipped
 swim.time.time = lambda: T("2026-12-19T07:00:30")
 assert not s3.surface_snapshot()["airports"], "tracks not heard for 20 s are dropped"
 swim.time.time = lambda: T("2026-12-19T07:00:00")
+
+# TAIS radar tracks for tracks.json: every track with its position, speed, track and altitude
+w = swim.Swim(aps, lambda: (30.2, -97.7), logs.append)
+swim.time.time = lambda: T("2026-12-20T21:58:21")
+w.tais(read("stdds_tais_fp.xml"), "AUS")
+tk = w.tracks_snapshot()
+rows = {r[1]: r for r in tk["tais"]}
+r = rows["a20471"]
+assert r[0] == "SWA628" and r[2] == "B737" and r[3:5] == [29.58339, -98.34833] and r[5] == 20000, r
+assert r[6] == 364 and r[7] == 20, ("speed and track from vx 127, vy 341", r)
+assert r[8:10] == ["MMSD", "KAUS"] and r[11] == "4551" and r[12] == "AUS" and len(r) == 13, r
+assert 0.5 < r[10] < 1, ("its age", r[10])
+assert rows["a8e1c9"][0] == "N6710B", rows
+# the same aircraft from a neighbouring approach control comes once; one with only a squawk, near another
+# with that squawk, too; a primary radar return (no squawk, address or callsign) not at all
+TA = read("stdds_tais_fp.xml")
+w.tais(TA.replace("<src>AUS</src>", "<src>SAT</src>"), "SAT")
+assert sorted(r[1] for r in w.tracks_snapshot()["tais"]) == sorted(rows), "each once: " + repr(w.tracks_snapshot()["tais"])
+bare = lambda num, lat, sq: ("<src>AUS</src><record><track><trackNum>" + num + "</trackNum><mrtTime>2026-12-20T21:58:20.292Z</mrtTime><status>active</status>"
+                             f"<lat>{lat}</lat><lon>-97.9</lon><vx>0</vx><vy>100</vy><reportedBeaconCode>{sq}</reportedBeaconCode>"
+                             "<reportedAltitude>" + ("0" if not sq else "5500") + "</reportedAltitude></track></record>")
+w.tais(TA.split("<src>")[0] + bare("9001", 30.0, "1200") + bare("9002", 30.01, "1200") + bare("9003", 30.5, "1200") + bare("9004", 30.2, "")
+       + "</ns2:TATrackAndFlightPlan>", "AUS")
+sq = [r for r in w.tracks_snapshot()["tais"] if not r[1]]
+assert sorted(r[3] for r in sq) == [30.0, 30.5] or sorted(r[3] for r in sq) == [30.01, 30.5], ("1200 near 1200 once, far apart twice, no primary", sq)
+w.tais(TA.replace("<status>active</status><acAddress>a20471", "<status>drop</status><acAddress>a20471"), "AUS")
+w.tais(TA.replace("<src>AUS</src>", "<src>SAT</src>").replace("<status>active</status><acAddress>a20471", "<status>drop</status><acAddress>a20471"), "SAT")
+assert "a20471" not in {r[1] for r in w.tracks_snapshot()["tais"]}, "a dropped track goes"
+swim.time.time = lambda: T("2026-12-20T21:58:45")
+assert not w.tracks_snapshot()["tais"], "tracks not updated for 20 s go"
+
+# TFMS position reports: one near the receiver (Colorado Springs) is kept, with its altitude, speed and a
+# track towards the next point; a second report gives the track from the last; far away, none
+x = swim.Swim(aps, lambda: (38.8, -104.7), logs.append)
+swim.time.time = lambda: T("2026-12-20T21:51:10")
+TI = read("tfms_trackInformation.xml")
+x.tfms(TI, {})
+r = x.tracks_snapshot()["tfms"]
+assert len(r) == 1 and r[0][0] == "LN129JW" and r[0][8:10] == ["KFMN", "KCOS"], r
+assert abs(r[0][3] - 38.785) < 0.001 and abs(r[0][4] + 104.6383) < 0.001 and r[0][5] == 11000 and r[0][6] == 212, r[0]
+assert r[0][7] == 3, ("towards the next point, a little east of north", r[0][7])
+assert r[0][10] == 12, r[0]
+x.tfms(TI.replace('degrees="38" direction="NORTH" minutes="47" seconds="06"', 'degrees="38" direction="NORTH" minutes="50" seconds="06"')
+       .replace("21:50:58Z</nxcm:timeAtPosition>", "21:51:58Z</nxcm:timeAtPosition>"), {})
+r = x.tracks_snapshot()["tfms"]
+assert r[0][7] in (0, 360) and abs(r[0][3] - 38.835) < 0.001, ("north, from the last report", r[0])
+y = swim.Swim(aps, lambda: (35.4, -97.6), logs.append)
+y.tfms(TI, {})
+assert not y.tracks_snapshot()["tfms"] and y.skipped.get("TFMS") == 1, "far away: not parsed"
+w.tais(read("stdds_tais_fp.xml").replace("SWA628", "LN129JW"), "AUS")   # in both: TAIS only
+swim.time.time = lambda: T("2026-12-20T21:58:21")
+x.tais_tracks = w.tais_tracks
+assert not x.tracks_snapshot()["tfms"], "a flight the approach control has is left out of tfms"
+swim.time.time = lambda: T("2026-12-19T07:00:00")
+
+# TFDM and TBFM: counted by kind, examples kept
+import tempfile
+z = swim.Swim(aps, lambda: (35.4, -97.6), logs.append, samples=tempfile.mkdtemp())
+z.sampled("TBFM", '<?xml version="1.0"?><ns2:tbfmMeteringPublication xmlns:ns2="x"><tma/></ns2:tbfmMeteringPublication>', {"msgType": "MI"})
+assert z.kinds == {"TBFM": {"MI:tbfmMeteringPublication": 1}}, z.kinds
+assert os.listdir(z.samples) == ["tbfm_MI_tbfmMeteringPublication_1.xml"], os.listdir(z.samples)
 print(f"swim tests passed ({len(aps)} airports)")

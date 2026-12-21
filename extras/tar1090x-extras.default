@@ -85,3 +85,19 @@ SWIM_TFMS_VPN=
 SWIM_TFMS_USER=
 SWIM_TFMS_QUEUE=
 SWIM_TFMS_PASSWORD=
+# TFDM: Terminal Flight Data Manager (Flight Data, Flight Delay, Traffic Management
+# Restrictions, Airport Information). The URL is tcps://ems3.swim.faa.gov:55443, VPN TFDM.
+# Its messages are counted and examples kept in the samples folder; not read yet.
+SWIM_TFDM_URL=
+SWIM_TFDM_VPN=
+SWIM_TFDM_USER=
+SWIM_TFDM_QUEUE=
+SWIM_TFDM_PASSWORD=
+# TBFM: Time-Based Flow Management, Metering Publication (4.15 format): meter fix
+# times and runway assignments. The URL is tcps://ems4.swim.faa.gov:55443, VPN TBFM.
+# Its messages are counted and examples kept in the samples folder; not read yet.
+SWIM_TBFM_URL=
+SWIM_TBFM_VPN=
+SWIM_TBFM_USER=
+SWIM_TBFM_QUEUE=
+SWIM_TBFM_PASSWORD=

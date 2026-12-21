@@ -10,6 +10,7 @@ fetches as `extras/<file>`:
 | `seen.json` | **Seen today** counts the whole day, and "rare type" and "first time seen" marks become possible |
 | `compare.json` | **Aircraft only the aggregator sees**, and an aggregator line in the statistics panel (only when the comparison is turned on) |
 | `flights.json` | **FAA SWIM**: routes from the FAA's flight plans, arrivals and departures the FAA reported, the ATIS and departure clearances on the Airports board (only when SWIM is set up) |
+| `tracks.json` | **FAA SWIM**: approach control radar tracks (STDDS TAIS) and TFMS position reports near the receiver, every 3 s; the map draws the aircraft not heard here (only when SWIM is set up) |
 | `surface.json` | **FAA SWIM**: the aircraft the FAA's surface radar sees at airports near the receiver, every 3 s (only with an STDDS subscription that includes SMES) |
 | `faa.json` | **FAA airport delays and TFRs**: ground stops, ground delay programs and delays on the board and as map badges; temporary flight restrictions drawn on the map (public FAA data, no account) |
 | `routes/<xx>.json` | **Filed route and next fixes**: the FAA's filed route and the fixes ahead with estimated times, in the aircraft's details, and the route drawn on the map for the selected aircraft (only when SWIM is set up) |
@@ -179,10 +180,29 @@ authority for routes and for arrivals and departures:
     board) marked `[TFMS]`, where the public status page has none. Each
     nearby airport's **runways in use, arrival/departure rates and IMC/VMC**
     lead its line on the Airports board: `Arr 17L/18R  Dep 17R/18L  rates 60/48  IMC`.
+- **Aircraft not heard here** (Options > Map, each on its own checkbox):
+  - **Approach radar** (STDDS TAIS): the approach controls' radar tracks,
+    every few seconds, with or without ADS-B, so Mode C only aircraft
+    too. Outlined in **lime green**, filled by altitude, labelled
+    `TAIS D10  11,000 ft`.
+  - **TFMS positions**: the FAA's position report for each flight the
+    centres track near the receiver, about once a minute, moved on along
+    its track between reports (the heading is worked out from the last
+    report, or towards the next point the FAA has the flight reaching).
+    Outlined in **cyan**. A flight the approach control also has is shown
+    only as TAIS.
+
+  Both leave out any aircraft heard here, by its address or callsign, and
+  neither shows on the board page's surface map.
 - **Approach control** (STDDS TAIS): the selected aircraft's details say
   `Approach D10  assigned 11,000 ft  scratchpad 17R  IFR`; aircraft the FAA's
   flight plans lack (VFR flights on flight following, say) get their origin
   and destination, and flight plans without an aircraft address get one.
+- **TFDM and TBFM** (Terminal Flight Data Manager; Time-Based Flow
+  Management metering): connected, and their messages counted by kind in
+  the 15-minute log line, with examples kept in
+  `/var/lib/tar1090x-extras/swim-samples/` (`tfdm_*`, `tbfm_*`). Nothing
+  from them is shown yet: their formats are read from those examples first.
 - **Only the receiver's area.** The feeds can send the whole country. A
   message is read only when one of its flights departs from or arrives at an
   airport within 330 nm, is reported within 330 nm (passing over), or is a
@@ -212,10 +232,15 @@ Setting it up:
      decides, and the others are passed over without being decoded.
    - **TFMS**, R14 Flight Data and R14 Flow Data (and Status): the URL is
      `tcps://ems4.swim.faa.gov:55443`, VPN `TFMS`.
+   - **TFDM** (optional; Flight Data, Flight Delay, Traffic Management
+     Restrictions, Airport Information): `tcps://ems3.swim.faa.gov:55443`,
+     VPN `TFDM`.
+   - **TBFM** (optional; Metering Publication, 4.15 format):
+     `tcps://ems4.swim.faa.gov:55443`, VPN `TBFM`.
 3. Each subscription's **Connection details** give a URL
    (`tcps://ems...swim.faa.gov:55443`), a message VPN, a user name, a queue and
    a password. Put them in `/etc/default/tar1090x-extras` as `SWIM_FDPS_*`,
-   `SWIM_STDDS_*` and `SWIM_TFMS_*`. Put the password in yourself, without it showing on screen
+   `SWIM_STDDS_*`, `SWIM_TFMS_*`, `SWIM_TFDM_*` and `SWIM_TBFM_*`. Put the password in yourself, without it showing on screen
    or in your shell history:
 
    ```sh

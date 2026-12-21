@@ -141,12 +141,12 @@ async function main() {
     X.key(79); X.frame(t += 16);
     const opt = (c, r) => { const g = new Float32Array(X.memory.buffer, X.layout_debug(), 8); return [g[0] + c * g[2] + 60, g[1] + 8 + r * g[3] + g[3] / 2]; };
     const click = ([x, y]) => { X.pointer(0, 1, x, y); X.pointer(2, 1, x, y); };
-    click(opt(1, 23));
+    click(opt(1, 25));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
     assert.ok(/fw=\d+/.test(stored.at(-1)) && !(+stored.at(-1).match(/fw=(\d+)/)[1] & 32), 'METAR layer off saved: ' + stored.at(-1));
     assert.ok(count(34, 170, 34, 12) < vfr / 4, 'METAR dots hidden');
     X.key(79); X.frame(t += 16);
-    click(opt(1, 23));
+    click(opt(1, 25));
     X.key(27); X.frame(t += 16); X.frame(t += 2500);
 
     // dark map: water and land go dark, the weather colours stay

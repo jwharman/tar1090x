@@ -324,6 +324,7 @@ static int button_at(float x, float y) {
 #include "airports.h"
 #include "swim.h"
 #include "surface.h"
+#include "tracks.h"
 #include "faa.h"
 #include "logbook.h"
 #include "filed.h"
@@ -861,6 +862,7 @@ static void render_overlay(void) {
     filed_draw();
     emerg_draw();
     draw_aggregator(now_ms);
+    draw_tracks(now_ms);
     draw_surface(now_ms);
     draw_aircraft(now_ms);
     nui = 0;
@@ -1325,6 +1327,11 @@ void fetched(u32 id, char *buf, u32 len, int status) {
         xfree(buf);
         overlay_dirty = 1;
         break;
+    case F_TRACKS:
+        if (ok) tracks_loaded(buf, len); else trk_state = status == 404 ? 3 : 4;
+        xfree(buf);
+        overlay_dirty = 1;
+        break;
     case F_RELIEF:
         relief_loaded(idx, buf, len, status);
         break;
@@ -1472,6 +1479,7 @@ int frame(double t) {
         logbook_pump();
         filed_pump();
         surface_pump(t);   /* the FAA's surface radar, zoomed in at a big airport */
+        tracks_pump(t);    /* FAA approach radar and TFMS tracks of aircraft not heard here */
         if (have_rx && (map_layers & ML_BANDS)) {
             if (band_state == 0 || (band_state != 1 && t - band_ms > 600000)) { band_state = 1; band_ms = t; request(F_RANGE, 0, "extras/range.json", 1); }
             if (!band_server && band_state == 3 && t - band_local_ms > 60000) { band_local_ms = t; bands_local(); base_dirty = 1; }

@@ -133,6 +133,7 @@ async function run() {
     };
     const served = [];
     let surface = { t: NOW, src: 'test', airports: {} };   /* extras/surface.json, the FAA's surface radar: filled in below */
+    let tracks = { t: NOW, src: 'test', tais: [], tfms: [] };   /* extras/tracks.json, FAA approach radar and TFMS: below */
     const pump = () => {
         while (queue.length) {
             const [id, url] = queue.shift();
@@ -147,6 +148,7 @@ async function run() {
             else if (url === 'extras/compare.json') deliver(id, JSON.stringify(compare));
             else if (url === 'extras/flights.json') deliver(id, JSON.stringify(flights));
             else if (url === 'extras/faa.json') deliver(id, JSON.stringify(faaJson));
+            else if (url === 'extras/tracks.json') deliver(id, JSON.stringify(tracks));
             else if (url === 'extras/surface.json') deliver(id, surface ? JSON.stringify(surface) : null, surface ? 200 : 404);
             else if (url === 'extras/routes/f0.json') deliver(id, JSON.stringify({ aircraft: { f00009: ['EMG1', 'KDFW.AKUNA7.BYP..OKM..KMCI',
                 [['OLDFX', NOW - 3600], ['BYP', NOW + 600], ['OKM', NOW + 1500]],
@@ -310,7 +312,7 @@ async function run() {
     X.key(82, 0); X.frame(t += 16);
 
     // saved settings carry the new options
-    assert.ok(/&v=5/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
+    assert.ok(/&v=6/.test(stored.at(-1)) && /&hi=1/.test(stored.at(-1)) && /&cl=1/.test(stored.at(-1)), 'settings: ' + stored.at(-1));
     const used = X.memory.buffer.byteLength / 1048576;
     // holding: HOLD1 has flown circles for over three minutes; the straight-flying aircraft have not
     step(130);
@@ -390,6 +392,23 @@ async function run() {
         q((len) => X.select_hex(len, 0), 'a0b0c1'); X.frame(t += 16);
         q((len) => X.select_hex(len, 0), ''); X.frame(t += 16);
         surface = { t: NOW, src: 'test', airports: {} };
+
+        // FAA tracks of aircraft not heard here: approach radar (TAIS) outlined lime green, TFMS cyan; one heard here is left out
+        const lime = () => count((r, gg, b) => Math.abs(r - 70) < 14 && Math.abs(gg - 235) < 14 && Math.abs(b - 40) < 14);
+        const cyan = () => count((r, gg, b) => r < 14 && Math.abs(gg - 225) < 14 && b > 241);
+        const lime0 = lime(), cyan0 = cyan();
+        tracks = { t: NOW, src: 'test',
+            tais: [['APP1', 'a0c0d1', 'C172', lat + 0.01, lon + 0.01, 3000, 100, 90, '', '', 1, '1200', 'OKC'],
+                   ['FIN1', fin1, 'B738', lat + 0.01, lon, 1500, 140, 350, '', 'KSWO', 0, '4521', 'OKC']],
+            tfms: [['TFM1', '', 'B738', lat - 0.01, lon - 0.01, 9000, 20, 270, 'KDFW', 'KSWO', 20]] };   /* slow: not moved out of view */
+        t += 6000; step(2);
+        assert.ok(served.includes('extras/tracks.json'), 'asks for tracks.json');
+        assert.ok(lime() - lime0 > 15, 'TAIS outlined in lime green: ' + lime0 + ' -> ' + lime());
+        assert.ok(cyan() - cyan0 > 15, 'TFMS outlined in cyan: ' + cyan0 + ' -> ' + cyan());
+        tracks = { t: NOW, src: 'test', tais: [['FIN1', fin1, 'B738', lat + 0.01, lon, 1500, 140, 350, '', 'KSWO', 0, '4521', 'OKC']], tfms: [] };
+        t += 6000; step(2);
+        assert.ok(lime() - lime0 < 5, 'one heard here is not drawn: ' + lime0 + ' -> ' + lime());
+        tracks = { t: NOW, src: 'test', tais: [], tfms: [] };
     }
 
     // an aircraft's earlier flights here, in the info panel; EMG1 is nearest the centre, and its panel helps

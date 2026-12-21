@@ -19,7 +19,7 @@ static void settings_save(void) {
     sb_s(&b, "&fa="); sb_i(&b, fisb_alt);
     sb_s(&b, "&dk="); sb_i(&b, dark_map);
     sb_s(&b, "&rr="); sb_i(&b, ring_step);
-    sb_s(&b, "&v=5");
+    sb_s(&b, "&v=6");
     sb_s(&b, "&ld="); sb_i(&b, lead_s);
     sb_s(&b, "&ov="); sb_i(&b, map_layers);
     sb_s(&b, "&ua="); sb_i(&b, unit_alt); sb_s(&b, "&us="); sb_i(&b, unit_spd); sb_s(&b, "&ud="); sb_i(&b, unit_dist);
@@ -106,6 +106,7 @@ static void settings_load(const char *s) {
     if (dk >= 0 && (ver >= 2 || dk)) dark_map = !!dk;
     if (ver < 3) map_layers |= ML_NEW_V3;   /* layers added since: on */
     if (ver < 4) cluster_on = 0;
+    if (ver < 6) map_layers |= ML_TAIS | ML_TFMS;   /* FAA tracks of aircraft not heard here: new in v6 */
     if (ver < 5) map_layers |= ML_TFR;   /* FAA TFRs and delays: new in v5 */   /* grouping was on by default in v3; now off unless chosen */
 }
 
@@ -386,6 +387,7 @@ static const opt_t opts[] = {
     { "Terrain relief", 18, 1, ML_RELIEF }, { "Airspace (class B, C, D)", 18, 1, ML_AIRSPACE }, { "Runways", 18, 1, ML_RUNWAYS },
     { "Obstacles (200 ft and taller)", 18, 1, ML_OBST }, { "Aircraft only the aggregator sees", 18, 1, ML_AGG },
     { "FAA TFRs and airport delays", 18, 1, ML_TFR },
+    { "FAA approach radar, not heard here (lime)", 18, 1, ML_TAIS }, { "FAA TFMS positions, not heard here (cyan)", 18, 1, ML_TFMS },
     { "Range rings", 0, 1, 0 },
     { "Off", 9, 1, 0 }, { "Every 10 nm", 9, 1, 10 }, { "Every 25 nm", 9, 1, 25 }, { "Every 50 nm", 9, 1, 50 }, { "Every 100 nm", 9, 1, 100 },
     { "Lead lines (dotted)", 0, 1, 0 },

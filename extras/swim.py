@@ -13,8 +13,13 @@ SWIM_<FEED>_URL, _VPN, _USER, _QUEUE and _PASSWORD:
          runway, at airports with surface radar), TDES tower departure
          events (departure clearances: the aircraft, its gate, departure
          procedure and destination) and the digital ATIS, and APDS runway
-         visual range; terminal tracks, surface positions and the rest of
-         STDDS are ignored
+         visual range, ASDE-X surface positions (surface.json), and TAIS
+         approach control tracks with their flight data (tracks.json)
+  TFMS   flight times, delay programs, runway configurations, and the
+         TFMS position reports for flights near the receiver (tracks.json)
+  TFDM   Terminal Flight Data Manager, and
+  TBFM   Time-Based Flow Management (metering): connected and their messages
+         counted, with examples kept in the samples folder; not read yet
 
 What it holds is saved to a file every few minutes (save, load), so a restart
 keeps the flight plans and the board does not start empty.
@@ -36,7 +41,8 @@ from calendar import timegm
 import glob
 import struct
 
-FEEDS = ("FDPS", "STDDS", "TFMS")
+FEEDS = ("FDPS", "STDDS", "TFMS", "TFDM", "TBFM")
+TRACK_KEEP_S = {"tais": 20, "tfms": 150}   # a track not updated for this long is dropped
 KEEP_FLIGHT_S = 3 * 3600      # a flight plan not updated for this long is dropped
 KEEP_EVENT_S = 2 * 3600
 NEAR_NM = 330                 # airports and aircraft this close to the receiver are kept
@@ -91,6 +97,14 @@ def iso_t(s):
     return timegm((y, mo, d, h, mi, se)) + (float(m.group(7)) if m.group(7) else 0)
 
 
+def bearing(lat1, lon1, lat2, lon2):
+    """initial great-circle bearing, degrees true"""
+    p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
+    y = math.sin(dl) * math.cos(p2)
+    x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    return math.degrees(math.atan2(y, x)) % 360
+
+
 def local(tag):
     return tag.rsplit("}", 1)[-1]
 
@@ -140,6 +154,9 @@ class Swim:
         self.near_cache = {}   # airport -> within NEAR_NM
         self.tracon_near = {}  # approach control -> near the receiver (TAIS)
         self.tais_ac = {}      # hex -> what the approach control has on it (TAIS)
+        self.tais_tracks = {}  # (approach control, track number) -> the radar track (TAIS), for tracks.json
+        self.tfms_tracks = {}  # callsign -> the latest TFMS position report near the receiver, for tracks.json
+        self.kinds = {}        # feed -> message kind -> count, for the feeds only sampled (TFDM, TBFM)
         self.stats_logged = {}
         self.skipped = {}      # messages passed over as not about the receiver's area, by feed
         self.surface = {}     # airport -> ASDE-X track number -> what surface surveillance has on it (asdex)
@@ -340,7 +357,8 @@ class Swim:
         now = time.time()
         # most messages are about flights far away: look at the airports first, without parsing
         if not any(self.near_airport(self.ap_id(a)) for a in re.findall(r'(?:arrArpt|depArpt)="([A-Z0-9]+)"', body)) \
-                and not any(cs in self.flights for cs in re.findall(r'acid="([A-Z0-9]+)"', body)):
+                and not any(cs in self.flights for cs in re.findall(r'acid="([A-Z0-9]+)"', body)) \
+                and not self.tfms_near_position(body):
             self.skipped["TFMS"] = self.skipped.get("TFMS", 0) + 1
             return
         root = ET.fromstring(body)
@@ -348,10 +366,12 @@ class Swim:
             if local(fm.tag) != "fltdMessage":
                 continue
             mt = fm.get("msgType", "")
-            if mt in ("trackInformation", "boundaryCrossingUpdate", "oceanicReport"):
-                continue   # positions: the receiver has its own
             cs = (fm.get("acid") or "").strip()
             dep_ap, arr_ap = self.ap_id(fm.get("depArpt")), self.ap_id(fm.get("arrArpt"))
+            if mt == "trackInformation" and cs:
+                self.tfms_track(fm, cs, dep_ap, arr_ap, now)   # positions: for aircraft not heard here
+            if mt in ("trackInformation", "boundaryCrossingUpdate", "oceanicReport"):
+                continue
             if not cs:
                 continue
             with self.lock:
@@ -403,6 +423,20 @@ class Swim:
                 self.add_event(f["from"], "D", cs, f["hex"], f["type"], "", f["dep_t"], f["to"], "TFMS")
             if f["arr_act"] and f["arr_t"]:
                 self.add_event(f["to"], "A", cs, f["hex"], f["type"], "", f["arr_t"], f["from"], "TFMS")
+
+    def tfms_near_position(self, body):
+        """does a TFMS position report in this message fall near the receiver? Read from the
+        text, without parsing: most are far away"""
+        if "trackInformation" not in body:
+            return False
+        for la, lad, lam, las, lo, lod, lom, los in re.findall(
+                r'latitudeDMS degrees="(\d+)" direction="(\w)\w*" minutes="(\d+)" seconds="(\d+)"/>.{0,80}?'
+                r'longitudeDMS degrees="(\d+)" direction="(\w)\w*" minutes="(\d+)" seconds="(\d+)"', body):
+            lat = (int(la) + int(lam) / 60 + int(las) / 3600) * (-1 if lad == "S" else 1)
+            lon = (int(lo) + int(lom) / 60 + int(los) / 3600) * (-1 if lod == "W" else 1)
+            if self.near(lat, lon):
+                return True
+        return False
 
     def tfms_flow(self, kind, body):
         root = ET.fromstring(body)
@@ -503,10 +537,13 @@ class Swim:
                 return
         root = ET.fromstring(body)
         now = time.time()
+        src = text(root, "src") or tracon
         for rec in root.iter():
             if local(rec.tag) != "record":
                 continue
             fp, tr = child(rec, "flightPlan"), child(rec, "track")
+            if tr is not None:
+                self.tais_track(src, tr, fp, child(rec, "enhancedData"), now)
             if fp is None:
                 continue
             cs = text(fp, "acid")
@@ -532,6 +569,160 @@ class Swim:
                     # one FDPS does not have, such as a VFR flight on flight following
                     self.flights[cs] = {"cs": cs, "hex": hexid, "type": info["type"], "from": dep, "to": dest, "dep_t": 0,
                                         "dep_act": 1, "arr_t": 0, "arr_act": 0, "div": "", "div_t": 0, "seen": now, "tais": 1}
+
+    def tais_track(self, src, tr, fp, ed, now):
+        """one approach control radar track: where it is (lat, lon), its velocity (vx, vy,
+        knots east and north) and Mode C altitude, with the flight plan's callsign and type
+        when it has one. Kept for tracks.json; the map draws the ones not heard here."""
+        num = text(tr, "trackNum")
+        if not num:
+            return
+        key = (src, num)
+        st = text(tr, "status").lower()
+        if st in ("drop", "dropped", "terminated", "deleted", "inactive"):
+            with self.lock:
+                self.tais_tracks.pop(key, None)
+            return
+        try:
+            lat, lon = float(text(tr, "lat")), float(text(tr, "lon"))
+        except ValueError:
+            return
+        with self.lock:
+            t = self.tais_tracks.get(key) or {"cs": "", "hex": "", "type": "", "from": "", "to": "", "tracon": src}
+            hexid = text(tr, "acAddress").lower()
+            if hexid and hexid != "000000":
+                if t["hex"] and hexid != t["hex"]:   # the track number given to another aircraft
+                    t.update(cs="", type="", **{"from": "", "to": ""})
+                t["hex"] = hexid
+            if fp is not None:
+                t["cs"] = text(fp, "acid") or t["cs"]
+                t["type"] = text(fp, "acType") or t["type"]
+            if ed is not None:
+                t["from"] = text(ed, "departureAirport") or t["from"]
+                t["to"] = text(ed, "destinationAirport") or t["to"]
+            t["lat"], t["lon"] = lat, lon
+            t["sq"] = text(tr, "reportedBeaconCode")
+            alt = text(tr, "reportedAltitude")
+            t["alt"] = int(alt) if alt.lstrip("-").isdigit() and alt != "0" else None   # 0: no Mode C
+            try:
+                vx, vy = float(text(tr, "vx")), float(text(tr, "vy"))
+                t["gs"] = math.hypot(vx, vy)
+                t["trk"] = math.degrees(math.atan2(vx, vy)) % 360 if t["gs"] >= 5 else None
+            except ValueError:
+                t["gs"] = t["trk"] = None
+            t["t"] = iso_t(text(tr, "mrtTime")) or now
+            t["seen"] = now
+            self.tais_tracks[key] = t
+
+    # ---- TFMS position reports ----------------------------------------------------------------
+    @staticmethod
+    def dms(el):
+        """a TFMS latitudeDMS or longitudeDMS element as decimal degrees"""
+        if el is None:
+            return None
+        try:
+            v = float(el.get("degrees", 0)) + float(el.get("minutes", 0)) / 60 + float(el.get("seconds", 0)) / 3600
+        except ValueError:
+            return None
+        return -v if el.get("direction", "") in ("SOUTH", "WEST") else v
+
+    def tfms_track(self, fm, cs, dep_ap, arr_ap, now):
+        """a trackInformation report (about once a minute for each flight the centres track):
+        position, ground speed and altitude, no heading. The heading is taken from the last
+        report, or towards the next point the FAA has the flight reaching."""
+        ti = child(fm, "trackInformation")
+        pos = find(ti, "position") if ti is not None else None
+        if pos is None:
+            return
+        lat, lon = self.dms(find(pos, "latitudeDMS")), self.dms(find(pos, "longitudeDMS"))
+        if lat is None or lon is None or not self.near(lat, lon):
+            return
+        gs = text(ti, "speed")
+        alt = find(ti, "reportedAltitude")
+        av = ""
+        if alt is not None:
+            for el in alt.iter():
+                if local(el.tag) in ("simpleAltitude", "altitude") and (el.text or "").strip():
+                    av = el.text.strip()
+                    break
+        av = re.sub(r"[^0-9]", "", av)
+        t = iso_t(text(ti, "timeAtPosition")) or now
+        with self.lock:
+            old = self.tfms_tracks.get(cs)
+            if old and old["t"] >= t:
+                return
+            trk = None
+            if old and (old["lat"], old["lon"]) != (lat, lon) and t - old["t"] < 300:
+                trk = bearing(old["lat"], old["lon"], lat, lon)
+            else:
+                nx = find(ti, "nextEvent")
+                try:
+                    nlat, nlon = float(nx.get("latitudeDecimal")), float(nx.get("longitudeDecimal"))
+                    if (nlat, nlon) != (lat, lon):
+                        trk = bearing(lat, lon, nlat, nlon)
+                except (AttributeError, TypeError, ValueError):
+                    pass
+            if trk is None and old:
+                trk = old.get("trk")
+            f = self.flights.get(cs) or {}
+            spec = find(fm, "flightAircraftSpecs")
+            typ = (spec.text or "").strip()[:5] if spec is not None and spec.text else (old or {}).get("type", "")
+            self.tfms_tracks[cs] = {"cs": cs, "hex": f.get("hex", ""), "type": f.get("type") or typ,
+                                    "from": dep_ap or f.get("from", ""), "to": arr_ap or f.get("to", ""),
+                                    "lat": lat, "lon": lon, "alt": int(av) * 100 if av else None,
+                                    "gs": int(gs) if gs.isdigit() else None, "trk": trk, "t": t, "seen": now}
+
+    def tracks_snapshot(self):
+        """tracks.json: {"t", "src", "tais": [[callsign, hex, type, lat, lon, alt ft, speed kt,
+        track, from, to, age s, squawk, approach control], ...],
+        "tfms": [[callsign, hex, type, lat, lon, alt ft, speed kt, track, from, to, age s], ...]}:
+        approach control radar tracks and TFMS position reports near the receiver. A flight
+        in both is left out of tfms (the approach control's is newer). Aircraft heard here
+        are left in: the page leaves out the ones it hears. Radar returns with no beacon
+        code, address or callsign (primary targets: clutter, birds, weather) are left out,
+        and an aircraft several approach controls see comes once, the newest report:
+        by its address, else its callsign, else its squawk within 3 nm and 500 ft."""
+        now = time.time()
+        r = lambda v, n=0: None if v is None else round(v, n) if n else round(v)
+        with self.lock:
+            for k in [k for k, v in self.tais_tracks.items() if now - v["seen"] > TRACK_KEEP_S["tais"]]:
+                del self.tais_tracks[k]
+            for k in [k for k, v in self.tfms_tracks.items() if now - v["t"] > TRACK_KEEP_S["tfms"]]:
+                del self.tfms_tracks[k]
+            keep, by_id, by_sq = [], {}, {}
+            for v in sorted(self.tais_tracks.values(), key=lambda v: (not (v["hex"] or v["cs"]), -v["t"])):   # named first, newest first
+                if not (v["sq"] or v["hex"] or v["cs"]):
+                    continue
+                ids = [i for i in (v["hex"], v["cs"]) if i]
+                if any(i in by_id for i in ids):
+                    continue
+                if not ids:
+                    if any(abs(o["lat"] - v["lat"]) < 0.05 and abs(o["lon"] - v["lon"]) < 0.06
+                           and (o["alt"] is None or v["alt"] is None or abs(o["alt"] - v["alt"]) <= 500)
+                           for o in by_sq.get(v["sq"], ())):
+                        continue
+                for i in ids:
+                    by_id[i] = v
+                if v["sq"]:
+                    by_sq.setdefault(v["sq"], []).append(v)
+                keep.append(v)
+            tais = [[v["cs"], v["hex"], v["type"], round(v["lat"], 5), round(v["lon"], 5), v["alt"], r(v["gs"]), r(v["trk"]),
+                     v["from"], v["to"], round(max(0, now - v["t"]), 1), v["sq"], v["tracon"]]
+                    for v in keep]
+            in_tais = {v[0] for v in tais if v[0]} | {v[1] for v in tais if v[1]}
+            tfms = [[v["cs"], v["hex"], v["type"], round(v["lat"], 5), round(v["lon"], 5), v["alt"], v["gs"], r(v["trk"]),
+                     v["from"], v["to"], round(max(0, now - v["t"]), 1)]
+                    for v in self.tfms_tracks.values() if v["cs"] not in in_tais and not (v["hex"] and v["hex"] in in_tais)]
+        return {"t": round(now, 1), "src": "FAA SWIM STDDS TAIS, TFMS", "tais": tais, "tfms": tfms}
+
+    # ---- TFDM and TBFM: counted and examples kept until their formats are known --------------
+    def sampled(self, name, body, props):
+        m = re.search(r"<(?:[\w.-]+:)?([A-Za-z][\w.-]*)[\s>/]", body[body.find("?>") + 2 if "?>" in body[:200] else 0:][:600])
+        kind = (props.get("msgType") or props.get("type") or props.get("mex") or "") + ":" + (m.group(1) if m else "unknown")
+        k = self.kinds.setdefault(name, {})
+        k[kind] = k.get(kind, 0) + 1
+        self.keep_sample(name.lower() + "_" + re.sub(r"[^A-Za-z0-9_.-]", "_", kind)[:60],
+                         "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + body)
 
     # ---- STDDS -------------------------------------------------------------------------------
     def stdds(self, body, props):
@@ -723,7 +914,7 @@ class Swim:
         from solace.messaging.config.transport_security_strategy import TLS
         from solace.messaging.messaging_service import MessagingService
         from solace.messaging.resources.queue import Queue
-        handler = {"FDPS": self.fdps, "STDDS": self.stdds, "TFMS": self.tfms}[name]
+        handler = {"FDPS": self.fdps, "STDDS": self.stdds, "TFMS": self.tfms}.get(name) or (lambda b, p: self.sampled(name, b, p))
         while True:
             s = feed_settings(name)
             svc = rx = None
@@ -751,6 +942,9 @@ class Swim:
                     props = m.get_properties() or {}
                     mex = props.get("mex", "")
                     if name == "STDDS" and mex == "TAIS":
+                        if props.get("msgType") != "FP" and self.saved.get("stdds_TAIS_" + props.get("msgType", "")[:10], 0) < 2:
+                            raw = m.get_payload_as_string() or (m.get_payload_as_bytes() or b"").decode("utf-8", "replace")
+                            self.keep_sample("stdds_TAIS_" + props.get("msgType", "")[:10], "<!-- " + repr(props)[:800].replace("--", "- -") + " -->\n" + raw)
                         if props.get("msgType") != "FP" or self.tracon_near.get(props.get("srcTracon", "")) is False:
                             self.skipped[name] = self.skipped.get(name, 0) + 1
                             continue   # status messages, and approach controls far away: not even decoded
@@ -780,7 +974,8 @@ class Swim:
                     self.counts[name] = self.counts.get(name, 0) + 1
                     if time.time() - self.stats_logged.get(name, time.time()) > 900:
                         self.log(f"SWIM {name}: {self.counts[name]} messages, {self.skipped.get(name, 0)} not about this area"
-                                 + (f", other kinds {dict(sorted(self.stdds_kinds.items()))}" if name == "STDDS" and self.stdds_kinds else ""))
+                                 + (f", other kinds {dict(sorted(self.stdds_kinds.items()))}" if name == "STDDS" and self.stdds_kinds else "")
+                                 + (f", kinds {dict(sorted(self.kinds[name].items()))}" if self.kinds.get(name) else ""))
                         self.stats_logged[name] = time.time()
                     self.stats_logged.setdefault(name, time.time())
                     try:

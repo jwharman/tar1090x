@@ -107,7 +107,7 @@ async function startMap() {
     if (location.protocol === 'http:' && routes === 'https://adsb.im/api/0/routeset') routes = 'http://adsb.im/api/0/routeset';
     let saved = '';
     try { saved = (localStorage.getItem('wasm1090-board-map') || '').replace(/[^\w=&-]/g, ''); } catch (e) { /* private mode */ }
-    if (!saved) saved = 'lb=1&ov=4&dk=1&v=5';   // labels on, runways drawn, dark map
+    if (!saved) saved = 'lb=1&ov=4&dk=1&v=6';   // labels on, runways drawn, dark map
     const cfg = new TextEncoder().encode(`basemap=${BOARD_FILES.basemap}\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
         + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n`
         + `fisb=0\naero=${BOARD_FILES.aero}\nobstacles=${BOARD_FILES.obstacles}\nepoch=${Date.now() - performance.now()}\nembed=1\n`);

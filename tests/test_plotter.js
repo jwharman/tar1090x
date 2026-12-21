@@ -163,7 +163,7 @@ async function main() {
         const opt = (c, r) => { const g = new Float32Array(X.memory.buffer, X.layout_debug(), 8); return [g[0] + c * g[2] + 60, g[1] + 8 + r * g[3] + g[3] / 2]; };
         const ring = (row) => { X.key(79); X.frame(t); const [x, y] = opt(1, row); X.pointer(0, 1, x, y); X.pointer(2, 1, x, y); X.key(27); X.frame(t); return shot(); };   /* same time: aircraft stay put */
         X.frame(t += 16);
-        const r50 = ring(14), r10 = ring(12), off = ring(11), again50 = ring(14);
+        const r50 = ring(16), r10 = ring(14), off = ring(13), again50 = ring(16);
         assert.ok(diff(r50, r10) > 400, 'ring spacing changes the rings: ' + diff(r50, r10));
         assert.ok(diff(r50, off) > 400, 'rings off removes them: ' + diff(r50, off));
         assert.ok(diff(r50, again50) < 50, 'back to 50 nm');
@@ -450,12 +450,12 @@ async function featuresTest() {
     // lead lines: 3 minutes on draws dots ahead of the aircraft, Off removes them
     const shot = () => new Uint32Array(X.memory.buffer, X.fb(), W * H).slice();
     X.key(79); X.frame(t += 16);
-    click(opt(1, 21));   /* second column: "3 minutes" */
+    click(opt(1, 23));   /* second column: "3 minutes" */
     assert.ok(/ld=180/.test(stored.at(-1)), 'lead lines saved: ' + stored.at(-1));
     X.key(27); X.frame(t += 16);
     const withLead = shot();
     X.key(79);
-    X.frame(t); click(opt(1, 17));   /* "Off" */
+    X.frame(t); click(opt(1, 19));   /* "Off" */
     assert.ok(/ld=0/.test(stored.at(-1)), 'lead lines off saved');
     X.key(27); X.frame(t);
     const noLead = shot();

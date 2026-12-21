@@ -20,6 +20,9 @@ as <instance>/extras/<file>:
                 reported arrivals and departures, ATIS, departure clearances
   surface.json  only when FAA SWIM is set up: the aircraft the FAA's surface
                 radar sees at airports near the receiver, every 3 s
+  tracks.json   only when FAA SWIM is set up: approach control radar tracks
+                (STDDS TAIS) and TFMS position reports near the receiver,
+                every 3 s; the map draws the aircraft not heard here
   faa.json      FAA airport delays and temporary flight restrictions (faa.py),
                 public data, unless FAA_STATUS and FAA_TFR are 0
   history/<xx>.json  each aircraft's recent flights here (HISTORY_DAYS, default
@@ -898,6 +901,10 @@ class Extras:
                     write_json("surface.json", self.swim.surface_snapshot())
                 except Exception as e:
                     log("surface.json:", e)
+                try:
+                    write_json("tracks.json", self.swim.tracks_snapshot())
+                except Exception as e:
+                    log("tracks.json:", e)
             if self.swim and (t - last_swim >= 30 or once):
                 last_swim = t
                 try:
