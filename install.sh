@@ -8,7 +8,9 @@ trap 'echo "[ERROR] Error in line $LINENO when executing: $BASH_COMMAND"' ERR
 renice 10 $$
 
 srcdir=/run/readsb
-repo="https://github.com/wiedehopf/tar1090"
+# wasm1090; the aircraft database still comes from tar1090-db
+repo="https://github.com/jwharman/wasm1090"
+branch="main"
 db_repo="https://github.com/wiedehopf/tar1090-db"
 
 # optional command line options for this install script
@@ -146,9 +148,14 @@ if [[ "$1" == "test" ]] || [[ -n "$git_source" ]]; then
     cd "$gpath/git"
     TAR_VERSION="$(cat version)_dirty"
 else
-    VERSION_NEW=$(curl --silent --show-error "https://raw.githubusercontent.com/wiedehopf/tar1090/master/version")
-    if  [[ "$(cat "$gpath/git/version" 2>/dev/null)" != "$VERSION_NEW" ]]; then
-        if ! getGIT "$repo" "master" "$gpath/git"; then
+    # A copy from elsewhere (upstream tar1090, or the files of a test install) is replaced.
+    if [[ "$(git -C "$gpath/git" remote get-url origin 2>/dev/null)" != "$repo" ]]; then
+        rm -rf "$gpath/git"
+    fi
+    # Compare commits: wasm1090 does not bump the version file on every change.
+    HEAD_NEW=$(git ls-remote "$repo" "refs/heads/$branch" 2>/dev/null | cut -f1)
+    if [[ -z "$HEAD_NEW" ]] || [[ "$(git -C "$gpath/git" rev-parse HEAD 2>/dev/null)" != "$HEAD_NEW" ]]; then
+        if ! getGIT "$repo" "$branch" "$gpath/git"; then
             echo "Unable to download files, exiting! (Maybe try again?)"
             exit 1
         fi
@@ -157,7 +164,7 @@ else
         echo "Unable to download files, exiting! (Maybe try again?)"
         exit 1
     fi
-    TAR_VERSION="$(cat version)"
+    TAR_VERSION="$(cat version)-$(revision)"
 fi
 
 

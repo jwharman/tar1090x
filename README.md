@@ -4,9 +4,9 @@ A live ADS-B map for your own receiver, drawn entirely in WebAssembly, with
 an airport board and optional FAA data.
 
 wasm1090 is built on [tar1090](https://github.com/wiedehopf/tar1090) by
-Matthias Wirth, and works with an existing
-[readsb](https://github.com/wiedehopf/readsb) or dump1090-fa decoder in the same
-way. Its default page is a new map: one C program
+Matthias Wirth. It runs on the
+[readsbeex](https://github.com/jwharman/readsbeex) backend, which also supplies
+the 978 MHz UAT stream for the FIS-B weather. Its default page is a new map: one C program
 ([wasm/plotter/](wasm/plotter/)) compiled to `plotter.wasm`, which draws every
 pixel itself into a canvas. It has no OpenLayers, no jQuery and no map tile
 server. tar1090's OpenLayers map is still there at `classic.html`.
@@ -63,25 +63,27 @@ The page can be installed as an app, opens offline, and has a phone layout.
 
 ## Install
 
-wasm1090 installs as a tar1090 instance and adds pages and services next to
-it. You need a Debian, Raspberry Pi OS or Ubuntu machine with readsb (or
-dump1090-fa) already running, and lighttpd or nginx.
+You need a Debian, Raspberry Pi OS or Ubuntu machine with lighttpd or nginx,
+and the **[readsbeex](https://github.com/jwharman/readsbeex) backend**
+installed and running first. Stock readsb or dump1090-fa on its own is not
+enough for this site. Set readsbeex up by its own instructions.
 
-> **Do not use tar1090's one-line installer.** `install.sh` without `test`
-> fetches upstream tar1090 from GitHub and would replace these pages. Always
-> install from a checkout with `install.sh test`, as shown below.
+wasm1090 then installs as a tar1090 instance and adds its pages and services
+next to it:
 
 ```sh
-git clone https://github.com/jwharman/wasm1090.git
-cd wasm1090
-sudo ./install.sh test                 # tar1090 with the wasm1090 pages, at /tar1090/
-sudo bash wasm/wasm1090-lighttpd.sh    # also serve them at /wasm1090/ (lighttpd)
+sudo bash -c "$(wget -nv -O - https://github.com/jwharman/wasm1090/raw/main/install.sh)"
+sudo bash /usr/local/share/tar1090/git/wasm/wasm1090-lighttpd.sh   # serve the pages at /wasm1090/ (lighttpd)
 ```
 
-Then open `http://<your-pi>/wasm1090/`. Run the same commands from an updated
-checkout (`git pull`) to update. A reinstall restarts tar1090, which clears
-the trail history the map loads at page load, so it builds up again from
-then on.
+Then open `http://<your-pi>/wasm1090/`. Run the first command again to
+update. It fetches this repository's `main` branch, and the aircraft database
+still comes from tar1090-db. A reinstall restarts tar1090, which clears the
+trail history the map loads at page load, so it builds up again from then on.
+
+To install from a checkout instead (your own changes, for example), run
+`sudo ./install.sh test` and then `sudo bash wasm/wasm1090-lighttpd.sh` in
+the checkout.
 
 Two optional server parts add more:
 
