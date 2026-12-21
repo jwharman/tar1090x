@@ -98,9 +98,10 @@ async function main() {
     const str = (p) => { const m = new Uint8Array(X.memory.buffer); let e = p; while (m[e]) e++; return Buffer.from(m.subarray(p, e)).toString('latin1'); };
     const requests = [];
     const posts = [];
-    const env = { fetch(id, p, n) { requests.push([id, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, post(id, p, n) { posts.push(id); }, store(p, n) { stored.push(Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()); }, log() {}, cursor() {}, page() {}, open() {} };
+    const pages = [];
+    const env = { fetch(id, p, n) { requests.push([id, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, post(id, p, n) { posts.push(id); }, store(p, n) { stored.push(Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()); }, log() {}, cursor() {}, page(k, p, n) { pages.push([k, Buffer.from(new Uint8Array(X.memory.buffer, p, n)).toString()]); }, open() {} };
     ({ instance: { exports: X } } = await WebAssembly.instantiate(fs.readFileSync(path.join(html, 'plotter.wasm')), { env }));
-    const cfg = Buffer.from(`fisb=1\nroutes=http://routes.test/routeset\nroutes_on=1\nfisb_stations=fisb_stations.js\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0&v=2&dk=0\n`);
+    const cfg = Buffer.from(`fisb=1\nroutes=http://routes.test/routeset\nroutes_on=1\nfisb_stations=fisb_stations.js\naero=aero.bin\nepoch=${NOW - 1000}\nlat=35.4\nlon=-97.4\nzoom=8\nsettings=ls=0&v=2&dk=0\n`);
     new Uint8Array(X.memory.buffer, X.config_buf(), cfg.length).set(cfg);
     X.init(cfg.length); X.resize(W, H, 1);
     let t = 1000;
@@ -113,6 +114,11 @@ async function main() {
     const body = Buffer.from(`(function(){const data = '${STATIONS}';})();`);
     const q = X.alloc(body.length); new Uint8Array(X.memory.buffer, q, body.length).set(body); X.fetched(st[0], q, body.length, 200);
     X.frame(t += 3000);
+    const ae = requests.find(([, u]) => u === 'aero.bin');   // the airports: a METAR station that is one links to its page
+    assert.ok(ae, 'asks for aero.bin');
+    const ab = fs.readFileSync(path.join(html, 'aero.bin')), aq = X.alloc(ab.length);
+    new Uint8Array(X.memory.buffer, aq, ab.length).set(ab); X.fetched(ae[0], aq, ab.length, 200);
+    X.frame(t += 16);
 
     // the same products as fisb.js
     const dump = str(X.fisb_debug()).trim().split('\n');
@@ -166,6 +172,15 @@ async function main() {
     X.pointer(0, 1, lx(-97.6), ly(35.39)); X.pointer(2, 1, lx(-97.6), ly(35.39)); X.frame(t += 400);
     let changed = 0; const now = fb(); for (let y = 140; y < 400; y++) for (let x = 10; x < 400; x++) if (now[y * W + x] !== before[y * W + x]) changed++;
     assert.ok(changed > 3000, 'details panel opened: ' + changed);
+    // its "Airport page" button opens KOKC's board page in a new tab
+    // amber (a little lighter than RGB(200, 140, 20) as drawn); it starts at the panel's padding, x 20; measured along its top, above the text
+    const amber = (v) => { const r = v & 255, g = (v >> 8) & 255, b = (v >> 16) & 255; return r > 185 && g > 120 && g < 190 && b < 80 && r - g > 40; };
+    let bx0 = 22, by0 = H, bx1 = -1, by1 = -1;
+    { const f = fb(); for (let y = 0; y < H; y++) if (amber(f[y * W + 24])) { by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
+      if (by1 >= 0) { const y = by0 + 1; bx1 = 24; while (bx1 < W && amber(f[y * W + bx1 + 1])) bx1++; } }
+    assert.ok(bx1 - bx0 > 60 && by1 - by0 > 10 && by1 - by0 < 30, `airport page button drawn: ${bx0},${by0} - ${bx1},${by1}`);
+    X.pointer(0, 1, (bx0 + bx1) / 2, (by0 + by1) / 2); X.pointer(2, 1, (bx0 + bx1) / 2, (by0 + by1) / 2); X.frame(t += 16);
+    assert.deepStrictEqual(pages.filter((x) => x[0] === 4), [[4, 'board.html?airport=KOKC']], 'opens the board page in a new tab: ' + JSON.stringify(pages));
     X.key(27); X.frame(t += 16);
 
     // hovering a station or a PIREP shows its tooltip (no click needed); leaving hides it

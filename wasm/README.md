@@ -628,7 +628,9 @@ Stations, PIREPs, advisories, radar and ground stations are on for a new
 visitor; the choice is kept in the browser. Click a station for its METAR, TAF
 and winds aloft, a PIREP for the decoded report, a ground station for its
 uplinks, or inside an advisory area for every notice covering that point; `Esc`
-or a click elsewhere closes it. The info panel counts METARs, PIREPs and notices
+or a click elsewhere closes it. A station that is an airport has an **Airport
+page** button under its weather, which opens the airport's board page
+(`board.html`) in a new tab. The info panel counts METARs, PIREPs and notices
 and shows the newest radar time. Nothing here comes from an internet weather
 service, and it is for situational awareness, not flight planning.
 

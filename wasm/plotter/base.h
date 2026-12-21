@@ -27,7 +27,7 @@ IMPORT(cursor) void js_cursor(u32 kind);
 IMPORT(open) void js_open(const char *url, u32 len);
 IMPORT(post) void js_post(u32 id, const char *url, u32 len, const char *body, u32 blen);   /* JSON POST, answer via fetched */
 IMPORT(store) void js_store(const char *s, u32 len);   /* keep the settings line for the next visit */
-IMPORT(page) void js_page(u32 kind, const char *s, u32 len);   /* 0 page URL query, 1 notification, 2 ask to allow notifications */
+IMPORT(page) void js_page(u32 kind, const char *s, u32 len);   /* 0 page URL query, 1 notification, 2 ask to allow notifications, 3 the board page's selected aircraft, 4 open a URL in a new tab */
 
 /* clang may emit calls to these for struct copies and zeroing */
 void *memcpy(void *d, const void *s, size_t n) {

@@ -38,12 +38,13 @@ let databaseFolder = "db2";
         log: (p, n) => console.log(str(p, n)),
         cursor: (k) => { canvas.style.cursor = ['default', 'pointer', 'grabbing'][k] || 'default'; },
         open: (p, n) => { location.href = str(p, n); },
-        // 0: the view as the page URL (shareable), 1: a notification, 2: ask to allow notifications
+        // 0: the view as the page URL (shareable), 1: a notification, 2: ask to allow notifications, 4: open a URL in a new tab
         page: (k, p, n) => {
             const s = str(p, n);
             try {
                 if (k === 0) history.replaceState(null, '', `${location.pathname}?${s}`);
                 else if (k === 2 && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+                else if (k === 4) window.open(s, '_blank', 'noopener');   // a link the map opens in a new tab (a METAR station's airport page)
                 else if (k === 1 && 'Notification' in window && Notification.permission === 'granted') new Notification('wasm1090', { body: s, icon: 'images/tar1090-favicon.png' });
             } catch (e) { /* not allowed here */ }
         },

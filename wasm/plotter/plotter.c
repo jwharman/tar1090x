@@ -592,7 +592,16 @@ static int wrap_text(const char *p, float tw, int fn, int fb) {
 }
 
 /* details of the FIS-B item clicked, word-wrapped under the info panel */
+static float fp_link[4];   /* a METAR station's "Airport page" button: x0, y0, x1, y1 (x1 0: not shown) */
+static int fp_link_ap = -1;
+static int fp_link_at(float x, float y) { return fp_link[2] > 0 && x >= fp_link[0] && x < fp_link[2] && y >= fp_link[1] && y < fp_link[3]; }
+static void fp_link_open(void) {   /* the airport's board page, in a new tab */
+    if (fp_link_ap < 0 || (u32)fp_link_ap >= nairport) return;
+    char t[48]; sb_t b; sb_init(&b, t, sizeof(t)); sb_s(&b, "board.html?airport="); sb_s(&b, airports[fp_link_ap].id);
+    js_page(4, t, b.n);
+}
 static void draw_fisb_panel(void) {
+    fp_link[2] = 0;
     if (!fsel && !faa_sel) return;
     static dstr_t s;
     s.n = 0;
@@ -605,13 +614,23 @@ static void draw_fisb_panel(void) {
     int fn = font_pick(0, 12 * u), fb = font_pick(1, 12.5f * u);
     float lh = fonts[fn].ascent + fonts[fn].descent + 2 * u;
     int n = wrap_text(s.p, w - 2 * pad, fn, fb);
-    int rows = MIN(n, (int)((maxh - pad) / lh));
+    /* a METAR station that is an airport: a button for its board page under the text */
+    fp_link_ap = fsel == FS_AIRPORT && nairport ? airport_by_id(fsel_id) : -1;
+    float bh = fp_link_ap >= 0 ? 22 * u : 0;
+    int rows = MIN(n, (int)((maxh - pad - bh) / lh));
     if (rows <= 0) return;
-    panel(x0, y0, x0 + w, y0 + rows * lh + pad + 4 * u);
+    panel(x0, y0, x0 + w, y0 + rows * lh + pad + 4 * u + bh);
     float y = y0 + pad * 0.6f;
     for (int i = 0; i < rows; i++) {
         draw_text(FB, V.W, V.H, wrap_bold[i] ? fb : fn, x0 + pad, y + fonts[fn].ascent, wrap_out[i], wrap_bold[i] ? RGB(20, 30, 70) : RGB(35, 40, 55), 1);
         y += lh;
+    }
+    if (bh > 0) {
+        const char *nm = "Airport page (new tab)";
+        float bw = text_width(fn, nm) + 14 * u, by = y + 3 * u;
+        fill_rect(FB, V.W, V.H, (int)(x0 + pad), (int)by, (int)(x0 + pad + bw), (int)(by + 17 * u), RGB(200, 140, 20), 1);
+        draw_text(FB, V.W, V.H, fn, x0 + pad + 7 * u, by + 12.5f * u, nm, RGB(255, 255, 255), 1);
+        fp_link[0] = x0 + pad; fp_link[1] = by; fp_link[2] = x0 + pad + bw; fp_link[3] = by + 17 * u;
     }
 }
 
@@ -969,6 +988,7 @@ static int key_(int code, int ch);
 static void click(double x, double y) {
     int b = button_at((float)x, (float)y);
     if (b) { press_button(b); return; }
+    if (fp_link_at((float)x, (float)y)) { fp_link_open(); return; }
     if (options_inside((float)x, (float)y)) { options_click((float)x, (float)y); return; }
     if (search_inside((float)x, (float)y)) { search_click((float)x); overlay_dirty = 1; return; }
     if (replay_inside((float)x, (float)y)) { replay_press((float)x, 0); overlay_dirty = 1; return; }
@@ -1024,6 +1044,7 @@ static void hover(double x, double y) {
     int hr = in_list ? sidebar_row_at((float)y) : -1;
     if (ho != hover_opt || hr != hover_row) { hover_opt = ho; hover_row = hr; overlay_dirty = 1; }
     tip_on = 0; tip_addr = 0;
+    if (fp_link_at((float)x, (float)y)) { set_cursor(1); return; }
     if (options_inside((float)x, (float)y)) { set_cursor(ho >= 0 ? 1 : 0); return; }
     if (player_inside((float)x, (float)y) || replay_inside((float)x, (float)y) || search_inside((float)x, (float)y)
         || alerts_inside((float)x, (float)y) || board_inside((float)x, (float)y) || profile_inside((float)x, (float)y)) { set_cursor(1); return; }
