@@ -355,6 +355,20 @@ function buildBoards(ap) {
     // a go-around followed by a landing is a landing
     for (const r of arr.values()) if (r.ga && r.act && r.act > r.ga) r.ga = 0;
 
+    // landed in the last 12 hours and not seen leaving: still on the ground, most likely, though not seen now
+    const parked = [];
+    if (ap) {
+        const left = [...dep.values()].filter((d) => d.act);
+        for (const r of arr.values()) {
+            if (!r.act || r.act > t || t - r.act > 12 * 3600 || r.divTo) continue;
+            const a = r.live;
+            if (a && a.lat != null && a.seen < 120) continue;   // seen: listed from where it is, or it has left
+            if (left.some((d) => d.act > r.act && ((r.hex && d.hex === r.hex) || (d.cs && d.cs === r.cs)))) continue;
+            parked.push(r);
+        }
+        parked.sort((x, y) => y.act - x.act);
+    }
+
     const deps = [], arrs = [];
     for (const r of dep.values()) {
         const a = r.live, g = a && ap && onGround(a, ap);
@@ -384,7 +398,7 @@ function buildBoards(ap) {
     deps.sort(byWhen); arrs.sort(byWhen);
     // keep the last few that have left or landed above the upcoming ones
     const trim = (list, isDone) => { const done = list.filter(isDone), rest = list.filter((r) => !isDone(r)); return [...done.slice(-6), ...rest].slice(0, 70); };
-    return { deps: trim(deps, (r) => r.status.past), arrs: trim(arrs, (r) => r.status.past), fin };
+    return { deps: trim(deps, (r) => r.status.past), arrs: trim(arrs, (r) => r.status.past), fin, parked };
 }
 
 function depStatus(r, a, g, ap, t) {
@@ -681,25 +695,40 @@ function renderFinals(ap, boards) {
     }).join('');
 }
 
+function ago(sec) {
+    const m = Math.max(0, Math.round(sec / 60));
+    return m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${pad(m % 60)} min ago`;
+}
 function renderGround(ap, boards) {
     const box = $('#ground');
     if (!ap) { box.innerHTML = ''; return; }
+    const t = now();
     const g = LIVE.filter((a) => onGround(a, ap)).map((a) => ({ a, s: surface(a, ap) }));
-    $('#gnd-count').textContent = g.length ? String(g.length) : '';
-    if (!g.length) {
+    const parked = boards.parked || [];
+    $('#gnd-count').textContent = g.length || parked.length ? `${g.length}${parked.length ? ` seen · ${parked.length} not seen` : ''}` : '';
+    if (!g.length && !parked.length) {
         box.innerHTML = `<p class="muted">No aircraft seen on the ground here${ap.dist != null && ap.dist > 25 ? ` (${Math.round(ap.dist)} nm from the receiver: aircraft on the ground are often below its horizon)` : ''}</p>`;
         return;
     }
     const order = { rwy: 0, cross: 1, taxi: 2, parked: 3 };
     g.sort((x, y) => order[x.s.kind] - order[y.s.kind] || (y.a.gs || 0) - (x.a.gs || 0));
     const dep = new Map(boards.deps.map((r) => [r.hex || (r.live && r.live.hex), r])), arr = new Map(boards.arrs.map((r) => [r.hex || (r.live && r.live.hex), r]));
-    box.innerHTML = `<table>${g.map(({ a, s }) => {
+    const seen = g.map(({ a, s }) => {
         const d = dep.get(a.hex), r = arr.get(a.hex);
         const what = s.kind === 'rwy' ? `<span class="pill rwy">Runway ${esc(s.rwy)}</span>` : s.kind === 'cross' ? `<span class="pill taxi">Crossing ${esc(s.rwy)}</span>`
             : s.kind === 'taxi' ? `<span class="pill taxi">Taxiing</span>` : '<span class="pill done">Parked</span>';
         const plan = d && !d.act ? `to ${d.to || '?'}` : r && r.act ? `from ${r.from || '?'}` : a.route ? a.route : '';
         return `<tr data-hex="${esc(a.hex)}"${st.sel === a.hex ? ' class="sel"' : ''}><td class="fl">${esc(a.flight || a.reg || a.hex)}${a.src === 'FAA' ? '<span class="src" title="Seen by the FAA\'s surface radar, not by this receiver">FAA</span>' : ''}</td><td class="ac">${esc(a.type || '')}</td><td>${what}</td><td class="gs">${a.gs ? Math.round(a.gs) + ' kt' : ''}</td><td class="gs">${esc(plan)}</td></tr>`;
-    }).join('')}</table>`;
+    });
+    // landed and not seen leaving: probably still here
+    const inferred = parked.slice(0, 30).map((r) => {
+        const key = st.sel === (r.hex || `key:${r.cs}`);
+        const next = r.hex ? boards.deps.find((d) => d.hex === r.hex && !d.act && d.cs !== r.cs) : null;   // the same aircraft's next flight
+        return `<tr class="inferred${key ? ' sel' : ''}" data-hex="${esc(r.hex || '')}" data-key="${esc(r.cs)}" title="Landed ${esc(hhmm(r.act))}${r.rwy ? ' on ' + esc(r.rwy) : ''} and not seen leaving since: probably still on the ground">`
+            + `<td class="fl">${esc(r.cs)}</td><td class="ac">${esc(r.type || '')}</td><td><span class="pill done">Landed ${ago(t - r.act)}</span></td>`
+            + `<td class="gs">${esc(hhmm(r.act))}</td><td class="gs">${next ? `next ${esc(next.cs)}${next.to ? ' to ' + esc(next.to) : ''}${next.est ? ' ' + esc(hhmm(next.est)) : ''}${next.gate ? ' · gate ' + esc(next.gate) : ''}` : r.from ? `from ${esc(r.from)}` : ''}</td></tr>`;
+    });
+    box.innerHTML = `<table>${seen.join('')}${inferred.length ? `<tr class="gsub"><td colspan="5">Landed and not seen leaving: probably still here, not seen now</td></tr>${inferred.join('')}${parked.length > 30 ? `<tr class="inferred"><td colspan="5">and ${parked.length - 30} more, landed up to 12 hours ago</td></tr>` : ''}` : ''}</table>`;
 }
 
 function renderSelected(ap, boards, t) {
@@ -708,7 +737,7 @@ function renderSelected(ap, boards, t) {
     const hex = st.sel.startsWith('key:') ? '' : st.sel, key = st.sel.startsWith('key:') ? st.sel.slice(4) : '';
     const a = hex ? liveByHex(hex) : null;
     const d = boards.deps.find((r) => (hex && (r.hex === hex || (r.live && r.live.hex === hex))) || (key && r.cs === key));
-    const r = boards.arrs.find((x) => (hex && (x.hex === hex || (x.live && x.live.hex === hex))) || (key && x.cs === key));
+    const r = [...boards.arrs, ...(boards.parked || [])].find((x) => (hex && (x.hex === hex || (x.live && x.live.hex === hex))) || (key && x.cs === key));
     const cs = (a && a.flight) || (d && d.cs) || (r && r.cs) || hex;
     if (!cs) { card.hidden = true; return; }
     card.hidden = false;
@@ -734,6 +763,7 @@ function renderSelected(ap, boards, t) {
         if (a.src === 'FAA') rows.push(['Seen by', `the FAA's surface radar${/^faa-/.test(a.hex) ? '' : ` · ${a.hex}`}${a.seen > 5 ? ` · ${Math.round(a.seen)} s ago` : ''}`]);
         else rows.push(['Address', `${a.hex}${a.src ? ' · ' + a.src : ''}${a.seen > 5 ? ` · seen ${Math.round(a.seen)} s ago` : ''}`]);
     }
+    if (!a && !d && r && r.act && (boards.parked || []).includes(r)) rows.push(['On the ground', `probably: landed ${hhmm(r.act)}${r.rwy ? ' on ' + r.rwy : ''}, ${ago(now() - r.act)}, and not seen leaving`]);
     const s = (d && d.status) || (r && r.status);
     $('#sel').innerHTML = `<div class="big"><span class="fl">${al && al.name ? `<span class="al" style="background:${al.col}">${al.code}</span>` : ''}${esc(cs)}</span>${s ? `<span class="pill ${s.cls}">${esc(s.text)}</span>` : ''}</div>`
         + `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`

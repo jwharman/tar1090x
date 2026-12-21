@@ -441,6 +441,12 @@ receiver does not hear them (`plotter/surface.h`, asked for every 3 s while
 one is in view), and the page lists them **FAA** on the ground, with their
 taxi and runway status. A receiver rarely hears aircraft on the ground at an
 airport more than a few miles away; this fills them in.
+
+Below them, **On the ground** also lists the aircraft that landed in the last
+12 hours and were not seen leaving since (no departure under the same
+callsign or address, not seen in the air): most likely still parked there
+with the transponder off. Each says how long ago it landed, and, when the
+FAA has the same aircraft's next flight, that flight, its time and gate.
 Without an airport in the link it opens on the airport chosen last, else the
 busiest one near the receiver. Its map settings are kept apart from the main
 map's.

@@ -145,6 +145,9 @@ td.ac { font-family: var(--mono); }
 /* ground */
 #ground table td { padding: 4px 6px; font-size: 12.5px; }
 #ground td.fl { font-size: 13px; }
+#ground tr.inferred td { color: #8a93a6; }
+#ground tr.inferred td.fl { font-style: italic; }
+#ground tr.gsub td { padding: 10px 6px 4px; font: 700 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #6f7890; border-top: 1px solid #252c3b; }
 .gs { font: 12px var(--mono); color: var(--mute); }
 
 #foot { padding: 4px 16px 16px; color: var(--mute); font-size: 12px; }
