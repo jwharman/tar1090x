@@ -408,6 +408,15 @@ async function run() {
         tracks = { t: NOW, src: 'test', tais: [['FIN1', fin1, 'B738', lat + 0.01, lon, 1500, 140, 350, '', 'KSWO', 0, '4521', 'OKC']], tfms: [] };
         t += 6000; step(2);
         assert.ok(lime() - lime0 < 5, 'one heard here is not drawn: ' + lime0 + ' -> ' + lime());
+        // one the surface radar has too: drawn by the surface radar only (teal), not again in lime
+        surface = { t: NOW, src: 'test', airports: { KSWO: [['GND2', 'a0b0c2', 'A321', lat + 0.004, lon + 0.002, 1500, 160, 170, 'KSWO', 'KDFW', 1, 0.5]] } };
+        tracks = { t: NOW, src: 'test', tais: [['GND2', 'a0b0c2', 'A321', lat - 0.006, lon - 0.004, 3000, 160, 170, 'KSWO', 'KDFW', 1, '4521', 'OKC']], tfms: [] };
+        t += 2000; step(2);
+        assert.ok(served.filter((u) => u === 'extras/surface.json').length > 1, 'surface.json asked for again');
+        assert.ok(lime() - lime0 < 5, 'on the surface radar: not drawn again in lime: ' + lime0 + ' -> ' + lime());
+        surface = { t: NOW, src: 'test', airports: {} };
+        step(3);
+        assert.ok(lime() - lime0 > 15, 'gone from the surface radar: drawn in lime: ' + lime0 + ' -> ' + lime());
         tracks = { t: NOW, src: 'test', tais: [], tfms: [] };
     }
 

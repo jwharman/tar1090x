@@ -13,7 +13,7 @@
  * address. The map draws the ones not heard here, outlined lime green (TAIS)
  * or cyan (TFMS), filled with the altitude colour and moved on along their
  * track since the report; each is a layer in Options > Map. A flight in both
- * comes only as TAIS. Asked for every 5 s while either layer is on and the
+ * comes only as TAIS, and one the surface radar is drawing (surface.h) not at all. Asked for every 5 s while either layer is on and the
  * extras service has FAA data; after a 404 every 10 minutes, after another
  * failure every 30 s. Not on the board page's surface map (embed). */
 
@@ -109,6 +109,17 @@ static void trk_pos(const trk_t *g, double *lat, double *lon) {
     }
 }
 
+/* is the surface radar (surface.h) drawing it: the same address or callsign, zoomed in where
+ * surface.json is fresh. That one is newer (about once a second), so it is drawn instead. */
+static int trk_on_surface(const trk_t *g) {
+    if (!srf_n || V.z < 11 || now_ms - srf_loaded_ms > 60000) return 0;
+    for (int i = 0; i < srf_n; i++) {
+        const srf_t *f = &srfs[i];
+        if ((g->addr && f->addr == g->addr) || (g->flight[0] && seq(f->flight, g->flight))) return !srf_heard(f);
+    }
+    return 0;
+}
+
 static int tracks_on(void) { return !embed && (map_layers & (ML_TAIS | ML_TFMS)) != 0; }   /* not on the board page's surface map */
 
 static void tracks_pump(double t) {
@@ -128,7 +139,7 @@ static void draw_tracks(double now) {
         if (!(map_layers & (pass ? ML_TFMS : ML_TAIS))) continue;
         for (int i = 0; i < trk_n; i++) {
             const trk_t *g = &trks[i];
-            if (g->src != pass || trk_heard(g)) continue;
+            if (g->src != pass || trk_heard(g) || trk_on_surface(g)) continue;
             double lat, lon; trk_pos(g, &lat, &lon);
             float x = (float)((merc_x(lon) - V.vx0) * V.scale), y = (float)((merc_y(lat) - V.vy0) * V.scale);
             if (x < -60 || y < -60 || x > V.W + 60 || y > V.H + 60) continue;
