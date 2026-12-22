@@ -66,6 +66,13 @@ r = rows("cs=AAL12")
 assert len(r) == 1 and len(rows("view=moves")) == 2, "nothing stored twice"
 assert [col(r[0], k) for k in ("arr", "hi", "why", "offrwy", "onrwy")] == ["KMSP", 12000, "diverting", "17R", "30L"], r
 
+# two plans of one callsign, hours apart, reported in turn: two movements, not one more each time
+two = [[{"ap": "KTOP", "kind": "D", "cs": "N220FS", "hex": "", "type": "", "rwy": "", "t": t, "other": "KBTF", "src": "FDPS"}] for t in (T - 9000, T - 600)]
+for i in range(6):
+    b.flush(plans, ev + two[i % 2])
+assert len(rows("view=moves&cs=N220FS")) == 2, rows("view=moves&cs=N220FS")
+b.con.execute("DELETE FROM moves WHERE cs='N220FS'"); b.con.commit()
+
 # a restart carries both on
 Clock.t = T + 1300
 b.con.close(); b = make()

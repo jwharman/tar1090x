@@ -198,7 +198,7 @@ class FlightLog:
             if was and was[1] == now:
                 continue
             rid = was[0] if was and abs(was[1][0] - now[0]) < MERGE_S else None
-            if was is None:   # after a restart: it may be stored already
+            if rid is None:   # stored already: before a restart, or the FAA goes back and forth between two plans of one callsign
                 r = self.con.execute("SELECT id FROM moves WHERE cs=? AND ap=? AND kind=? AND t BETWEEN ? AND ?",
                                      (e["cs"], e["ap"], e["kind"], now[0] - MERGE_S, now[0] + MERGE_S)).fetchone()
                 rid = r[0] if r else None
