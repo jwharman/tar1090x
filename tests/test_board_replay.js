@@ -10,7 +10,7 @@ const src = fs.readFileSync(path.join(html, 'board.js'), 'utf8').replace("'use s
 // the page without its start, and without a document
 const page = new Function('document', 'location', 'localStorage', src.slice(0, src.indexOf('// ---- start ----')).replace(/^\$\('.*$/gm, (l) => (l.endsWith('{') ? '({}).x = () => {' : ''))
     .replace(/^for \(const b of document[\s\S]*?^}/m, '').replace(/^document\.addEventListener[\s\S]*?^}\);/m, '').replace(/^\$\('#pick'\).*$/m, '')
-    + ';return { st, replayView, chunksFor, chunkTimes, dayOf, localInput, buildBoards, timeCell, set: (l) => { LIVE = l; } }')({}, {}, { getItem() {} });
+    + ';return { st, replayView, chunksFor, chunkNames, chunkTimes, dayOf, localInput, buildBoards, timeCell, set: (l) => { LIVE = l; } }')({}, {}, { getItem() {} });
 const { st } = page;
 
 const T = 1_800_000_000, H = 3600, A = (l, t) => JSON.stringify([l, t, `KDFW INFO ${l}. LDG RWY 17C`]);
@@ -62,6 +62,11 @@ const ch = page.chunkTimes(['chunk_1800000100000.gz', 'chunk_1800000000000.gz', 
 assert.deepStrictEqual(ch, [[T - 600, T, 'chunk_1800000000000.gz'], [T, T + 100, 'chunk_1800000100000.gz'], [T + 89400, T + 90000, 'chunk_1800090000000.gz'], [T + 90000, T + 90500, 'current_large.gz']]);
 assert.deepStrictEqual(page.chunksFor(ch, T + 50, 1200).map((c) => c[1] - T), [100, 0]);
 assert.strictEqual(page.chunksFor(ch, T + 20000, 1200).length, 0);
+
+// tar1090 keeps more than it has a map load when it opens (PTRACKS): the replay uses all of it
+assert.deepStrictEqual(page.chunkNames({ chunks: ['b'], chunks_all: ['a', 'b'] }), ['a', 'b']);
+assert.deepStrictEqual(page.chunkNames({ chunks: ['b'] }), ['b']);
+assert.deepStrictEqual(page.chunkNames({}), []);
 
 // days as the page shows them; 8 March 2026 has 23 hours in Chicago
 const mar8 = Date.UTC(2026, 2, 8, 20) / 1000;

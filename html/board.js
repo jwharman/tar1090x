@@ -1141,6 +1141,8 @@ function chunksFor(chunks, t, ahead) {
     const off = (c) => (t < c[0] ? c[0] - t : t > c[1] ? t - c[1] : 0);
     return chunks.filter((c) => c[1] > t - 2700 && c[0] < t + ahead).sort((a, b) => off(a) - off(b));
 }
+// the history the server has: chunks_all goes back PTRACKS hours, chunks only what a map loads when it opens
+const chunkNames = (j) => j.chunks_all || j.chunks || [];
 // chunks.json's names with the time each covers: from the one before to when it was closed
 function chunkTimes(names, tNow) {
     const done = names.map((n) => [/^chunk_(\d+)/.exec(n), n]).filter((x) => x[0]).map(([m, n]) => [+m[1] / 1000, n]).sort((a, b) => a[0] - b[0]);
@@ -1175,7 +1177,7 @@ async function replayChunks() {   // the receiver's positions around the time sh
     try {
         if (!R.chunks) {
             const r = await fetch('chunks/chunks.json', { cache: 'no-store' });
-            R.chunks = r.ok ? chunkTimes((await r.json()).chunks || [], Date.now() / 1000) : [];
+            R.chunks = r.ok ? chunkTimes(chunkNames(await r.json()), Date.now() / 1000) : [];
         }
         for (;;) {
             const need = chunksFor(R.chunks, R.t, 1200 + (R.play ? 20 * R.speed : 0));

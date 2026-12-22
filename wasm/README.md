@@ -480,7 +480,9 @@ opens the airport's board a minute before it. **Live** goes back.
   FAA's estimate of the day.
 - **The surface map**, final approach, aircraft on the ground and the positions
   on the boards come from tar1090's history (`chunks/`), so they go back
-  `HISTORY_SIZE` x `INTERVAL` seconds in `/etc/default/tar1090`. The page loads
+  `PTRACKS` hours in `/etc/default/tar1090` (8 unless changed), or
+  `HISTORY_SIZE` x `INTERVAL` seconds if that is longer. Raising `PTRACKS`
+  does not make the map load more when it opens. The page loads
   45 minutes before the time shown to 20 after, and more ahead while playing.
   Before the history begins, the map says so and the rest still works. Without
   the extras service, the boards show what is found in these positions.
