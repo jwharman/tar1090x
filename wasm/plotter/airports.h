@@ -28,27 +28,28 @@ typedef struct { u32 addr; char flight[10], type[8]; u16 ap, rwy; u8 kind, end, 
 #define APEV_N 512
 static apev_t apevs[APEV_N];
 static int apev_n, apev_head;
-static u32 *ap_near, nap_near;      /* airports within 300 nm of the receiver */
-static u16 *ap_grid0, *ap_grid_n;   /* 0.25 degree cells over the 300 nm box: first index into ap_cell, count */
+static u32 *ap_near, nap_near;      /* airports within 300 nm of the receiver; all of them when its position is not known */
+static u16 *ap_grid0, *ap_grid_n;   /* 0.25 degree cells over the 300 nm box (or the world): first index into ap_cell, count */
 static u32 *ap_cell;
 static double ap_glat0, ap_glon0;
 static int ap_gw, ap_gh, ap_ready;
 #define AP_CELL 0.25
 
 static void airports_index(void) {
-    if (ap_ready || aero_state != 2 || !have_rx || !nairport) return;
+    if (ap_ready || aero_state != 2 || !(have_rx || no_rx) || !nairport) return;
     ap_ready = 1;
     double dlat = 5.2, dlon = 5.2 / MAX(0.2, cos_(rx_lat * PI / 180));
     ap_glat0 = rx_lat - dlat; ap_glon0 = rx_lon - dlon;
     ap_gh = (int)(2 * dlat / AP_CELL) + 1; ap_gw = (int)(2 * dlon / AP_CELL) + 1;
     if (ap_gw > 400) ap_gw = 400;
+    if (!have_rx) { ap_glat0 = -90; ap_glon0 = -180; ap_gh = (int)(180 / AP_CELL) + 1; ap_gw = (int)(360 / AP_CELL) + 1; }
     u32 cells = (u32)(ap_gw * ap_gh);
     ap_grid0 = xcalloc(cells * 2 * sizeof(u16)); ap_grid_n = ap_grid0 ? ap_grid0 + cells : 0;
     ap_near = xmalloc(nairport * 4);
     if (!ap_grid0 || !ap_near) return;
     for (u32 i = 0; i < nairport; i++) {
         airport_t *a = &airports[i];
-        if (!a->nr || fabs_(a->lat - rx_lat) > dlat || fabs_(a->lon - rx_lon) > dlon) continue;
+        if (!a->nr || (have_rx && (fabs_(a->lat - rx_lat) > dlat || fabs_(a->lon - rx_lon) > dlon))) continue;
         ap_near[nap_near++] = i;
     }
     /* counting sort into cells */
@@ -565,11 +566,11 @@ static void draw_board(void) {
     }
     y += hdr - 8 * u;
     if (!na && mode == 2) {
-        draw_text(FB, V.W, V.H, fn, x, y + 14 * u, "No airport near the receiver matches.", RGB(90, 95, 110), 1);
+        draw_text(FB, V.W, V.H, fn, x, y + 14 * u, have_rx ? "No airport near the receiver matches." : "No airport matches.", RGB(90, 95, 110), 1);
     } else if (!na) {
-        const char *msg = !ap_ready ? (aero_state == 3 ? "aero.bin is not available" : "Loading airports...") : "None seen yet. Aircraft landing or taking off near";
+        const char *msg = !ap_ready ? (aero_state == 3 ? "aero.bin is not available" : "Loading airports...") : have_rx ? "None seen yet. Aircraft landing or taking off near" : "None seen yet. Aircraft landing or taking off";
         draw_text(FB, V.W, V.H, fn, x, y + 14 * u, msg, RGB(90, 95, 110), 1);
-        if (ap_ready) draw_text(FB, V.W, V.H, fn, x, y + 30 * u, "the receiver show here, with the runway they used.", RGB(90, 95, 110), 1);
+        if (ap_ready) draw_text(FB, V.W, V.H, fn, x, y + 30 * u, have_rx ? "the receiver show here, with the runway they used." : "show here, with the runway they used.", RGB(90, 95, 110), 1);
     }
     for (int k = 0; k < shown_ap; k++) {
         airport_t *a = &airports[aps[k]];

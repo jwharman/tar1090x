@@ -288,7 +288,8 @@ each airport, how many arrived and left, the runways in use (the runway end
 used most for landing and for taking off), and its latest six movements with
 the time, callsign, type, runway and route. During replay it covers the hour
 up to the replay time. Click a row to select that aircraft; the board scrolls
-with the wheel or by dragging.
+with the wheel or by dragging. When `receiver.json` has no position (a server
+that only collects other receivers' feeds), the board covers every airport.
 
 To look at one airport, type while the board is open: an airport code
 (`KOKC`, or `OKC` for US airports) or part of its name (`stillw`). The board

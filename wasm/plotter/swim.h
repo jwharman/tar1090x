@@ -145,9 +145,10 @@ static void swim_event(u32 ai, int kind, const char *cs, u32 hex, const char *ty
     if (apev_n < APEV_N) apev_n++;
 }
 
-/* is this airport one the board covers (within about 300 nm of the receiver)? */
+/* is this airport one the board covers (within about 300 nm of the receiver, or any when its position is not known)? */
 static int swim_near(int ai) {
     if (ai < 0 || !ap_ready) return 0;
+    if (!have_rx) return 1;
     const airport_t *a = &airports[ai];
     return fabs_(a->lat - rx_lat) <= 5.2 && fabs_(a->lon - rx_lon) <= 5.2 / MAX(0.2, cos_(rx_lat * PI / 180));
 }

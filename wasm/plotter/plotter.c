@@ -62,6 +62,7 @@ static double now_ms, last_overlay_ms;
 static double fisb_last_expire_frame, fisb_redraw_ms;
 static double rx_lat, rx_lon;
 static int have_rx, rx_requested, ac_inflight, basemap_requested;
+static int no_rx;   /* receiver.json came without a position: a server that only collects other receivers' feeds */
 static double refresh_ms = 1000, last_ac_request, last_rx_request;
 static int fetch_errors;
 static int start_view;      /* lat/lon/zoom given in the config (page URL) */
@@ -1268,6 +1269,7 @@ void fetched(u32 id, char *buf, u32 len, int status) {
                     else js_skip(&j);
                 }
                 if (hl && hn) { rx_lat = lat; rx_lon = lon; have_rx = 1; rings_build(); }
+                no_rx = !have_rx;
             }
             {
                 char m[96]; sb_t b; sb_init(&b, m, sizeof(m));
@@ -1488,13 +1490,13 @@ int frame(double t) {
         ol_state = 1; ol_ms = t; request(F_OUTLINE, 0, "data/outline.json", 1);
     }
     relief_pump();
-    if (have_rx && aero_state == 0) { aero_state = 1; request(F_AERO, 0, aero_url, 0); }   /* airports for the board */
+    if ((have_rx || no_rx) && aero_state == 0) { aero_state = 1; request(F_AERO, 0, aero_url, 0); }   /* airports for the board */
     {   /* arrivals and departures; range by altitude band; the extras service's files */
         static double ap_ms, band_local_ms, seen_bg_ms;
         if (t - ap_ms > 1000) { ap_ms = t; airports_update(); }
         /* the FAA's flight plans and reported movements: every 30 s, every 10 min if the server has none */
         if (swim_early && ap_ready && swim_state == 2) { swim_early = 0; swim_state = 0; }
-        if (have_rx && swim_state != 1 && (swim_state == 0 || t - swim_ms > (swim_state == 3 ? 600000 : 30000))) {
+        if ((have_rx || no_rx) && swim_state != 1 && (swim_state == 0 || t - swim_ms > (swim_state == 3 ? 600000 : 30000))) {
             swim_state = 1; swim_ms = t; request(F_FLIGHTS, 0, "extras/flights.json", 1);
         }
         /* FAA delays and TFRs: every 5 minutes, every 30 if the server has none */
