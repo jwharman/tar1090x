@@ -76,6 +76,14 @@ def notes_of(flags, desc):
     return out + (["helicopter"] if (desc or "")[:1] == "H" else [])
 
 
+def same_atis(a, b):
+    """two [letters, time, text] as JSON alike but for the time (after a restart)"""
+    if not a or not b:
+        return False
+    a, b = json.loads(a), json.loads(b)
+    return a[0] == b[0] and a[2] == b[2]
+
+
 class FlightLog:
     def __init__(self, path, days, db, dist, log):
         """db: the aircraft database (lookup(hex), types); dist(lat, lon): nm from the receiver, or None"""
@@ -209,7 +217,7 @@ class FlightLog:
         new = {(ap, k): v for k, by_ap in info.items() for ap, v in by_ap.items()}
         for key in sorted(set(new) | {key for key in self.info if key[1] in info}):
             v = new.get(key, "")
-            if v == self.info.get(key, ""):
+            if v == self.info.get(key, "") or (key[1] == "atis" and same_atis(v, self.info.get(key, ""))):
                 continue
             self.con.execute("INSERT INTO info (t, ap, k, v) VALUES (?,?,?,?)", (round(now),) + key + (v,))
             self.info[key] = v

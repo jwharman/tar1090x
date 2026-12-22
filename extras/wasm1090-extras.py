@@ -275,6 +275,7 @@ class Extras:
     def __init__(self):
         self.db = AircraftDB()
         self.ap_rows = None                    # flights.json's airports: ATIS, runway configuration
+        self.atis_first = {}                   # airport -> its row in ap_rows when its ATIS last changed
         self.book = None                       # the flight log, once started (a SWIM diversion may come before)
         self.rx = None
         self.rx_read = 0
@@ -331,7 +332,11 @@ class Extras:
         """what the airport boards show besides the movements, for the board's replay (flightlog.INFO)"""
         info, js = {}, lambda x: json.dumps(x, separators=(",", ":"))
         if self.ap_rows is not None:
-            info["atis"] = {r[0]: js(r[1:4]) for r in self.ap_rows if r[3]}
+            # the same ATIS is sent again every minute or so: with the time it was first sent
+            rows = {r[0]: r for r in self.ap_rows if r[3]}
+            same = lambda a, b: b and a[1] == b[1] and a[3] == b[3]
+            self.atis_first = {ap: self.atis_first[ap] if same(r, self.atis_first.get(ap)) else r for ap, r in rows.items()}
+            info["atis"] = {ap: js(r[1:4]) for ap, r in self.atis_first.items()}
             info["rvr"] = {r[0]: r[4] for r in self.ap_rows if r[4]}
             info["cfg"] = {r[0]: r[5] for r in self.ap_rows if r[5]}
         if self.faa and self.faa.known:

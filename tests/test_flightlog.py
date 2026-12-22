@@ -145,6 +145,7 @@ A1, A2 = json.dumps(["A", T, "DFW ATIS A"]), json.dumps(["B", T, "DFW ATIS B"])
 info = lambda at, i: (setattr(Clock, "t", at), b.flush(plans, ev, i))
 info(T + 5000, {"atis": {"KDFW": A1, "KDAL": A1}, "cfg": {"KDFW": "Arr 17C"}})
 info(T + 5060, {"atis": {"KDFW": A1, "KDAL": A1}, "cfg": {"KDFW": "Arr 17C"}, "faa": {"KDFW": "[]"}})   # nothing new but the delays
+info(T + 5090, {"atis": {"KDFW": A1.replace(str(T), str(T + 60)), "KDAL": A1}})   # the same ATIS sent again
 info(T + 5120, {})                                                          # not known just now: no change
 b.con.close(); b = make()                                                   # nor by a restart
 info(T + 5180, {"atis": {"KDFW": A2, "KDAL": A1}, "cfg": {}, "faa": {"KDFW": "[]"}})
