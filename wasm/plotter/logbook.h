@@ -5,7 +5,8 @@
  *
  * newest first. A flight is a stretch of reception with gaps under 20 minutes
  * and one callsign; from and to are the FAA flight plan's when FAA SWIM is set
- * up. They go in the info panel under the aircraft's details. Without the
+ * up. They go in the info panel under the aircraft's details; a click on them
+ * opens all of its flights in the flight log page (log.html). Without the
  * service the files are 404s and the panel is as before. */
 
 typedef struct { double t0, t1; char flight[10], from[5], to[5]; } lb_seg_t;
@@ -67,6 +68,14 @@ static void logbook_loaded(u32 addr, const char *buf, u32 len, int ok) {
     }
 }
 
+/* all of the aircraft's flights in the flight log, in a new tab */
+static void logbook_open(void) {
+    const ac_t *a = ac_find(selected_addr);
+    if (!a || !a->hex[0] || a->hex[0] == '~') return;
+    char t[48]; sb_t b; sb_init(&b, t, sizeof(t)); sb_s(&b, "log.html?ac="); sb_s(&b, a->hex); sb_s(&b, "&when=all");
+    js_page(4, t, b.n);
+}
+
 /* line i of the history for the info panel: 0 the heading, then one per flight; 0 when there are no more */
 static int logbook_text(int i, int max, sb_t *b) {
     if (lb_state != 2 || !lb_n || selected_addr != lb_addr) return 0;
@@ -74,6 +83,7 @@ static int logbook_text(int i, int max, sb_t *b) {
     if (i == 0) {
         sb_s(b, "Seen here: "); sb_i(b, lb_total); sb_s(b, lb_total == 1 ? " flight" : " flights");
         if (lb_days) { sb_s(b, " in "); sb_i(b, lb_days); sb_s(b, " days"); }
+        sb_s(b, "  [ Log ]");
         return 1;
     }
     if (i > shown) return 0;

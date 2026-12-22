@@ -26,7 +26,7 @@ rm -rf /opt/tar1090x-extras-venv
 
 install -d /usr/local/share/tar1090/extras
 install -m 0755 wasm1090-extras.py /usr/local/share/tar1090/extras/
-install -m 0644 swim.py nas.py faa.py approach.py nasr.py /usr/local/share/tar1090/extras/
+install -m 0644 swim.py nas.py faa.py approach.py nasr.py flightlog.py /usr/local/share/tar1090/extras/
 install -m 0755 swim-capture.py /usr/local/share/tar1090/extras/
 # a Python of its own, with the Solace client the FAA SWIM feeds need
 if [[ ! -x /opt/wasm1090-extras-venv/bin/python ]]; then
@@ -40,6 +40,11 @@ if [[ ! -f /etc/default/wasm1090-extras ]]; then
 fi
 if [[ -d /etc/lighttpd/conf-enabled ]]; then
     install -m 0644 87-wasm1090-extras.conf /etc/lighttpd/conf-available/
+    # the flight log's searches go through mod_proxy: load it, unless another config already does
+    rm -f /etc/lighttpd/conf-enabled/86-wasm1090-extras-proxy.conf
+    if ! grep -qsE '^[^#]*"mod_proxy"' /etc/lighttpd/lighttpd.conf /etc/lighttpd/conf-enabled/*; then
+        echo 'server.modules += ( "mod_proxy" )' > /etc/lighttpd/conf-enabled/86-wasm1090-extras-proxy.conf
+    fi
     ln -sf ../conf-available/87-wasm1090-extras.conf /etc/lighttpd/conf-enabled/87-wasm1090-extras.conf
     systemctl restart lighttpd
 fi

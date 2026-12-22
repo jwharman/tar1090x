@@ -28,7 +28,7 @@ dst="$avail/89-$name.conf"
     echo
     echo "# the pages (the map also as the bare /$name/) are always checked for a new version:"
     echo "# they name the hashed plotter_*.wasm, so a stale copy keeps an old build running"
-    printf '$HTTP["url"] =~ "^/%s/((index|board)\\.html)?$" {\n    setenv.set-response-header = ( "Cache-Control" => "no-cache, must-revalidate" )\n}\n' "$name"
+    printf '$HTTP["url"] =~ "^/%s/((index|board|log)\\.html)?$" {\n    setenv.set-response-header = ( "Cache-Control" => "no-cache, must-revalidate" )\n}\n' "$name"
     echo
     echo "# the old address of the map goes to the new one"
     printf 'url.redirect += (\n  "^/%s/(index\\.html)?(\\?.*)?$" => "/%s/$2"\n)\n' "$instance" "$name"

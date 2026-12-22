@@ -21,6 +21,8 @@ wasm.js
 tar1090.wasm
 egm96.bin
 plotter.wasm
+airlines.js
+flightlog.js
 board.js
 board.css
 basemap.bin

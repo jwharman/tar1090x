@@ -28,6 +28,10 @@ as <instance>/extras/<file>:
   history/<xx>.json  each aircraft's recent flights here (HISTORY_DAYS, default
                 30), by the first two characters of its hex address
 
+It also keeps a flight log (flightlog.py): every flight heard and every arrival
+and departure the FAA reported, for LOG_DAYS (default 365) in a database in
+EXTRAS_STATE, searched by the page log.html through extras/log.
+
 Go-arounds near the receiver (approach.py) go in seen.json and, like FAA SWIM
 diversions, can be sent as alerts.
 
@@ -76,6 +80,8 @@ ALERT_GOAROUND = env("ALERT_GOAROUND", "1") == "1"
 FAA_STATUS = env("FAA_STATUS", "1") == "1"      # airport delays from nasstatus.faa.gov
 FAA_TFR = env("FAA_TFR", "1") == "1"            # TFRs from tfr.faa.gov
 HISTORY_DAYS = int(env("HISTORY_DAYS", "30") or 0)
+LOG_DAYS = int(env("LOG_DAYS", "365") or 0)       # the flight log (flightlog.py); 0: off
+LOG_PORT = int(env("LOG_PORT", "30981") or 30981)  # on 127.0.0.1; the web server's extras/log goes there
 # Seen today reasons that also send an alert (once a day per aircraft): military, interesting
 # (government and others noted in the aircraft database), rare (a type seen on two days or
 # fewer in 30), new type (never seen here before), loitering (30 minutes or more in one area)
@@ -268,6 +274,7 @@ def send_alert(title, text, hexid=""):
 class Extras:
     def __init__(self):
         self.db = AircraftDB()
+        self.book = None                       # the flight log, once started (a SWIM diversion may come before)
         self.rx = None
         self.rx_read = 0
         self.last_mtime = 0
@@ -284,6 +291,40 @@ class Extras:
             except Exception as e:
                 log(f"{start.__name__[6:]} not started: {e}")
         self.load_history()
+        try:
+            self.start_log()
+        except Exception as e:
+            self.book = None
+            log("flight log not started:", e)
+
+    def start_log(self):
+        if LOG_DAYS <= 0:
+            return
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import flightlog
+        if self.rx is None:
+            self.read_receiver()
+        os.makedirs(STATE, exist_ok=True)
+        dist = lambda lat, lon: dist_nm(self.rx[0], self.rx[1], lat, lon) if self.rx else None
+        self.book = flightlog.FlightLog(os.path.join(STATE, "flightlog.db"), LOG_DAYS, self.db, dist, log)
+        n = self.book.import_history({h: self.hist_past.get(h, []) + self.hist_today.get(h, []) for h in set(self.hist_past) | set(self.hist_today)})
+        if n:
+            log(f"flight log: {n} flights taken from history")
+        try:
+            self.book.serve(LOG_PORT)
+        except OSError as e:
+            log(f"flight log: kept, but not searchable: port {LOG_PORT}: {e}")
+
+    def write_log(self):
+        """the last minute into the flight log"""
+        if not self.book:
+            return
+        plans, events = {}, []
+        if self.swim:
+            plans = self.swim.flights
+            with self.swim.lock:
+                events = [dict(e) for e in self.swim.events.values()]
+        self.book.flush(plans, events)
 
     def start_faa(self):
         if not (FAA_STATUS or FAA_TFR):
@@ -311,6 +352,8 @@ class Extras:
         """an aircraft that went around: Seen today, and an alert"""
         info = dict(self.day_hex.get(hexid) or {}, flight=flight or (self.day_hex.get(hexid) or {}).get("flight", ""))
         self.flag(hexid, info, ["go-around"], t)
+        if self.book:
+            self.book.went_around(hexid, flight, ap, rwy, t)
         log(f"go-around: {flight or hexid} at {ap} runway {rwy}")
         if ALERT_GOAROUND:
             name = flight or info.get("reg") or hexid
@@ -531,6 +574,10 @@ class Extras:
                 self.save_history()
             except Exception as e:
                 log("history not saved:", e)
+        try:
+            self.write_log()
+        except Exception as e:
+            log("flight log not saved:", e)
         st = {"day": self.day, "day_hex": self.day_hex, "interesting": self.interesting[-200:],
               "range": self.range_days, "type_days": self.type_days, "known_since": self.known_since,
               "types_ever": sorted(self.types_ever)}
@@ -592,6 +639,8 @@ class Extras:
         return sum(d.get(typ, 0) for d in self.type_days.values()) <= 2
 
     def flag(self, hexid, info, why, t):
+        if why and self.book:
+            self.book.mark(hexid, why, t)
         key = (hexid, tuple(why))
         if not why or key in self.interesting_keys:
             return
@@ -664,6 +713,8 @@ class Extras:
             alt_ft = 0 if alt == "ground" else alt if isinstance(alt, (int, float)) else None
             if min(a.get("seen", 99), a.get("seen_pos", 99)) < 30:
                 self.hist_note(hexid, flight, now)
+                if self.book:
+                    self.book.note(a, flight, now)
             if self.goarounds and not light(a, info):
                 self.goarounds.update(a, now)   # not light aircraft: their practice approaches are not go-arounds
             gs = a.get("gs")
@@ -876,7 +927,7 @@ class Extras:
                                     "only_here": len(mine - set(theirs)), "missing": missing[:600]})
 
     def run(self, once=False):
-        last_seen = last_state = last_range = last_swim = last_surface = 0
+        last_seen = last_state = last_range = last_swim = last_surface = last_log = 0
         while True:
             t = time.time()
             if t - self.rx_read > 600:
@@ -934,6 +985,12 @@ class Extras:
                     self.write_history()
                 except Exception as e:
                     log("history:", e)
+            if self.book and (t - last_log >= 60 or once):
+                last_log = t
+                try:
+                    self.write_log()
+                except Exception as e:
+                    log("flight log:", e)
             if COMPARE_URL and t - self.compare_at >= COMPARE_INTERVAL:
                 self.compare_at = t
                 threading.Thread(target=self.compare, daemon=True).start()

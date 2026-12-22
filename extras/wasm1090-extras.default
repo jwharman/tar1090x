@@ -49,6 +49,11 @@ FAA_TFR=1
 
 # days of each aircraft's flights kept for the page's "Seen here" history (0: off)
 #HISTORY_DAYS=30
+# days kept in the flight log, the searchable database behind log.html (0: off). Anyone who
+# can open the map can search it. About 1 to 3 MB a day at a busy receiver.
+#LOG_DAYS=365
+# its port on 127.0.0.1; change it in the web server's config too
+#LOG_PORT=30981
 
 # ---- aggregator comparison: off until COMPARE_URL is set ----
 # This sends the receiver's position (from receiver.json) to the aggregator

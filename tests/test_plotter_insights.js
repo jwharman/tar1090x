@@ -447,6 +447,14 @@ async function run() {
     assert.ok(served.some((u) => u.startsWith('extras/history/')), 'asks for its history: ' + served.filter((u) => u.startsWith('extras/h')));
     assert.ok(/Seen here: 2 flights in 30 days/.test(info()) && /KOKC - KSWO/.test(info()), 'history in the info panel:\n' + info());
 
+    {   // a click on them opens all of its flights in the flight log, in a new tab
+        assert.ok(+sv('logy') > 0, 'where the line is: ' + sv('logy'));
+        const was = pages.length;
+        click(60, +sv('logy') + 6); X.frame(t += 16);
+        assert.deepStrictEqual(pages.slice(was).filter((p) => p[0] === 4), [[4, 'log.html?ac=f00009&when=all']], 'the flight log: ' + JSON.stringify(pages.slice(was)));
+        assert.strictEqual(sv('sel'), 'f00009', 'still selected');
+    }
+
     // loitering: 30 minutes circling in one area, level, away from runways
     later.loiter = 0;
     for (let m = 0; m <= 32; m++) { later.loiter = m; t += 61000; tick++; X.frame(t); pump(); X.frame(t + 1); }

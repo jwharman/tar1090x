@@ -463,6 +463,18 @@ Without an airport in the link it opens on the airport chosen last, else the
 busiest one near the receiver. Its map settings are kept apart from the main
 map's.
 
+## Flight log page
+
+`log.html` searches the flight log the extras service keeps
+([extras/README.md](../extras/README.md), "Flight log"): **Flights heard here**
+and **Arrivals and departures**, by callsign or airline name, type ("A380",
+"737", `B738`), registration, airport, runway and dates. Above the list are
+counts by day, airline, type, airport, runway and route; each is a link that
+narrows the search. The search is the page's address, so it can be bookmarked.
+It opens from **Log** on an airport's board page (that airport's movements) and
+from the "Seen here ... [ Log ]" line in an aircraft's details (all of that
+aircraft's flights).
+
 ## Altitude profile
 
 Trails were already coloured by altitude. With an aircraft selected, a chart
@@ -821,6 +833,8 @@ node tests/test_plotter.js                                   # synthetic data, n
 node tests/test_fisb_wasm.js                                 # FIS-B decoder against fisb.js, layers, dark map, weather tied to aircraft
 node tests/test_plotter_extras.js                            # outline, statistics, alerts, Find, filters, units, URL, replay, runways, touch, phone
 node tests/test_plotter_insights.js                          # arrivals board, bands, obstacles, Seen today, comparison, profile, grouping
+node tests/test_flightlog.js                                 # the flight log page: periods, links, rows
+python3 tests/test_flightlog.py                              # the flight log database and its searches
 node tests/test_board.js                                     # the airport board page: reading the ATIS
 python3 tests/test_extras.py                                 # the extras service: range, seen, compare, alerts
 node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG

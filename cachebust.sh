@@ -30,7 +30,7 @@ while read -r FILE; do
     moveFile "$FILE"
 done < "$LISTPATH"
 
-for page in index.html classic.html board.html; do
+for page in index.html classic.html board.html log.html; do
     if [[ -f "$HTMLFOLDER/$page" ]]; then
         sed -i "${sedreplaceargs[@]}" "$HTMLFOLDER/$page"
     fi

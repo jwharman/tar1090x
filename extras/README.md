@@ -17,6 +17,7 @@ fetches as `extras/<file>`:
 | `faa.json` | **FAA airport delays and TFRs**: ground stops, ground delay programs and delays on the board and as map badges; temporary flight restrictions drawn on the map (public FAA data, no account) |
 | `routes/<xx>.json` | **Filed route and next fixes**: the FAA's filed route and the fixes ahead with estimated times, in the aircraft's details, and the route drawn on the map for the selected aircraft (only when SWIM is set up) |
 | `history/<xx>.json` | **Seen here**: each aircraft's flights at this receiver over the last 30 days, in its details panel |
+| `log?<search>` | **Flight log** (`log.html`): searches of the database of flights and movements, answered by the service itself (below) |
 
 It can also send **alerts** for emergency squawks (7500, 7600, 7700), a watch
 list, go-arounds and FAA diversions to ntfy, a Discord or Slack webhook, or
@@ -95,6 +96,8 @@ because it can hold an SMTP password.
 | `FAA_STATUS` | `1` | fetch FAA airport delays (nasstatus.faa.gov) every 5 minutes; `0` off |
 | `FAA_TFR` | `1` | fetch FAA TFRs (tfr.faa.gov) every 15 minutes; `0` off |
 | `HISTORY_DAYS` | `30` | days of each aircraft's flights kept for "Seen here"; `0` off |
+| `LOG_DAYS` | `365` | days kept in the flight log; `0` off |
+| `LOG_PORT` | `30981` | the port on 127.0.0.1 that answers its searches; the web server's config names it too |
 | `ALERT_WATCH` | empty | registrations, callsigns or hex codes, comma separated |
 | `ALERT_NTFY` | empty | an ntfy topic URL, e.g. `https://ntfy.sh/<a-long-random-name>` |
 | `ALERT_WEBHOOK` | empty | a Discord or Slack incoming webhook URL |
@@ -105,6 +108,34 @@ because it can hold an SMTP password.
 | `COMPARE_NAME` | `Aggregator` | its name on the page |
 | `COMPARE_RADIUS_NM` | `100` | how far around the receiver to compare |
 | `COMPARE_INTERVAL_S` | `15` | seconds between requests (at least 10) |
+
+### Flight log
+
+The service keeps every flight it hears in `flightlog.db` (SQLite): callsign,
+aircraft, route, times, altitudes, top speed, nearest distance and what was
+notable about it. With FAA SWIM it also keeps every arrival and departure the
+FAA reports at airports within about 330 nm, with the runway. Go-arounds are
+kept as well. The page `log.html` searches it by callsign or airline, type,
+registration, airport, runway and dates, and counts what it finds by day,
+airline, type, airport and runway. "What used 17C yesterday" is
+`log.html?view=moves&ap=KDFW&rwy=17C&when=yesterday`.
+
+The first start takes over the flights already in `history/`. A new minute of
+flights is written each minute.
+
+**Anyone who can open the map can search the log.** It holds what the map
+showed at the time; to keep it off a public site, set `LOG_DAYS=0`, or put
+`log.html` and `extras/log` behind the web server's own login.
+
+Searches go to `127.0.0.1:30981`, passed on by lighttpd's `mod_proxy`
+(`install.sh` sets that up). They only read, two run at a time, and each is
+stopped after six seconds. For nginx, add this before the `extras/` location:
+
+```nginx
+location = /wasm1090/extras/log {
+    proxy_pass http://127.0.0.1:30981;
+}
+```
 
 ### Alerts
 
@@ -400,7 +431,8 @@ once per reason per day.
 30 days of type counts), `known.txt` (every address seen), `swim.json` (FAA
 SWIM data, when set up), `nasr/` (the FAA's fixes, airways and procedures, with
 SWIM) and `history/` (each day's flights), saved every
-5 minutes and when the service stops. `/run/wasm1090-extras/` holds the output
+5 minutes and when the service stops, and `flightlog.db` (the flight log),
+written every minute. `/run/wasm1090-extras/` holds the output
 files.
 
 ## Remove
@@ -408,6 +440,7 @@ files.
 ```sh
 sudo systemctl disable --now wasm1090-extras
 sudo rm /etc/systemd/system/wasm1090-extras.service /etc/lighttpd/conf-enabled/87-wasm1090-extras.conf /etc/lighttpd/conf-available/87-wasm1090-extras.conf
+sudo rm -f /etc/lighttpd/conf-enabled/86-wasm1090-extras-proxy.conf
 sudo rm -r /usr/local/share/tar1090/extras /var/lib/wasm1090-extras /var/lib/private/wasm1090-extras /opt/wasm1090-extras-venv /etc/default/wasm1090-extras
 sudo systemctl restart lighttpd
 ```
@@ -416,6 +449,7 @@ sudo systemctl restart lighttpd
 
 ```sh
 python3 tests/test_extras.py
+python3 tests/test_flightlog.py
 python3 tests/test_nasr.py
 python3 tests/test_swim.py
 python3 tests/test_faa.py

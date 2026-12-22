@@ -51,6 +51,9 @@ Live example: https://planeplotter.jwharman.com/wasm1090/
   ATIS, a runway diagram with the wind components, FAA status and metering, a
   movements timeline, final approach strips, a surface map, and a list of
   the aircraft on the ground.
+- `log.html`: a searchable log of every flight heard, and with FAA data every
+  arrival and departure nearby with its runway, kept for a year by the extras
+  service.
 
 **FAA data (optional, from the extras service)**
 - Public FAA airport delays and TFRs, with no account needed.

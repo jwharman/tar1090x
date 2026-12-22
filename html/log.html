@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Search the flights this receiver heard, and the arrivals and departures near it (wasm1090)">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="images/tar1090-favicon.png">
+<meta name="theme-color" content="#0b0e14">
+<title>Flight log - wasm1090</title>
+<link rel="stylesheet" href="board.css">
+<style>
+#find { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px 16px 0; }
+[hidden] { display: none !important; }
+#find label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--mute); }
+#find input, #find select { font: 600 14px var(--mono); color: var(--ink); background: #0a0d14; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; height: 34px; color-scheme: dark; }
+#find input { width: 130px; } #find input[name=rwy] { width: 70px; } #find input[type=date] { width: 150px; }
+#find button { height: 34px; } #find button[type=submit] { background: #1d3a66; border-color: #2f5b9c; font-weight: 650; }
+.tabs { display: flex; gap: 6px; }
+.tabs a { color: var(--mute); text-decoration: none; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; font-weight: 600; }
+.tabs a.on { color: #000; background: var(--amber); border-color: var(--amber); }
+#top h1 { margin: 0; font-size: 20px; }
+#msg { padding: 12px 16px 0; font-size: 13.5px; } #msg b { font: 700 17px var(--mono); color: var(--amber); }
+#stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; padding: 10px 16px 0; }
+#stats .top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 13px; }
+#stats .top a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #stats .top span { font-family: var(--mono); text-align: right; color: var(--mute); }
+#stats svg { width: 100%; height: 150px; display: block; }
+#rows a, #stats a { color: inherit; text-decoration: none; } #rows a:hover, #stats a:hover { color: var(--blue); text-decoration: underline; }
+#rows tr { cursor: default; } .board { margin: 10px 16px; } .scroll { max-height: none; }
+#more { display: block; margin: 0 auto 14px; }
+.why { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; margin: 0 4px 2px 0; border-radius: 4px; background: #1d2335; color: #aab6ce; }
+.why.hot { background: #3b2512; color: var(--orange); }
+#rows td { white-space: nowrap; } #rows td.notes { white-space: normal; min-width: 120px; }
+@media (max-width: 760px) { #find, #msg, #stats { padding-left: 8px; padding-right: 8px; } .board { margin: 10px 8px; } #find label { flex: 1 1 40%; } #find input, #find select { width: 100% !important; } }
+</style>
+</head>
+<body>
+<header id="top">
+  <a class="back" href="./" title="Back to the map">&#9664; Map</a>
+  <h1>Flight log</h1>
+  <nav class="tabs" id="tabs"></nav>
+  <span style="flex:1"></span>
+  <button id="tzbtn" title="Show times in UTC or local time">Local</button>
+</header>
+<form id="find" autocomplete="off">
+  <input type="hidden" name="view">
+  <label>Callsign or airline<input name="cs" placeholder="AAL12, Delta" maxlength="30" spellcheck="false"></label>
+  <label>Aircraft type<input name="type" placeholder="A380, B738" maxlength="30" spellcheck="false"></label>
+  <label class="f">Registration or hex<input name="ac" placeholder="N12345" maxlength="12" spellcheck="false"></label>
+  <label>Airport<input name="ap" placeholder="KDFW" maxlength="8" spellcheck="false"></label>
+  <label class="m">Runway<input name="rwy" placeholder="17C" maxlength="3" spellcheck="false"></label>
+  <label class="m">Movement<select name="kind"><option value="">All</option><option value="A">Arrivals</option><option value="D">Departures</option><option value="G">Go-arounds</option></select></label>
+  <label class="f">Notable<select name="why"><option value="">Any flight</option><option value="military">Military</option><option value="helicopter">Helicopters</option><option value="interesting">Interesting</option><option value="rare">Rare type</option><option value="new type">New type here</option><option value="first">First time here</option><option value="emergency">Emergency squawk</option><option value="diverting">Diverted</option><option value="go-around">Go-around</option><option value="loitering">Loitering</option><option value="high">50,000 ft or higher</option><option value="fast">650 kt or faster</option></select></label>
+  <label>When<select name="when"><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="month">This month</option><option value="all">All of the log</option><option value="dates">Dates&hellip;</option></select></label>
+  <label class="d">From<input type="date" name="from"></label>
+  <label class="d">To<input type="date" name="to"></label>
+  <button type="submit">Search</button>
+  <a class="back" id="clear" href="log.html" style="padding-bottom:7px">Clear</a>
+</form>
+<div id="msg" role="status">Loading&hellip;</div>
+<section id="stats"></section>
+<div class="board" id="list" hidden><div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></div>
+<button id="more" hidden>Show more</button>
+<script src="airlines.js"></script>
+<script src="flightlog.js"></script>
+</body>
+</html>

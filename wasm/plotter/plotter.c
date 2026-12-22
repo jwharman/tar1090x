@@ -345,7 +345,7 @@ static sb_t *line_new(int font, u32 color) {
     return &b;
 }
 
-static float info_y1, info_x1, info_watch_y0, info_watch_y1;
+static float info_y1, info_x1, info_watch_y0, info_watch_y1, info_log_y0, info_log_y1;
 static void draw_info(double now) {
     float u = V.dpr, pad = 10 * u, top = compact ? toolbar_y1 + 8 * u : pad;
     int fn = font_pick(0, 12.5f * u), fbd = font_pick(1, 12.5f * u), ft = font_pick(1, 16 * u);
@@ -380,9 +380,9 @@ static void draw_info(double now) {
             if (flt_alt || flt_src != FS_ALL || flt_mil) sb_s(b, " (Options)");
         }
     }
-    info_watch_y0 = info_watch_y1 = 0;
+    info_watch_y0 = info_watch_y1 = info_log_y0 = info_log_y1 = 0;
 
-    int watch_line = -1;
+    int watch_line = -1, log_line = -1;
     if (a) {
         b = line_new(-1, 0);
         b = line_new(2, RGB(15, 25, 60));
@@ -486,6 +486,7 @@ static void draw_info(double now) {
                 sb_init(&hb, hl, sizeof(hl));
                 if (!logbook_text(i, compact ? 2 : 4, &hb)) break;
                 b = line_new(i == 0 ? 1 : 0, i == 0 ? RGB(40, 60, 110) : RGB(60, 70, 95)); sb_s(b, hl);
+                if (i == 0) log_line = nlines - 1;
             }
         }
         b = line_new(0, RGB(50, 55, 70));
@@ -539,6 +540,7 @@ static void draw_info(double now) {
     info_y1 = top + h + pad * 0.5f; info_x1 = pad + w + 2 * pad;
     float y = top + pad;
     for (int i = 0; i < nlines; i++) {
+        if (i == log_line) { info_log_y0 = y - 2 * u; info_log_y1 = y + fonts[fbd].ascent + fonts[fbd].descent + 2 * u; }
         if (i == watch_line) { info_watch_y0 = y - 2 * u; info_watch_y1 = y + fonts[fbd].ascent + fonts[fbd].descent + 2 * u; }
         if (line_font[i] == (u8)-1) {
             fill_rect(FB, V.W, V.H, (int)(2 * pad), (int)(y + 2 * u), (int)(2 * pad + w), (int)(y + 2 * u + u), RGB(200, 205, 215), 1);
@@ -886,7 +888,7 @@ static void render_overlay(void) {
     draw_aircraft(now_ms);
     nui = 0;
     bars_h = compact && (rp_on || grids_shown()) ? 42 * V.dpr : 0;
-    if (compact && show_options) { info_y1 = toolbar_y1; info_x1 = 0; info_watch_y1 = 0; }   /* a phone: Options covers it */
+    if (compact && show_options) { info_y1 = toolbar_y1; info_x1 = 0; info_watch_y1 = info_log_y1 = 0; }   /* a phone: Options covers it */
     else if (!embed) draw_info(now_ms);
     if (!embed) {
         info_y1 = draw_alerts(info_y1);
@@ -999,6 +1001,7 @@ static void click(double x, double y) {
     if (profile_inside((float)x, (float)y)) { if (x >= pf_cx0 && x <= pf_cx1) profile_seek((float)x); overlay_dirty = 1; return; }
     if (alerts_inside((float)x, (float)y)) { alerts_click((float)y); overlay_dirty = 1; return; }
     if (info_watch_y1 > 0 && x < info_x1 && y >= info_watch_y0 && y < info_watch_y1) { key_(87, 0); return; }
+    if (info_log_y1 > 0 && x < info_x1 && y >= info_log_y0 && y < info_log_y1) { logbook_open(); return; }
     if (sheet_y0 > 0 && selected_addr && y >= sheet_y0 && y < V.H - 30 * V.dpr - bars_h) return;   /* on the details sheet */
     if (sb_inside((float)x, (float)y)) { sidebar_click((float)x, (float)y); return; }
     if (now_ms - last_click_ms < 350 && fabs_(x - last_click_x) < 12 * V.dpr && fabs_(y - last_click_y) < 12 * V.dpr) {
@@ -1050,6 +1053,7 @@ static void hover(double x, double y) {
         || alerts_inside((float)x, (float)y) || board_inside((float)x, (float)y) || profile_inside((float)x, (float)y)) { set_cursor(1); return; }
     if (stats_inside((float)x, (float)y)) { set_cursor(y < st_tab_y1 && x >= st_tab_x0 && x < st_tab_x1 ? 1 : 0); return; }
     if (info_watch_y1 > 0 && x < info_x1 && y >= info_watch_y0 && y < info_watch_y1) { set_cursor(1); return; }
+    if (info_log_y1 > 0 && x < info_x1 && y >= info_log_y0 && y < info_log_y1) { set_cursor(1); return; }
     if (in_list) { set_cursor(hr >= 0 || (float)y < sb_head_y1 ? 1 : 0); return; }
     ac_t *ha = b ? 0 : ac_hit((float)x, (float)y);
     int hf = b || ha ? 0 : fisb_hit((float)x, (float)y, 2);
@@ -1588,6 +1592,7 @@ const char *state_debug(void) {
     for (int i = 0; i < la_nbtn; i++) { if (i) sb_c(&b, ','); sb_i(&b, (s64)((la_btn[i][0] + la_btn[i][2]) / 2)); sb_c(&b, '@'); sb_i(&b, (s64)((la_btn[i][1] + la_btn[i][3]) / 2)); }
     sb_s(&b, " alerts="); sb_i(&b, al_n);
     sb_s(&b, " sel="); { const ac_t *a = selected_addr ? ac_find(selected_addr) : 0; sb_s(&b, a ? a->hex : "-"); }
+    if (info_log_y1 > 0) { sb_s(&b, " logy="); sb_i(&b, (s64)info_log_y0); }
     sb_s(&b, " tip="); { const ac_t *a = tip_addr ? ac_find(tip_addr) : 0; sb_s(&b, a && tip_on ? a->hex : "-"); }
     if (first >= 0) { sb_s(&b, " first="); sb_s(&b, acs[first].hex); sb_c(&b, ','); sb_i(&b, (s64)acs[first].sx); sb_c(&b, ','); sb_i(&b, (s64)acs[first].sy); }
     view_end();

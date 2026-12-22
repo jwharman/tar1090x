@@ -70,6 +70,7 @@ os.environ.update({
     "EXTRAS_OUT": out, "EXTRAS_STATE": state, "EXTRAS_HTML": html,
     "ALERT_NTFY": f"http://127.0.0.1:{port}/topic", "ALERT_WATCH": "N1", "ALERT_LINK": "https://example.test/wasm1090/",
     "COMPARE_URL": f"http://127.0.0.1:{port}/v2/lat/{{lat}}/lon/{{lon}}/dist/{{nm}}", "COMPARE_NAME": "TestAgg", "COMPARE_RADIUS_NM": "250",
+    "LOG_PORT": "30989",
     "FAA_STATUS": "0", "FAA_TFR": "0",   # tests/test_faa.py covers these; nothing goes to the FAA from here
 })
 spec = importlib.util.spec_from_file_location("extras", os.path.join(HERE, "..", "extras", "wasm1090-extras.py"))
