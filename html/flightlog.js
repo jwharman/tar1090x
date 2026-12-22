@@ -98,7 +98,7 @@ function flightRow(r) {
 const KIND = { A: ['Landed', 'ok'], D: ['Took off', 'air'], G: ['Went around', 'ga'] };
 function moveRow(r) {
     const k = KIND[r.kind] || [r.kind, 'done'];
-    return `<td class="t">${hhmm(r.t)}</td><td><span class="pill ${k[1]}" style="animation:none">${esc(k[0])}</span></td><td class="ap"><b>${apLink(r.ap)}</b></td><td class="ac">${rwyLink(r.ap, r.rwy)}</td>`
+    return `<td class="t"><a href="board.html?airport=${encodeURIComponent(r.ap)}&amp;t=${r.t - 60}" title="The airport's board a minute before">${hhmm(r.t)}</a></td><td><span class="pill ${k[1]}" style="animation:none">${esc(k[0])}</span></td><td class="ap"><b>${apLink(r.ap)}</b></td><td class="ac">${rwyLink(r.ap, r.rwy)}</td>`
         + `${flightCell(r)}<td class="ap"><b>${r.other ? `<span class="muted">${r.kind === 'A' ? 'from' : 'to'}</span> ${link(r.other, { ap: r.other })}` : ''}</b></td>${regCell(r)}${typeCell(r)}`;
 }
 const HEAD = {

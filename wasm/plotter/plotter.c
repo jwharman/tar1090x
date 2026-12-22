@@ -1518,7 +1518,7 @@ int frame(double t) {
     }
     {   /* replay: keep about as much as the trail history setting reaches back */
         static double prune_ms;
-        if (t - prune_ms > 60000 && json_now > 0) { prune_ms = t; rp_prune(json_now - (MAX(hist_minutes, 60) + 10) * 60.0); }
+        if (t - prune_ms > 60000 && json_now > 0) { prune_ms = t; double cut = json_now - (MAX(hist_minutes, 60) + 10) * 60.0; rp_prune(rp_page ? MIN(cut, rp_t - 2 * 3600) : cut); }
     }
     if (rp_on) {
         rp_tick(t);

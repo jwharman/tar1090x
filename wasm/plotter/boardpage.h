@@ -21,12 +21,36 @@
  * sees at the airport and this receiver does not hear (surface.h).
  *   view_to(lat, lon, zoom)
  *
+ * The page can also show the airport at an earlier time:
+ *
+ *   replay_at(t)     show the map, and answer board_json, as of Unix time t
+ *   replay_feed(p,n) positions for it: a history chunk (chunks/chunk_<ms>.gz,
+ *                    unpacked) in a buffer from alloc(); returns how many are held
+ *   replay_clear()   forget them all
+ *
+ * board_json then lists the movements up to 5 hours after t as well.
+ *
  * The page hears which aircraft is selected on the map through the page
  * import, kind 3, with its hex code (empty when none). */
 
 static char qbuf[256];
 static char bj_out[96 * 1024];
 static u32 embed_sel_last = 0xffffffffu;
+
+EXPORT(replay_at)
+void replay_at(double t) {
+    if (!(t > 0)) return;
+    rp_page = rp_on = 1; rp_playing = 0;   /* the page moves the clock */
+    rp_t = t; rp_tick_ms = now_ms;
+    overlay_dirty = 1;
+}
+EXPORT(replay_feed)
+u32 replay_feed(char *buf, u32 len) {
+    if (buf) { if (rp_page) hist_chunk(buf, len); xfree(buf); }
+    return rp_total;
+}
+EXPORT(replay_clear)
+void replay_clear(void) { if (rp_page) rp_clear(); }
 
 EXPORT(q_buf)
 char *q_buf(void) { return qbuf; }
@@ -74,17 +98,26 @@ static void bj_busy(sb_t *b, double t1) {
     sb_c(b, ']');
 }
 
+static void board_write(void);
+
 EXPORT(board_json)
 const char *board_json(u32 n) {
     qbuf_end(n);
+    if (rp_on) rp_build(now_ms);   /* also in a tab in the background, which draws nothing */
+    view_begin();
+    board_write();
+    view_end();
+    return bj_out;
+}
+static void board_write(void) {
     sb_t b; sb_init(&b, bj_out, sizeof(bj_out));
-    double t1 = json_now > 0 ? json_now : 0;
+    double t1 = rp_on ? rp_t : json_now > 0 ? json_now : 0;
     sb_s(&b, "{\"now\":"); sb_f(&b, t1, 1);
     sb_s(&b, ",\"ready\":"); sb_i(&b, ap_ready ? 1 : aero_state == 3 ? -1 : 0);
     if (have_rx) { sb_s(&b, ",\"rx\":["); sb_f(&b, rx_lat, 5); sb_c(&b, ','); sb_f(&b, rx_lon, 5); sb_c(&b, ']'); }
     if (ap_ready) bj_busy(&b, t1);
     int ai = ap_ready ? airport_by_id(qbuf) : -1;
-    if (ai < 0) { sb_c(&b, '}'); return bj_out; }
+    if (ai < 0) { sb_c(&b, '}'); return; }
     const airport_t *a = &airports[ai];
     double cl = cos_(a->lat * PI / 180);
     sb_s(&b, ",\"ap\":{\"id\":"); sb_js(&b, a->id); sb_s(&b, ",\"name\":"); sb_js(&b, a->name);
@@ -105,7 +138,7 @@ const char *board_json(u32 n) {
         static u16 ord[APEV_N]; int no = 0;
         for (int i = 0; i < apev_n; i++) {
             const apev_t *e = &apevs[i];
-            if (e->ap != ai || e->t < t1 - 6 * 3600 || e->t > t1 + 60) continue;
+            if (e->ap != ai || e->t < t1 - 6 * 3600 || e->t > t1 + (rp_on ? 5 * 3600 : 60)) continue;
             int j = no++;
             while (j > 0 && apevs[ord[j - 1]].t > e->t) { ord[j] = ord[j - 1]; j--; }
             ord[j] = (u16)i;
@@ -113,9 +146,12 @@ const char *board_json(u32 n) {
         for (int i = 0; i < no; i++) {
             const apev_t *e = &apevs[ord[i]];
             const ac_t *c = e->addr ? ac_find(e->addr) : 0;
+            /* its callsign: as it was then (it may have flown on since under another) */
+            const rp_id *r = e->addr && !e->src ? rp_find(e->addr) : 0;
+            const char *cs = r && r->ncs ? rp_flight_at(r, (float)(e->t - rp_base)) : e->flight[0] ? e->flight : c ? c->flight : "";
             char hx[8] = ""; if (e->addr) { sb_t h; sb_init(&h, hx, sizeof(hx)); for (int s = 20; s >= 0; s -= 4) sb_c(&h, "0123456789abcdef"[(e->addr >> s) & 15]); }
             if (i) sb_c(&b, ',');
-            sb_c(&b, '['); sb_i(&b, e->kind); sb_c(&b, ','); sb_js(&b, c && c->flight[0] ? c->flight : e->flight); sb_c(&b, ',');
+            sb_c(&b, '['); sb_i(&b, e->kind); sb_c(&b, ','); sb_js(&b, cs); sb_c(&b, ',');
             sb_js(&b, c ? c->hex : hx); sb_c(&b, ','); sb_js(&b, c && c->type[0] ? c->type : e->type); sb_c(&b, ',');
             sb_js(&b, ev_runway(e)); sb_c(&b, ','); sb_f(&b, e->t, 0); sb_c(&b, ','); sb_i(&b, e->src); sb_c(&b, ']');
         }
@@ -170,7 +206,7 @@ const char *board_json(u32 n) {
         sb_c(&b, ']');
     }
     /* and those the FAA's surface radar sees here that this receiver does not */
-    for (int i = 0; i < srf_n && now_ms - srf_loaded_ms < 60000; i++) {
+    for (int i = 0; i < srf_n && !rp_on && now_ms - srf_loaded_ms < 60000; i++) {
         const srf_t *g = &srfs[i];
         if (!same_ap(g->ap, slen(g->ap), a->id) || srf_local(g, 0)) continue;   /* listed above */
         if (b.n > sizeof(bj_out) - 800) break;
@@ -192,7 +228,6 @@ const char *board_json(u32 n) {
         sb_s(&b, ",\"\",0,\"FAA\"]");
     }
     sb_s(&b, "]}");
-    return bj_out;
 }
 
 EXPORT(ap_names)
@@ -224,16 +259,18 @@ void select_hex(u32 n, int centre) {
     qbuf_end(n);
     if (!qbuf[0]) { selected_addr = 0; overlay_dirty = 1; return; }
     int non; u32 addr = parse_hex(qbuf, &non) | (non ? NONICAO : 0);
-    ac_t *a = ac_find(addr);
-    if (!a) {   /* one only the FAA's surface radar sees: ringed on the map */
+    view_begin();   /* the replay's aircraft while it is on */
+    const ac_t *a = ac_find(addr);
+    int found = a != 0, pos = a && a->has_pos;
+    double mx = pos ? a->mx : 0, my = pos ? a->my : 0;
+    view_end();
+    if (!found) {   /* one only the FAA's surface radar sees: ringed on the map */
         for (int i = 0; i < srf_n; i++) if (srfs[i].addr == addr) { selected_addr = embed_sel_last = addr; overlay_dirty = 1; break; }
         return;
     }
     selected_addr = addr;
     embed_sel_last = addr;   /* the page asked: no need to tell it */
-    view_begin();
-    if (centre && a->has_pos) { V.cx = a->mx; V.cy = a->my; view_update(); base_dirty = 1; }
-    view_end();
+    if (centre && pos) { V.cx = mx; V.cy = my; view_update(); base_dirty = 1; }
     overlay_dirty = 1;
 }
 
@@ -250,7 +287,9 @@ void view_to(double lat, double lon, double zoom) {
 static void embed_report(void) {
     if (!embed || selected_addr == embed_sel_last) return;
     embed_sel_last = selected_addr;
+    view_begin();
     const ac_t *a = selected_addr ? ac_find(selected_addr) : 0;
     const char *h = a ? a->hex : "";
     js_page(3, h, slen(h));
+    view_end();
 }

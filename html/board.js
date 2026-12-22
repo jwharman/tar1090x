@@ -11,6 +11,10 @@
 // the module fetches anyway: this page reads the same download. FAA delays
 // come from extras/faa.json. Without the extras service the boards show what
 // this receiver saw.
+//
+// board.html?airport=KDFW&t=<Unix time> is the same page at an earlier time (the
+// replay, further down): the movements, ATIS, runways and delays from the flight
+// log, and the aircraft from tar1090's history chunks for as far as they go back.
 'use strict';
 
 const $ = (s) => document.querySelector(s);
@@ -18,7 +22,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': 
 
 const st = {
     id: '', B: null, FL: null, FAA: null, names: {}, asked: new Set(), sel: '', utc: false,
-    viewSet: '', lastDep: '', lastArr: '', X: null,
+    viewSet: '', lastDep: '', lastArr: '', X: null, rep: null,
 };
 try { st.utc = localStorage.getItem('wasm1090-board-utc') === '1'; } catch (e) { /* private mode */ }
 
@@ -50,7 +54,7 @@ function apLabel(code) {
     return n ? n[0] : '';
 }
 function wantName(code) { if (code && /^[A-Z0-9]{3,4}$/.test(code) && !(code in st.names)) st.asked.add(code); }
-function now() { return st.B && st.B.now > 0 ? st.B.now : Date.now() / 1000; }
+function now() { return st.rep ? st.rep.t : st.B && st.B.now > 0 ? st.B.now : Date.now() / 1000; }
 
 // ---- the module -------------------------------------------------------------------------
 async function startMap() {
@@ -66,11 +70,11 @@ async function startMap() {
         fetch: (id, p, n) => {
             const url = str(p, n);
             // the FAA data: the module reads it, and so does this page
-            const peek = /^extras\/flights\.json/.test(url) ? (j) => { st.FL = j; render(); } : null;
+            const peek = /^extras\/flights\.json/.test(url) ? (j) => { if (!st.rep) { st.FL = j; render(); } } : null;
             done(id, fetch(url, { cache: id & 0x80000000 ? 'no-store' : 'default' }).then((r) => { if (peek && !r.ok) { st.noFL = true; render(); } return r; }), peek);
         },
         post: (id, p, n, b, bn) => done(id, fetch(str(p, n), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: str(b, bn) })),
-        store: (p, n) => { try { localStorage.setItem('wasm1090-board-map', str(p, n)); } catch (e) { /* private mode */ } },
+        store: (p, n) => { if (!st.rep) try { localStorage.setItem('wasm1090-board-map', str(p, n)); } catch (e) { /* private mode */ } },
         log: (p, n) => console.log(str(p, n)),
         cursor: (k) => { canvas.style.cursor = ['default', 'pointer', 'grabbing'][k] || 'default'; },
         open: (p, n) => { location.href = str(p, n); },
@@ -84,6 +88,7 @@ async function startMap() {
     let saved = '';
     try { saved = (localStorage.getItem('wasm1090-board-map') || '').replace(/[^\w=&-]/g, ''); } catch (e) { /* private mode */ }
     if (!saved) saved = 'lb=1&ov=4&dk=1&v=6';   // labels on, runways drawn, dark map
+    if (st.rep) saved += '&hm=0';   // the replay loads the history it needs itself
     const cfg = new TextEncoder().encode(`basemap=${BOARD_FILES.basemap}\ndb=${databaseFolder}\nclassic=classic.html\nosm=osm\nchunks=chunks\n`
         + `routes=${routes}\nroutes_on=${typeof useRouteAPI !== 'undefined' && useRouteAPI ? 1 : 0}\nsettings=${saved}\n`
         + `fisb=0\naero=${BOARD_FILES.aero}\nobstacles=${BOARD_FILES.obstacles}\nepoch=${Date.now() - performance.now()}\nembed=1\n`);
@@ -106,7 +111,9 @@ async function startMap() {
     canvas.onpointerleave = (e) => { if (e.pointerType === 'mouse') X.pointer(4, e.pointerId, 0, 0); };
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); at(e, (x, y) => X.wheel(x, y, e.deltaY * (e.deltaMode ? 33 : 1))); }, { passive: false });
     canvas.oncontextmenu = (e) => e.preventDefault();
+    let last = 0;
     const tick = (t) => {
+        if (st.rep) { replayTick(Math.min(1, (t - last) / 1000)); X.replay_at(st.rep.t); last = t; }
         if (X.frame(t) && w * h * 4 <= X.memory.buffer.byteLength) ctx.putImageData(new ImageData(new Uint8ClampedArray(X.memory.buffer, X.fb(), w * h * 4), w, h), 0, 0);
         requestAnimationFrame(tick);
     };
@@ -122,6 +129,7 @@ function query(fn, s) {
 }
 function poll() {
     if (!st.X) return;
+    if (st.rep) st.X.replay_at(st.rep.t);
     try { st.B = JSON.parse(query(st.X.board_json, st.id)); } catch (e) { console.warn('board_json', e); return; }
     if (!st.id && st.B.ready === 1) {   // no airport chosen: the busiest one near the receiver
         const busy = st.B.busy || [];
@@ -176,10 +184,16 @@ function choose(id, auto) {
     if (!auto) { try { localStorage.setItem('wasm1090-board-ap', id); } catch (e) { /* private mode */ } }
     const q = new URLSearchParams(location.search); q.set('airport', id);
     history.replaceState(null, '', `${location.pathname}?${q}`);
-    $('#backlink').href = `./?airport=${id}`; $('#loglink').href = `log.html?view=moves&ap=${id}`;
-    document.title = `${id} departures and arrivals`;
+    links(id);
+    if (st.rep) { st.rep.data = null; replayLoad(); }
     poll();
 }
+function links(id) {
+    $('#backlink').href = `./?airport=${id}`; $('#loglink').href = `log.html?view=moves&ap=${id}`;
+    $('#rep-live').href = `board.html?airport=${id}`;
+    document.title = `${id} ${st.rep ? 'replay' : 'departures and arrivals'}`;
+}
+$('#replink').onclick = (e) => { e.preventDefault(); location.href = `board.html?${st.id ? `airport=${st.id}&` : ''}t=${Math.round(Date.now() / 1000) - 3600}`; };
 $('#pick').onsubmit = (e) => { e.preventDefault(); choose($('#pickin').value); };
 $('#tzbtn').onclick = () => { st.utc = !st.utc; try { localStorage.setItem('wasm1090-board-utc', st.utc ? '1' : '0'); } catch (e) { /* */ } render(); };
 $('#sel-close').onclick = () => { st.sel = ''; st.selKey = ''; if (st.X) st.X.select_hex(writeQ(''), 0); render(); };
@@ -329,14 +343,24 @@ function buildBoards(ap) {
     for (const e of FL.events || []) {
         if (!sameAp(e[0], id)) continue;
         const r = get(e[1] === 'D' ? dep : arr, e[2], e[3]);
-        r.type = r.type || e[4]; r.rwy = e[5] || r.rwy; r.act = e[6]; r.faa = 1;
+        r.type = r.type || e[4]; r.rwy = e[5] || r.rwy; r.act = e[6]; r.faa = 1; r.reg = r.reg || e[9];
         if (e[1] === 'D') r.to = r.to || e[7]; else r.from = r.from || e[7];
         wantName(e[7]);
     }
+    for (const e of FL.around || []) { const r = get(arr, e[2], e[3]); r.ga = Math.max(r.ga || 0, e[6]); r.gaRwy = e[5]; r.type = r.type || e[4]; }   // the replay's go-arounds
     for (const e of B.ev || []) {   // [kind, flight, hex, type, runway, t, src]
+        if (st.rep && (e[5] > t || (e[0] === 3 && FL.around))) continue;
         if (e[0] === 2) { const r = get(dep, e[1], e[2]); r.type = r.type || e[3]; r.rwy = r.rwy || e[4]; r.act = r.act || e[5]; r.seen = 1; }
         else if (e[0] === 1) { const r = get(arr, e[1], e[2]); r.type = r.type || e[3]; r.rwy = r.rwy || e[4]; if (!r.act || Math.abs(r.act - e[5]) < 1800) r.act = Math.max(r.act || 0, e[5]); r.seen = 1; }
         else if (e[0] === 3) { const r = get(arr, e[1], e[2]); r.ga = Math.max(r.ga || 0, e[5]); r.gaRwy = e[4]; }
+    }
+    // the replay knows what comes next: those yet to leave or land, at the time they did
+    for (const e of [...(FL.later || []), ...(st.rep ? (B.ev || []).filter((x) => x[5] > t && x[0] < 3).map((x) => [id, x[0] === 2 ? 'D' : 'A', x[1], x[2], x[3], x[4], x[5], '', '', '']) : [])]) {
+        const r = get(e[1] === 'D' ? dep : arr, e[2], e[3]);
+        if (r.act || r.soon) continue;
+        r.soon = e[6]; r.plan = 1; r.type = r.type || e[4]; r.rwy = r.rwy || e[5]; r.reg = r.reg || e[9];
+        if (e[1] === 'D') { r.est = e[6]; r.to = r.to || e[7]; } else { r.eta = e[6]; r.from = r.from || e[7]; }
+        wantName(e[7]);
     }
     // TBFM: an arrival's meter fix, runway and scheduled times; a departure's, when this airport's
     // departures are metered to theirs. [callsign, from, to, type, fix, gate, runway, STA fix, ETA fix,
@@ -415,8 +439,8 @@ function buildBoards(ap) {
         if (a && !r.type) r.type = a.type;
         let eta = (r.mt && (r.mt.staR || r.mt.etaR)) || r.eta;
         r.pred = null;
-        if (a && !g && !r.act && !fin[a.hex] && !(r.mt && r.mt.rwy) && a.dist != null && a.dist < 250) r.pred = predictLanding(a, ap, landOn, t);
-        if (a && !g && a.gs > 60 && a.dist != null) {
+        if (a && !g && !r.act && !r.soon && !fin[a.hex] && !(r.mt && r.mt.rwy) && a.dist != null && a.dist < 250) r.pred = predictLanding(a, ap, landOn, t);
+        if (a && !g && a.gs > 60 && a.dist != null && !r.soon) {
             r.etaCalc = r.pred ? r.pred.t : t + (fin[a.hex] ? fin[a.hex].d : a.dist * 1.15 + 4) / a.gs * 3600 + 60;
             if (!eta || fin[a.hex]) eta = r.etaCalc;
         }
@@ -435,7 +459,7 @@ function buildBoards(ap) {
     deps.sort(byWhen); arrs.sort(byWhen);
     // keep the last few that have left or landed above the upcoming ones
     const trim = (list, isDone) => { const done = list.filter(isDone), rest = list.filter((r) => !isDone(r)); return [...done.slice(-6), ...rest].slice(0, 70); };
-    return { deps: trim(deps, (r) => r.status.past), arrs: trim(arrs, (r) => r.status.past), fin, parked };
+    return { deps: trim(deps, (r) => r.status.past), arrs: trim(arrs, (r) => r.status.past), allDeps: deps, allArrs: arrs, fin, parked };
 }
 
 function depStatus(r, a, g, ap, t) {
@@ -510,7 +534,7 @@ function arrStatus(r, a, g, ap, t) {
 // ---- drawing ------------------------------------------------------------------------------
 function flightCell(r) {
     const a = r.live, al = airline(r.cs);
-    const reg = a && a.reg && a.reg !== r.cs ? a.reg : '';
+    let reg = (a && a.reg) || r.reg || ''; if (reg === r.cs) reg = '';
     return `<td><span class="fl">${al && al.name ? `<span class="al" style="background:${al.col}">${al.code}</span>` : ''}${esc(r.cs)}</span>${r.faa ? '<span class="src" title="Reported by the FAA">FAA</span>' : ''}`
         + `<span class="two">${esc([al ? al.name : '', reg].filter(Boolean).join(' · '))}</span></td>`;
 }
@@ -519,7 +543,7 @@ function apCell(code) {
 }
 function typeCell(r) {
     const a = r.live;
-    return `<td class="ac hide-s">${esc(r.type || (a && a.type) || '')}<span class="two">${esc(a && a.typeLong ? a.typeLong : '')}</span></td>`;
+    return `<td class="ac hide-s">${esc(r.type || (a && a.type) || '')}<span class="two">${esc((a && a.typeLong) || (st.rep && st.rep.data && st.rep.data.types[r.type]) || '')}</span></td>`;
 }
 function statusCell(s) {
     return `<td class="st"><span class="pill ${s.cls}">${esc(s.text)}</span>${s.sub ? `<span class="two">${esc(s.sub)}</span>` : ''}</td>`;
@@ -528,11 +552,13 @@ function timeCell(r, kind, t) {
     let main = r.when, note = '';
     if (kind === 'D') {
         if (r.act) note = 'actual';
+        else if (r.soon) note = 'leaves';
         else if (r.edct && r.edct > t - 300) { main = r.edct; note = r.est ? `<s>${hhmm(r.est)}</s>` : 'EDCT'; }
         else if (r.est) note = 'estimated';
         else if (r.clr) note = 'cleared';
     } else {
         if (r.act) note = 'landed';
+        else if (r.soon) note = 'lands';
         else if (r.fin) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : 'estimated'; }
         else if (r.mt && (r.mt.staR || r.mt.etaR)) { main = r.mt.staR || r.mt.etaR; note = r.mt.staR ? 'scheduled' : 'TBFM estimate'; }
         else if (r.etaCalc && (!r.eta || r.live)) { main = r.etaCalc || r.when; note = r.eta && Math.abs(r.eta - main) > 120 ? `FAA ${hhmm(r.eta)}` : r.pred ? `predicted ${r.pred.rwy}` : 'estimated'; }
@@ -563,6 +589,7 @@ function renderBoards(ap, boards, t) {
     $('#arr-count').textContent = `${na} upcoming`;
 }
 function emptyText(what) {
+    if (st.rep) return st.rep.data || st.rep.err ? `No ${what} known around this time.` : 'Loading&hellip;';
     if (!st.B || st.B.ready === 0) return 'Loading&hellip;';
     if (!st.FL && !st.noFL) return 'Loading&hellip;';
     if (!st.FL) return `No ${what} seen here recently. With the FAA SWIM feeds (extras service) flight plans show here too.`;
@@ -578,8 +605,8 @@ function renderHeader(ap, boards, t) {
             ap.dist != null ? `${Math.round(ap.dist)} nm ${compass(ap.brg)} of the receiver` : ''].filter(Boolean).join(' · ');
     } else $('#apsub').textContent = '';
     const evs = (st.B && st.B.ev) || [];
-    const landed = boards.arrs.filter((r) => r.act && t - r.act < 3600).length, left = boards.deps.filter((r) => r.act && t - r.act < 3600).length;
-    const inbound = boards.arrs.filter((r) => r.live && !(ap && onGround(r.live, ap)) && !r.act).length;
+    const landed = boards.allArrs.filter((r) => r.act && t - r.act < 3600).length, left = boards.allDeps.filter((r) => r.act && t - r.act < 3600).length;
+    const inbound = boards.allArrs.filter((r) => r.live && !(ap && onGround(r.live, ap)) && !r.act).length;
     const ground = ap ? LIVE.filter((a) => onGround(a, ap)).length : 0;
     const ga = evs.filter((e) => e[0] === 3 && t - e[5] < 3600).length;
     $('#counters').innerHTML = [[landed, 'arrived 1h'], [left, 'departed 1h'], [inbound, 'inbound'], [ground, 'on ground']].concat(ga ? [[ga, 'go-arounds']] : [])
@@ -595,6 +622,7 @@ function renderHeader(ap, boards, t) {
 function renderAtis(ap) {
     const row = ((st.FL && st.FL.airports) || []).find((a) => sameAp(a[0], st.id));
     const box = $('#atis');
+    if (st.rep && (!row || !row[3])) { box._html = ''; box.innerHTML = `<p class="muted">${st.rep.data || st.rep.err ? 'No ATIS kept for this time' : 'Loading&hellip;'}</p>`; return null; }
     if (!row || !row[3]) { box._html = ''; box.innerHTML = `<p class="muted">${st.FL ? 'No ATIS for this airport' : st.noFL ? 'No ATIS: the FAA SWIM feeds (extras service) are not set up' : 'Loading&hellip;'}</p>`; return null; }
     const w = parseAtis(row[3], ap);
     const letters = row[1] || '?';
@@ -605,7 +633,7 @@ function renderAtis(ap) {
     const html = `<div class="atis-top"><div class="atis-letter${letters.length > 2 ? ' two' : ''}" title="ATIS information">${esc(letters)}</div>`
         + `<dl class="wx">${items.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}${k === 'Sky' && w.cat ? `<span class="cat ${w.cat}">${w.cat}</span>` : ''}</dd>`).join('')}</dl></div>`
         + `<div class="atis-text" title="Click to show all">${esc(row[3])}</div>`
-        + `<small>issued ${hhmm(row[2])}${row[2] ? ` (${Math.round((Date.now() / 1000 - row[2]) / 60)} min ago)` : ''}</small>`;
+        + `<small>issued ${hhmm(row[2])}${row[2] ? ` (${Math.round((now() - row[2]) / 60)} min ${st.rep ? 'earlier' : 'ago'})` : ''}</small>`;
     // rewrite only on a change, and keep the reader's place in a long ATIS (scrolled, or opened in full)
     if (box._html !== html) {
         const old = box.querySelector('.atis-text'), same = old && old.textContent === row[3];
@@ -749,7 +777,7 @@ function renderStatus(ap) {
     const row = ((st.FL && st.FL.airports) || []).find((a) => sameAp(a[0], st.id));
     let h = '';
     if (row && row[5]) h += `<div class="cfg" title="FAA TFMS airport configuration">${esc(row[5])}</div>`;
-    h += chips.length ? chips.join('') : (st.FAA ? '<span class="chip ok">No FAA delays reported</span>' : '<p class="muted">FAA airport status not available</p>');
+    h += chips.length ? chips.join('') : (st.FAA ? '<span class="chip ok">No FAA delays reported</span>' : `<p class="muted">${st.rep ? 'FAA delays were not kept for this time' : 'FAA airport status not available'}</p>`);
     if (row && row[4]) h += `<p class="rvr">Runway visual range: ${esc(row[4])} ft</p>`;
     const edct = ((st.FL && st.FL.flights) || []).filter((f) => sameAp(f[3], st.id) && f[12] > now() - 300).length;
     if (edct) h += `<p><span class="chip D">${edct} flight${edct === 1 ? '' : 's'} with an EDCT</span></p>`;
@@ -850,17 +878,17 @@ function renderTimeline(boards, t) {
         h += `<line x1="${x}" y1="10" x2="${x}" y2="${H - 14}" stroke="${hour ? '#2c3650' : '#1a2132'}"/>`;
         if (hour || k % 1800 === 0) h += `<text x="${x + 2}" y="${H - 3}" font-size="9" fill="#8892a6" font-family="monospace">${hhmm(k)}</text>`;
     }
-    h += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="#2c3650"/><line x1="${X(t)}" y1="4" x2="${X(t)}" y2="${H - 12}" stroke="#ffc94a" stroke-width="1.5"/><text x="${X(t) + 3}" y="12" font-size="9" fill="#ffc94a" font-family="monospace">now</text>`;
+    h += `<line x1="0" y1="45" x2="${W}" y2="45" stroke="#2c3650"/><line x1="${X(t)}" y1="4" x2="${X(t)}" y2="${H - 12}" stroke="#ffc94a" stroke-width="1.5"/><text x="${X(t) + 3}" y="12" font-size="9" fill="#ffc94a" font-family="monospace">${st.rep ? hhmm(t) : 'now'}</text>`;
     h += '<text x="4" y="20" font-size="9" fill="#4ea4ff" font-family="monospace">DEP</text><text x="4" y="80" font-size="9" fill="#38d27a" font-family="monospace">ARR</text>';
     const mark = (x, up, cls, title, hollow) => {
         const col = { d: '#4ea4ff', a: '#38d27a', g: '#ff5ce1' }[cls], y = up ? 30 : 60;
         h += `<g><title>${esc(title)}</title><rect x="${(x - 2).toFixed(1)}" y="${up ? y - 10 : y}" width="4" height="10" rx="1" fill="${hollow ? 'none' : col}" stroke="${col}" stroke-width="${hollow ? 1 : 0}"/></g>`;
     };
-    for (const r of boards.deps) { const w = r.act || r.when; if (w >= t0 && w <= t1) mark(X(w), 1, 'd', `${r.cs} ${r.status.text}`, !r.act); }
-    for (const r of boards.arrs) { const w = r.act || r.when; if (w >= t0 && w <= t1) mark(X(w), 0, r.ga && !r.act ? 'g' : 'a', `${r.cs} ${r.status.text}`, !r.act); }
-    for (const e of (st.B && st.B.ev) || []) if (e[0] === 3 && e[5] >= t0) h += `<g><title>${esc(e[1])} go-around ${esc(e[4])}</title><circle cx="${X(e[5]).toFixed(1)}" cy="45" r="4" fill="#ff5ce1"/></g>`;
+    for (const r of boards.allDeps) { const w = r.act || r.when; if (w >= t0 && w <= t1) mark(X(w), 1, 'd', `${r.cs} ${r.status.text}`, !r.act); }
+    for (const r of boards.allArrs) { const w = r.act || r.when; if (w >= t0 && w <= t1) mark(X(w), 0, r.ga && !r.act ? 'g' : 'a', `${r.cs} ${r.status.text}`, !r.act); }
+    for (const e of (st.B && st.B.ev) || []) if (e[0] === 3 && e[5] >= t0 && e[5] <= t) h += `<g><title>${esc(e[1])} go-around ${esc(e[4])}</title><circle cx="${X(e[5]).toFixed(1)}" cy="45" r="4" fill="#ff5ce1"/></g>`;
     svg.innerHTML = h;
-    $('#tl-legend').textContent = 'filled: happened · outline: expected';
+    $('#tl-legend').textContent = st.rep ? 'filled: happened · outline: still to come · click to go there' : 'filled: happened · outline: expected';
 }
 
 // TBFM's arrival sequence: each runway's arrivals at their scheduled landing time (STA), a line back to
@@ -1037,10 +1065,15 @@ function renderSelected(ap, boards, t) {
     $('#sel').innerHTML = `<div class="big"><span class="fl">${al && al.name ? `<span class="al" style="background:${al.col}">${al.code}</span>` : ''}${esc(cs)}</span>${s ? `<span class="pill ${s.cls}">${esc(s.text)}</span>` : ''}</div>`
         + `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`
         + (a && a.src === 'FAA' ? '<p class="muted">Not received here: its position is from the FAA\'s surface radar</p>'
+            : st.rep ? (a ? '' : '<p class="muted">Not received here at this time</p>')
             : a ? `<p><a href="./?icao=${encodeURIComponent(a.hex.replace('~', ''))}">Open on the map &rarr;</a></p>` : '<p class="muted">Not received here right now</p>');
 }
 
 function renderFoot() {
+    if (st.rep) {
+        $('#foot').innerHTML = `Replay: movements, ATIS, runway configuration and FAA delays from the flight log, aircraft from the receiver's history. Flights still to come are shown at the time they left or landed; plans, gates, clearances and metering are not kept. Times are ${st.utc ? 'UTC' : 'local to this browser'}. <a href="./">Map</a> · <a href="log.html">Flight log</a>`;
+        return;
+    }
     const FL = st.FL;
     const parts = ['Movements are worked out from the positions this receiver sees'];
     if (FL) parts.push(`FAA SWIM: ${(FL.feeds || []).join(', ') || 'not connected'} (updated ${hhmm(FL.t)})`);
@@ -1060,6 +1093,7 @@ function render() {
         renderQueued = false;
         const t = now(), ap = st.B && st.B.ap && st.B.ap.id === st.id ? st.B.ap : (st.B && st.B.ap) || null;
         LIVE = liveList();
+        if (st.rep) { Object.assign(st, replayView(st.rep.data, t)); renderReplay(t); }
         const boards = buildBoards(ap);
         renderHeader(ap, boards, t);
         renderBoards(ap, boards, t);
@@ -1073,14 +1107,162 @@ function render() {
         renderSelected(ap, boards, t);
         renderFoot();
         $('#tzbtn').textContent = st.utc ? 'UTC' : 'Local';
-        $('#mapmsg').textContent = !st.X ? 'Starting the map…' : !ap && st.id ? `Finding ${st.id}…` : '';
+        $('#mapmsg').textContent = !st.X ? 'Starting the map…' : !ap && st.id ? `Finding ${st.id}…` : st.rep ? replayMapNote() : '';
     });
 }
 
 function clocks() {
-    const d = new Date();
+    const d = st.rep ? new Date(st.rep.t * 1000) : new Date();
     $('#clock-local').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
     $('#clock-utc').textContent = `${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}Z`;
+}
+
+// ---- replay: the board at an earlier time ------------------------------------------------
+// What the log answers (extras/log?view=board, flightlog.py) as this page's live data would have
+// been at time t: the movements so far as events, those of the next hours as "later"
+const REP_BACK = 12 * 3600, REP_AHEAD = 5 * 3600;   // what a moment needs: who landed and is still here; who is to come
+function replayView(j, t) {
+    if (!j) return { FL: null, FAA: null };
+    const at = {};
+    for (const [when, k, v] of j.info) if (when <= t && (!at[k] || when >= at[k][0])) at[k] = [when, v];
+    const text = (k) => (at[k] ? at[k][1] : '');
+    let atis = text('atis') ? JSON.parse(text('atis')) : ['', 0, ''];
+    if (t - atis[1] > 3 * 3600) atis = ['', 0, ''];   // hourly: the service was not running
+    const row = (r) => [j.ap, r[1], r[2], r[3], r[5], r[6], r[0], r[7], r[8], r[4]], FL = { t, flights: [], cleared: [], events: [], later: [], around: [] };
+    for (const r of j.rows) {
+        if (r[0] <= t - REP_BACK || r[0] > t + REP_AHEAD) continue;
+        if (r[1] === 'G') { if (r[0] <= t) FL.around.push(row(r)); } else (r[0] <= t ? FL.events : FL.later).push(row(r));
+    }
+    FL.airports = atis[2] || text('rvr') || text('cfg') ? [[j.ap, ...atis, text('rvr'), text('cfg')]] : [];
+    return { FL, FAA: j.since_info && j.since_info <= t ? { delays: (text('faa') ? JSON.parse(text('faa')) : []).map((d) => [j.ap, ...d]) } : null };
+}
+// the history chunks wanted at t, the nearest first. chunks: [[from, to, name], ...]
+function chunksFor(chunks, t, ahead) {
+    const off = (c) => (t < c[0] ? c[0] - t : t > c[1] ? t - c[1] : 0);
+    return chunks.filter((c) => c[1] > t - 2700 && c[0] < t + ahead).sort((a, b) => off(a) - off(b));
+}
+// chunks.json's names with the time each covers: from the one before to when it was closed
+function chunkTimes(names, tNow) {
+    const done = names.map((n) => [/^chunk_(\d+)/.exec(n), n]).filter((x) => x[0]).map(([m, n]) => [+m[1] / 1000, n]).sort((a, b) => a[0] - b[0]);
+    const out = done.map(([to, n], i) => [i && to - done[i - 1][0] < 3600 ? done[i - 1][0] : to - 600, to, n]);
+    const last = done.length ? done[done.length - 1][0] : tNow - 600;
+    for (const n of names) if (/^current/.test(n)) out.push([last, tNow, n]);   // the newest, still open
+    return out;
+}
+
+async function replayLoad() {   // the log's answer around the time shown
+    const R = st.rep, t = R.t, wall = Date.now() / 1000, d = R.data;
+    if (R.busy || !st.id || wall < (R.retry || 0)) return;
+    const from = Math.floor(t - REP_BACK - 3 * 3600), to = Math.ceil(t + REP_AHEAD + 5 * 3600);
+    if (d && d.ask === st.id && d.from <= t - REP_BACK && d.to >= t + REP_AHEAD && !(d.got < t + REP_AHEAD + 120 && wall - d.got > 60)) return;
+    R.busy = true;
+    const id = st.id;
+    try {
+        const r = await fetch(`extras/log?view=board&ap=${id}&from=${from}&to=${to}`, { cache: 'no-store' });
+        const j = r.ok ? await r.json() : null;
+        if (!j) throw new Error(r.status === 404 ? 'no flight log on this server (the extras service)' : `the flight log did not answer (${r.status})`);
+        j.ask = id; j.got = wall;
+        if (id === st.id) { R.data = j; R.err = ''; }
+    } catch (e) { R.err = e.message; R.retry = wall + 20; }
+    R.busy = false;
+    render();
+    replayLoad();   // it may have moved on meanwhile
+}
+async function replayChunks() {   // the receiver's positions around the time shown, into the module
+    const R = st.rep, X = st.X;
+    if (!X || R.loading) return;
+    R.loading = true;
+    try {
+        if (!R.chunks) {
+            const r = await fetch('chunks/chunks.json', { cache: 'no-store' });
+            R.chunks = r.ok ? chunkTimes((await r.json()).chunks || [], Date.now() / 1000) : [];
+        }
+        for (;;) {
+            const need = chunksFor(R.chunks, R.t, 1200 + (R.play ? 20 * R.speed : 0));
+            const next = need.find((c) => !R.have.has(c[2]));
+            R.near = need.some((c) => c[0] <= R.t && c[1] >= R.t); R.wait = !!next && (R.t < next[1] + 60 && R.t > next[0] - 60);
+            if (!next) break;
+            const r = await fetch(`chunks/${next[2]}`, { cache: /^current/.test(next[2]) ? 'no-store' : 'default' });
+            if (R.held > 600000) { X.replay_clear(); R.have.clear(); R.held = 0; }   // moved about a lot: begin again
+            R.have.add(next[2]);
+            if (!r.ok) continue;   // gone from the server by now
+            const b = await r.arrayBuffer(), q = X.alloc(b.byteLength);
+            if (!q) break;
+            new Uint8Array(X.memory.buffer, q, b.byteLength).set(new Uint8Array(b));
+            R.held = X.replay_feed(q, b.byteLength);
+        }
+    } catch (e) { console.warn('replay positions', e); }
+    R.loading = false;
+}
+function replayTick(dt) {
+    const R = st.rep;
+    if (!R.play || !(dt > 0)) return;
+    R.t += dt * R.speed;
+    const end = Date.now() / 1000 - 5;
+    if (R.t >= end) { R.t = end; R.play = false; }
+}
+function replaySeek(t) {
+    const R = st.rep;
+    if (!Number.isFinite(t)) return;
+    R.t = Math.min(Date.now() / 1000 - 5, Math.max(t, 1e9));
+    poll(); clocks(); replayStep();
+    render();
+}
+function replayStep() {   // each second, and after a move: what the time shown needs, and the page's address
+    const R = st.rep;
+    replayLoad(); replayChunks();
+    const s = Math.round(R.t), wall = Date.now();
+    if (s !== R.shown && wall - (R.urlAt || 0) > (R.play ? 5000 : 900)) {
+        R.shown = s; R.urlAt = wall;
+        const q = new URLSearchParams(location.search); q.set('t', s);
+        history.replaceState(null, '', `${location.pathname}?${q}`);
+    }
+}
+function replayMapNote() {
+    const R = st.rep, c = R.chunks;
+    if (!c || R.wait) return 'Loading the aircraft…';
+    if (R.near) return '';
+    return c.length ? `No aircraft positions for this time: the receiver's history here begins ${dayTime(c[0][0])}` : 'No aircraft positions: this server keeps no history';
+}
+const dayTime = (t) => `${new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: st.utc ? 'UTC' : undefined })} ${hhmm(t)}`;
+// the start and length of the day t is in, as the page shows times
+function dayOf(t, utc) {
+    const d = new Date(t * 1000);
+    const a = utc ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const b = utc ? a + 86400000 : new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+    return [a / 1000, (b - a) / 1000];
+}
+function localInput(t, utc) {   // for the date and time box: yyyy-mm-ddThh:mm
+    const d = new Date(t * 1000);
+    return (utc ? [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()] : [d.getFullYear(), d.getMonth() + 1, d.getDate()]).map((x) => pad(x)).join('-')
+        + 'T' + (utc ? [d.getUTCHours(), d.getUTCMinutes()] : [d.getHours(), d.getMinutes()]).map(pad).join(':');
+}
+function renderReplay(t) {
+    const R = st.rep, box = $('#rep-at'), sl = $('#rep-day'), [a, len] = dayOf(t, st.utc);
+    if (document.activeElement !== box) box.value = localInput(t, st.utc);
+    sl.max = len - 1;
+    if (!R.drag) sl.value = Math.floor(t - a);
+    $('#rep-play').textContent = R.play ? '❚❚ Pause' : '▶ Play';
+    const d = R.data, note = R.err ? `Only what the receiver saw: ${R.err}`
+        : d && (!d.since || t < d.since) ? (d.since ? `The FAA's arrivals and departures were not logged before ${dayTime(d.since)}` : 'No arrivals and departures in the flight log yet')
+            : d && (!d.since_info || t < d.since_info) ? `ATIS, runways and delays were not logged ${d.since_info ? `before ${dayTime(d.since_info)}` : 'yet'}` : '';
+    if ($('#rep-note').textContent !== note) $('#rep-note').textContent = note;
+}
+function startReplay(t) {
+    st.rep = { t: Math.min(t, Date.now() / 1000 - 5), play: false, speed: 60, data: null, err: '', chunks: null, have: new Set(), held: 0, near: true, wait: true };
+    const R = st.rep;
+    document.body.classList.add('replaying');
+    $('#replay').hidden = false; $('#replink').hidden = true;
+    $('#rep-play').onclick = () => { R.play = !R.play; render(); };
+    $('#rep-speed').onchange = (e) => { R.speed = +e.target.value; };
+    for (const b of document.querySelectorAll('#replay [data-step]')) b.onclick = () => replaySeek(R.t + +b.dataset.step);
+    $('#rep-at').onchange = (e) => { const v = e.target.value; if (v) replaySeek(Date.parse(st.utc ? `${v}Z` : v) / 1000); };
+    const sl = $('#rep-day');
+    sl.oninput = () => { R.drag = true; replaySeek(dayOf(R.t, st.utc)[0] + +sl.value); };
+    sl.onchange = () => { R.drag = false; render(); };
+    $('#timeline').onclick = (e) => { const b = $('#timeline').getBoundingClientRect(); replaySeek(R.t - 7200 + (e.clientX - b.left) / b.width * 10800); };
+    $('#timeline-card').title = 'Click to go to that time';
+    setInterval(replayStep, 1000);
 }
 
 // ---- start -------------------------------------------------------------------------------
@@ -1088,10 +1270,12 @@ function clocks() {
     const q = new URLSearchParams(location.search);
     let id = (q.get('airport') || '').toUpperCase();
     if (!/^[A-Z0-9]{2,8}$/.test(id)) { try { id = localStorage.getItem('wasm1090-board-ap') || ''; } catch (e) { id = ''; } }
-    if (/^[A-Z0-9]{2,8}$/.test(id)) { st.id = id; $('#backlink').href = `./?airport=${id}`; $('#loglink').href = `log.html?view=moves&ap=${id}`; document.title = `${id} departures and arrivals`; }
+    if (/^\d{10}$/.test(q.get('t') || '')) startReplay(+q.get('t'));
+    if (/^[A-Z0-9]{2,8}$/.test(id)) { st.id = id; links(id); }
     clocks(); setInterval(clocks, 1000);
     render();
-    startMap().then(() => { setInterval(poll, 1000); poll(); }, (e) => { console.error(e); $('#mapmsg').textContent = 'This browser could not start the WebAssembly map'; });
+    startMap().then(() => { setInterval(() => { if (!st.rep || !st.rep.play) poll(); }, 1000); if (st.rep) setInterval(() => { if (st.rep.play) poll(); }, 400); poll(); }, (e) => { console.error(e); $('#mapmsg').textContent = 'This browser could not start the WebAssembly map'; });
+    if (st.rep) { replayStep(); return; }   // nothing of now
     pollFaa(); setInterval(pollFaa, 300000);
     pollNas(); setInterval(pollNas, 30000);
 })();

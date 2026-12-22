@@ -10,12 +10,17 @@
  * While the replay is on, the drawing, the list and the hit tests use a second
  * aircraft table built every frame (rp_acs), swapped in by view_begin() and
  * out by view_end(), so aircraft.json updates keep going into the live table.
- */
+ *
+ * The airport board page (boardpage.h) replays too, at a time it chooses and from
+ * history chunks it hands over itself, which can lie days back (rp_page). */
 
 typedef struct { float t, mx, my, alt; } rp_pt;   /* t: s after rp_base; alt as ac_alt_key */
+typedef struct { float t0, t1; char flight[10]; } rp_cs;   /* a callsign, and from when to when it was sent */
+#define RP_CS 6
 typedef struct {
     u32 addr;
     char hex[8], flight[10], type[8];
+    rp_cs cs[RP_CS]; u8 ncs;        /* its callsigns, oldest first: an aircraft flies several flights a day */
     u8 shaped, shape; float shape_scale;
     /* from the aircraft database for aircraft no longer received */
     char reg[16], type_long[48];
@@ -33,6 +38,7 @@ static s32 rp_ihash[RP_IDS * 2];
 static int rp_nid;
 static double rp_base;              /* unix s */
 static u32 rp_total;
+static int rp_page;                 /* the board page's replay */
 
 static rp_id *rp_get(u32 addr, const char *hex) {
     if (!rp_ids) { rp_ids = xcalloc(RP_IDS * sizeof(rp_id)); if (!rp_ids) return 0; }
@@ -50,6 +56,37 @@ static rp_id *rp_get(u32 addr, const char *hex) {
     return r;
 }
 
+/* the callsign f was sent at t: positions come in any order (history after live) */
+static void rp_callsign(rp_id *r, float t, const char *f) {
+    int k = 0;   /* the first that begins after t */
+    while (k < r->ncs && r->cs[k].t0 <= t) k++;
+    if (k > 0 && seq(r->cs[k - 1].flight, f)) { r->cs[k - 1].t1 = MAX(r->cs[k - 1].t1, t); return; }
+    if (k > 0 && t <= r->cs[k - 1].t1) return;   /* within another's time: a bad decode */
+    if (k < r->ncs && seq(r->cs[k].flight, f)) { r->cs[k].t0 = t; return; }
+    if (r->ncs == RP_CS) {   /* full: the oldest goes */
+        if (!k) return;
+        for (int i = 1; i < RP_CS; i++) r->cs[i - 1] = r->cs[i];
+        r->ncs--; k--;
+    }
+    for (int i = r->ncs; i > k; i--) r->cs[i] = r->cs[i - 1];
+    r->cs[k].t0 = r->cs[k].t1 = t; scpy(r->cs[k].flight, f, sizeof(r->cs[k].flight));
+    r->ncs++;
+}
+/* the callsign it had at t (seconds after rp_base): the one sent then, else the nearest in time */
+static const char *rp_flight_at(const rp_id *r, float t) {
+    const char *best = r->flight; float d = 1e30f;
+    for (int i = 0; i < r->ncs; i++) {
+        float e = t < r->cs[i].t0 ? r->cs[i].t0 - t : t > r->cs[i].t1 ? t - r->cs[i].t1 : 0;
+        if (e < d) { d = e; best = r->cs[i].flight; }
+    }
+    return best;
+}
+static const rp_id *rp_find(u32 addr) {
+    for (u32 h = addr_hash(addr) & (RP_IDS * 2 - 1); rp_ids && rp_ihash[h]; h = (h + 1) & (RP_IDS * 2 - 1))
+        if (rp_ids[rp_ihash[h] - 1].addr == addr) return &rp_ids[rp_ihash[h] - 1];
+    return 0;
+}
+
 static void rp_add(u32 addr, const char *hex, const char *flight, const char *type, double t_unix, double lat, double lon, float alt) {
     if (t_unix <= 0 || rp_total >= RP_MAX_POINTS) return;
     if (!rp_base) rp_base = t_unix - 4 * 3600;
@@ -58,6 +95,7 @@ static void rp_add(u32 addr, const char *hex, const char *flight, const char *ty
     if (flight && flight[0]) scpy(r->flight, flight, sizeof(r->flight));
     if (type && type[0] && !r->type[0]) scpy(r->type, type, sizeof(r->type));
     float t = (float)(t_unix - rp_base);
+    if (flight && flight[0]) rp_callsign(r, t, flight);
     u32 k = r->n;   /* insert before k */
     if (r->n && t < r->p[r->n - 1].t) {
         u32 lo = 0, hi = r->n;
@@ -76,6 +114,15 @@ static void rp_add(u32 addr, const char *hex, const char *flight, const char *ty
     if (k < r->n) __builtin_memmove(r->p + k + 1, r->p + k, (r->n - k) * sizeof(rp_pt));
     r->p[k].t = t; r->p[k].mx = (float)merc_x(lon); r->p[k].my = (float)merc_y(lat); r->p[k].alt = alt;
     r->n++; rp_total++;
+    if (rp_page && k < r->proc) { r->proc = k; r->fin_on = r->ga_on = 0; }   /* an older stretch: look it over for arrivals and departures too */
+}
+
+/* forget every position (the board page moves to another day) */
+static void rp_clear(void) {
+    for (int i = 0; i < rp_nid; i++) if (rp_ids[i].p) xfree(rp_ids[i].p);
+    if (rp_ids) zero_bytes(rp_ids, RP_IDS * sizeof(rp_id));
+    zero_bytes(rp_ihash, sizeof(rp_ihash));
+    rp_nid = 0; rp_total = 0;
 }
 
 /* drop points older than t_unix */
@@ -158,7 +205,7 @@ static void rp_build(double now) {
         zero_bytes(o, sizeof(*o));
         o->addr = r->addr;
         scpy(o->hex, r->hex, sizeof(o->hex));
-        scpy(o->flight, r->flight, sizeof(o->flight));
+        scpy(o->flight, rp_flight_at(r, T), sizeof(o->flight));
         const ac_t *l = ac_find(r->addr);   /* still the live table here */
         if (l && l->db_state == DB_DONE) {
             scpy(o->reg, l->reg, sizeof(o->reg)); scpy(o->type, l->type, sizeof(o->type));

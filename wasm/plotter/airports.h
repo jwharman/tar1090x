@@ -80,7 +80,8 @@ static void apev_add(const rp_id *r, u16 ap, u16 rwy, u8 end, u8 kind, double t)
         }
     }
     apev_t *e = &apevs[apev_head];
-    e->addr = r->addr; scpy(e->flight, r->flight[0] ? r->flight : r->hex, sizeof(e->flight)); scpy(e->type, r->type, sizeof(e->type));
+    const char *cs = rp_flight_at(r, (float)(t - rp_base));   /* the callsign it had then, not the one it has now */
+    e->addr = r->addr; scpy(e->flight, cs[0] ? cs : r->hex, sizeof(e->flight)); scpy(e->type, r->type, sizeof(e->type));
     e->ap = ap; e->rwy = rwy; e->end = end; e->kind = kind; e->t = t; e->src = 0;
     apev_head = (apev_head + 1) % APEV_N;
     if (apev_n < APEV_N) apev_n++;

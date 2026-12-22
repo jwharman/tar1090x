@@ -140,6 +140,31 @@ assert flights("cs=AAL77") == []
 b.flush(plans, ev)
 assert flights("cs=AAL77") == ["AAL77"] and len(rows("view=moves")) == 3
 
+# an airport's board over a stretch of time: every movement, and the ATIS and so on with each change
+A1, A2 = json.dumps(["A", T, "DFW ATIS A"]), json.dumps(["B", T, "DFW ATIS B"])
+info = lambda at, i: (setattr(Clock, "t", at), b.flush(plans, ev, i))
+info(T + 5000, {"atis": {"KDFW": A1, "KDAL": A1}, "cfg": {"KDFW": "Arr 17C"}})
+info(T + 5060, {"atis": {"KDFW": A1, "KDAL": A1}, "cfg": {"KDFW": "Arr 17C"}, "faa": {"KDFW": "[]"}})   # nothing new but the delays
+info(T + 5120, {})                                                          # not known just now: no change
+b.con.close(); b = make()                                                   # nor by a restart
+info(T + 5180, {"atis": {"KDFW": A2, "KDAL": A1}, "cfg": {}, "faa": {"KDFW": "[]"}})
+board = lambda ap, lo, hi: b.search(f"view=board&ap={ap}&from={round(lo)}&to={round(hi)}")
+j = board("kdfw", T - 3600, T + 6000)
+assert [r[:3] for r in j["rows"]] == [[round(T - 590), "D", "AAL12"], [round(T + 4200), "G", "AAL120"]] and j["cols"][6] == "rwy" and j["rows"][0][6] == "17R", j
+assert sorted(j["info"]) == sorted([[round(T + 5000), "atis", A1], [round(T + 5180), "atis", A2], [round(T + 5000), "cfg", "Arr 17C"], [round(T + 5180), "cfg", ""],
+                                    [round(T + 5060), "faa", "[]"]]), j["info"]
+j = board("KDFW", T + 5190, T + 6000)
+assert not j["rows"] and [i[1:] for i in j["info"]] == [["atis", A2], ["cfg", ""], ["faa", "[]"]], "what was in force at the start: %s" % j
+assert board("KTUL", T, T + 60)["rows"] == [] and len(json.dumps(j)) < 1000
+for bad in ("ap=KDFW", "ap=K'&from=1&to=2", "ap=KDFW&from=1&to=1", "ap=KDFW&from=1&to=999999", "ap=KDFW&from=x&to=2"):
+    try:
+        b.search("view=board&" + bad); raise SystemExit("accepted: " + bad)
+    except flightlog.BadQuery:
+        pass
+Clock.t = T + 5200 + 30 * 86400; b.pruned = 0; b.flush()                    # pruned, but for what still holds
+assert sorted(r[0] for r in b.con.execute("SELECT ap || ' ' || k FROM info")) == ["KDAL atis", "KDFW atis", "KDFW cfg", "KDFW faa"]
+Clock.t = T + 5200
+
 # what history/ holds goes in once, into an empty log
 path = path + "2"
 b = make()

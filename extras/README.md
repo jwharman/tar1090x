@@ -120,6 +120,10 @@ registration, airport, runway and dates, and counts what it finds by day,
 airline, type, airport and runway. "What used 17C yesterday" is
 `log.html?view=moves&ap=KDFW&rwy=17C&when=yesterday`.
 
+It also keeps what the airport boards showed besides: each airport's ATIS,
+runway configuration, runway visual range and FAA delays, a row for each change.
+**Replay** on `board.html` shows an airport at any time from these.
+
 The first start takes over the flights already in `history/`. A new minute of
 flights is written each minute.
 

@@ -32,7 +32,7 @@ P.set(q, true);
 let h = P.flightRow({ hex: 'a00001', cs: 'AAL12', reg: 'N1<b>', type: 'B738', dep: 'KDFW', arr: '', t0: z(9, 1), t1: z(9, 3), lo: 0, hi: 35000, gs: 450, nm: 3.2, sq: '7700', why: 'emergency,rare', off: z(9, 0) + 60, offrwy: '17R', on: 0, onrwy: '' });
 assert.ok(h.includes('01:00') && h.includes('2 h 00 min') && h.includes('FL350') && h.includes('squawk 7700') && h.includes('N1&lt;b&gt;') && !h.includes('<b>&lt') && h.includes('off 00:01 runway'), h);
 h = P.moveRow({ t: z(9, 4), ap: 'KDFW', kind: 'A', cs: 'DAL1', hex: '', reg: '', type: '', rwy: '', other: 'KATL', src: 'SMES' });
-assert.ok(h.includes('Landed') && h.includes('KATL') && h.includes('log.html?ap=KATL'), h);
+assert.ok(h.includes('Landed') && h.includes(`board.html?airport=KDFW&amp;t=${z(9, 4) - 60}`) && h.includes('KATL') && h.includes('log.html?ap=KATL'), h);
 h = P.dayChart([[20500, 5], [20503, 10]]);
 assert.strictEqual((h.match(/<title>/g) || []).length, 4, 'empty days are drawn too');
 console.log('flight log page tests passed');

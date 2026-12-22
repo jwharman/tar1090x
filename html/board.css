@@ -201,3 +201,18 @@ ul.tmi li.k-adv { border-color: #8892a6; }
 ul.tmi details summary { cursor: pointer; color: #c6cde0; }
 ul.tmi pre { white-space: pre-wrap; font-size: 11px; max-height: 220px; overflow: auto; background: #0b0f18; padding: 6px; border-radius: 6px; margin: 4px 0 0; }
 .tmi-none { margin-top: 6px; font-size: 12px; }
+
+/* replay: the board at an earlier time */
+#replay { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px; background: #1d1420; border-bottom: 1px solid #55304f; position: sticky; top: 0; z-index: 5; }
+#replay[hidden] { display: none; }
+.rep-badge { font: 700 12px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; color: #000; background: var(--mag); border-radius: 4px; padding: 3px 8px; }
+.rep-group { display: inline-flex; gap: 4px; }
+.rep-group button { font: 600 12.5px var(--mono); padding: 4px 7px; }
+#rep-play { min-width: 84px; font-weight: 700; }
+#rep-speed, #rep-at { font: 600 13.5px var(--mono); color: var(--ink); background: #0a0d14; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; color-scheme: dark; }
+#rep-day { flex: 1; min-width: 160px; accent-color: var(--mag); }
+#rep-note:empty { display: none; }
+#rep-note { flex-basis: 100%; font-size: 12.5px; }
+body.replaying #timeline { cursor: pointer; }
+body.replaying .clocks span { color: var(--mag); }
+@media (max-width: 640px) { #replay { order: 0; position: static; gap: 6px; padding: 8px 10px; } #rep-day { flex-basis: 100%; } }

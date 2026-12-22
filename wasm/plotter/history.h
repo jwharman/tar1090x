@@ -97,6 +97,7 @@ static void hist_row(js_t *j, double snap_now) {
     trim_right(flight);
     rp_add(addr, hex, flight, 0, t, lat, lon, altk);   /* replay.h: every aircraft, not only the ones here now */
     hist_snap_rows++;
+    if (rp_page) return;   /* the board page's replay: not for the trails of now */
     ac_t *a = ac_find(addr);
     if (!a) return;
     if (a->trail_first_unix > 0 && t >= a->trail_first_unix - 0.5) return;

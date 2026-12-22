@@ -1,7 +1,7 @@
 """The flight log of wasm1090-extras: a searchable database of the flights this
 receiver heard and of the arrivals and departures the FAA reported near it.
 
-Two tables in STATE/flightlog.db (SQLite):
+Three tables in STATE/flightlog.db (SQLite):
 
   flights  one row per flight heard: a stretch of reception with gaps under
            20 minutes and one callsign, as in history/<xx>.json, with the
@@ -10,10 +10,14 @@ Two tables in STATE/flightlog.db (SQLite):
   moves    one row per arrival (A), departure (D) or go-around (G) at an airport
            near the receiver, with the runway: from FAA SWIM (swim.py), and the
            go-arounds from approach.py
+  info     what an airport's board showed besides: its ATIS, runway configuration,
+           runway visual range and FAA delays, one row for each change (an empty
+           one when it ended)
 
 The service's main loop is the only writer, once a minute. Searches are answered
 as JSON on 127.0.0.1 only, which the web server passes on as extras/log (see
-search() for the parameters); each opens the database read-only, and is stopped
+search() for the parameters, and board() for an airport's board at an earlier
+time, board.html's replay); each opens the database read-only, and is stopped
 after QUERY_S seconds. The page is html/log.html.
 """
 
@@ -32,6 +36,8 @@ QUERY_S = 6           # a search is stopped after this long
 PAGE = 100            # rows in one answer, at most
 AT_ONCE = 2           # searches running at the same time
 WAITING = 8           # searches running or waiting; more are turned away
+BOARD_S = 30 * 3600   # the longest stretch board() answers for
+BOARD_ROWS = 5000     # and the most movements
 WHY = ("military", "interesting", "pia", "helicopter", "rare", "new type", "first", "high", "fast",
        "loitering", "go-around", "diverting", "emergency")
 
@@ -49,9 +55,15 @@ CREATE INDEX IF NOT EXISTS m_t ON moves(t);
 CREATE INDEX IF NOT EXISTS m_ap ON moves(ap, t);
 CREATE INDEX IF NOT EXISTS m_cs ON moves(cs, t);
 CREATE INDEX IF NOT EXISTS m_type ON moves(type, t);
+CREATE TABLE IF NOT EXISTS info (id INTEGER PRIMARY KEY, t INTEGER, ap TEXT, k TEXT, v TEXT);
+CREATE INDEX IF NOT EXISTS i_ap ON info(ap, k, t);
 """
 F_COLS = ("hex", "cs", "reg", "type", "dep", "arr", "t0", "t1", "lo", "hi", "gs", "nm", "sq", "why")
 M_COLS = ("t", "ap", "kind", "cs", "hex", "reg", "type", "rwy", "other", "src")
+
+
+BOARD_COLS = ("t", "kind", "cs", "hex", "reg", "type", "rwy", "other", "src")
+INFO = ("atis", "rvr", "cfg", "faa")
 
 
 class BadQuery(ValueError):
@@ -77,6 +89,7 @@ class FlightLog:
         self.closed = []      # flights that ended since the last flush
         self.moved = {}       # (airport, kind, callsign) -> (row id, what was stored)
         self.around = []      # go-arounds since the last flush
+        self.info = self.last_info()   # (airport, INFO) -> what was stored last
         self.pruned = 0
         self.flushing = False
         self.resume(time.time())
@@ -189,9 +202,22 @@ class FlightLog:
                 self.con.execute(f"UPDATE moves SET {', '.join(c + '=?' for c in M_COLS)} WHERE id=?", row + (rid,))
             self.moved[key] = (rid, now)
 
-    def flush(self, plans=None, events=()):
+    def last_info(self):
+        return {(ap, k): v for ap, k, v in self.con.execute("SELECT ap, k, v FROM info WHERE id IN (SELECT max(id) FROM info GROUP BY ap, k)") if v}
+
+    def store_info(self, info, now):
+        new = {(ap, k): v for k, by_ap in info.items() for ap, v in by_ap.items()}
+        for key in sorted(set(new) | {key for key in self.info if key[1] in info}):
+            v = new.get(key, "")
+            if v == self.info.get(key, ""):
+                continue
+            self.con.execute("INSERT INTO info (t, ap, k, v) VALUES (?,?,?,?)", (round(now),) + key + (v,))
+            self.info[key] = v
+
+    def flush(self, plans=None, events=(), info=()):
         """a minute's changes, in one transaction. plans: {callsign: FAA flight plan}; events:
-        swim.py's arrivals and departures"""
+        swim.py's arrivals and departures; info: {one of INFO: {airport: text}} as it is now,
+        without those not known (yet)"""
         if self.flushing:     # stopped in the middle of one
             return
         self.flushing = True
@@ -204,11 +230,14 @@ class FlightLog:
                         self.store(f)
                 self.store_moves(events)
                 self.con.executemany(f"INSERT INTO moves ({', '.join(M_COLS)}) VALUES ({', '.join('?' * len(M_COLS))})", self.around)
+                self.store_info(dict(info), now)
                 if now - self.pruned > 3600:
                     self.pruned = now
                     cut = now - self.days * 86400
                     self.con.execute("DELETE FROM flights WHERE t0 < ?", (cut,))
                     self.con.execute("DELETE FROM moves WHERE t < ?", (cut,))
+                    # (the last before then still holds at the start of what is kept)
+                    self.con.execute("DELETE FROM info WHERE t < ? AND id NOT IN (SELECT max(id) FROM info WHERE t < ? GROUP BY ap, k)", (cut, cut))
             self.closed, self.around = [], []
             for h in [h for h, f in self.open.items() if now - f["t1"] > GAP_S]:
                 del self.open[h]
@@ -223,6 +252,7 @@ class FlightLog:
             for f in self.closed + list(self.open.values()):
                 f["dirty"] = True
             self.moved.clear()
+            self.info = self.last_info()
             raise
         finally:
             self.flushing = False
@@ -325,6 +355,8 @@ class FlightLog:
         q = parse_qs(query[:2000], max_num_fields=30)
         one = lambda k, d: (q.get(k) or [d])[0]
         view = one("view", "flights")
+        if view == "board":
+            return self.board(one("ap", ""), one("from", ""), one("to", ""))
         if view not in ("flights", "moves"):
             raise BadQuery("view")
         try:
@@ -336,9 +368,7 @@ class FlightLog:
         moves = view == "moves"
         table, col = ("moves", "t") if moves else ("flights", "t0")
         out = {"view": view, "days": self.days}
-        con = sqlite3.connect("file:" + self.path.replace("?", "%3f").replace("#", "%23") + "?mode=ro", uri=True, timeout=2)
-        end = time.monotonic() + QUERY_S
-        con.set_progress_handler(lambda: time.monotonic() > end, 20000)
+        con = self.reader()
         try:
             cols = M_COLS if moves else F_COLS
             out["since"] = con.execute(f"SELECT min({col}) FROM {table}").fetchone()[0]
@@ -365,6 +395,42 @@ class FlightLog:
         finally:
             con.close()
         return out
+
+    def reader(self):
+        con = sqlite3.connect("file:" + self.path.replace("?", "%3f").replace("#", "%23") + "?mode=ro", uri=True, timeout=2)
+        end = time.monotonic() + QUERY_S
+        con.set_progress_handler(lambda: time.monotonic() > end, 20000)
+        return con
+
+    def board(self, ap, lo, hi):
+        """extras/log?view=board&ap=KDFW&from=...&to=...: all an airport's board needs to show any
+        moment from one Unix time to another: every movement, oldest first, and the ATIS, runway
+        configuration, visual range and FAA delays with when each began (the ones in force at the start too)"""
+        ap = ap.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,8}", ap):
+            raise BadQuery("ap")
+        if not (re.fullmatch(r"\d{1,12}", lo) and re.fullmatch(r"\d{1,12}", hi)) or not 0 < int(hi) - int(lo) <= BOARD_S:
+            raise BadQuery("from and to")
+        lo, hi = int(lo), int(hi)
+        con = self.reader()
+        try:
+            rows = [list(r) for r in con.execute(f"SELECT {', '.join(BOARD_COLS)} FROM moves WHERE ap=? AND t >= ? AND t < ? ORDER BY t, id LIMIT ?", (ap, lo, hi, BOARD_ROWS))]
+            info = []
+            for k in INFO:
+                r = con.execute("SELECT t, k, v FROM info WHERE ap=? AND k=? AND t < ? ORDER BY t DESC, id DESC LIMIT 1", (ap, k, lo)).fetchone()
+                info += ([list(r)] if r else []) + [list(r) for r in con.execute(
+                    "SELECT t, k, v FROM info WHERE ap=? AND k=? AND t >= ? AND t < ? ORDER BY t, id LIMIT 3000", (ap, k, lo, hi))]
+            since = con.execute("SELECT min(t) FROM moves").fetchone()[0]
+            since_info = con.execute("SELECT t FROM info ORDER BY id LIMIT 1").fetchone()
+        except sqlite3.OperationalError as e:
+            if "interrupt" not in str(e):
+                raise
+            raise TimeoutError from None
+        finally:
+            con.close()
+        types = self.db.types or {}
+        return {"view": "board", "ap": ap, "from": lo, "to": hi, "days": self.days, "since": since, "since_info": since_info[0] if since_info else None,
+                "cols": BOARD_COLS, "rows": rows, "info": info, "types": {r[5]: types[r[5]][0] for r in rows if types.get(r[5]) and types[r[5]][0]}}
 
     @staticmethod
     def times(con, f):

@@ -463,6 +463,33 @@ Without an airport in the link it opens on the airport chosen last, else the
 busiest one near the receiver. Its map settings are kept apart from the main
 map's.
 
+### Replay
+
+**Replay** on the board page shows the same page at an earlier time
+(`board.html?airport=KDFW&t=<Unix time>`; the address follows, so a moment can
+be linked to). The bar steps by 10 minutes, an hour or a day, plays at 1 to 300
+times real speed, and has a date and time box and a slider over the day; a
+click on the timeline goes there too. In the flight log, the time of a movement
+opens the airport's board a minute before it. **Live** goes back.
+
+- **Departures, arrivals and go-arounds**, the **ATIS**, the **runways** in use
+  and the **FAA delays** come from the flight log of the extras service, for as
+  long as it keeps them (`LOG_DAYS`). Flights still to come at that moment are
+  listed at the time they then left ("leaves") or landed ("lands"), not at the
+  FAA's estimate of the day.
+- **The surface map**, final approach, aircraft on the ground and the positions
+  on the boards come from tar1090's history (`chunks/`), so they go back
+  `HISTORY_SIZE` x `INTERVAL` seconds in `/etc/default/tar1090`. The page loads
+  45 minutes before the time shown to 20 after, and more ahead while playing.
+  Before the history begins, the map says so and the rest still works. Without
+  the extras service, the boards show what is found in these positions.
+- Not kept, so not shown: flight plans and their estimates, cancellations,
+  diversions, gates, clearances, TBFM metering, traffic management, and the
+  FAA's surface radar.
+
+The page moves the clock (`replay_at`) and hands the module the history chunks
+itself (`replay_feed`, `replay_clear`; `plotter/boardpage.h`).
+
 ## Flight log page
 
 `log.html` searches the flight log the extras service keeps
@@ -836,6 +863,7 @@ node tests/test_plotter_insights.js                          # arrivals board, b
 node tests/test_flightlog.js                                 # the flight log page: periods, links, rows
 python3 tests/test_flightlog.py                              # the flight log database and its searches
 node tests/test_board.js                                     # the airport board page: reading the ATIS
+node tests/test_board_replay.js                              # the board's replay: the log at a time, positions from history chunks
 python3 tests/test_extras.py                                 # the extras service: range, seen, compare, alerts
 node tests/render_plotter.js out.png https://host/tar1090/   # live render to a PNG
 ```

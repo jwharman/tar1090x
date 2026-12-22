@@ -24,6 +24,7 @@
     <datalist id="picklist"></datalist>
     <button type="submit">Show</button>
   </form>
+  <a class="back" id="replink" href="board.html" title="This board at an earlier time">Replay</a>
   <a class="back" id="loglink" href="log.html" title="Past arrivals, departures and flights: the flight log">Log</a>
   <div class="counters" id="counters"></div>
   <div class="clocks">
@@ -32,6 +33,18 @@
     <div><span id="clock-utc">--:--</span><small>UTC</small></div>
   </div>
 </header>
+
+<section id="replay" hidden aria-label="Replay">
+  <span class="rep-badge">Replay</span>
+  <a class="back" id="rep-live" href="board.html" title="The board as it is now">Live</a>
+  <span class="rep-group"><button data-step="-86400" title="A day earlier">&minus;1 d</button><button data-step="-3600" title="An hour earlier">&minus;1 h</button><button data-step="-600" title="10 minutes earlier">&minus;10 m</button></span>
+  <button id="rep-play" title="Play or pause">&#9654; Play</button>
+  <span class="rep-group"><button data-step="600" title="10 minutes later">+10 m</button><button data-step="3600" title="An hour later">+1 h</button><button data-step="86400" title="A day later">+1 d</button></span>
+  <select id="rep-speed" aria-label="Speed" title="Speed"><option value="1">1&times;</option><option value="10">10&times;</option><option value="30">30&times;</option><option value="60" selected>60&times;</option><option value="300">300&times;</option></select>
+  <input type="datetime-local" id="rep-at" aria-label="Date and time shown">
+  <input type="range" id="rep-day" min="0" max="86399" step="60" aria-label="Time of day">
+  <span class="muted" id="rep-note"></span>
+</section>
 
 <section id="strip">
   <div class="card" id="atis-card"><h3>ATIS</h3><div id="atis"><p class="muted">No ATIS for this airport</p></div></div>

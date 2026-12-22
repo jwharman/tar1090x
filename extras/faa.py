@@ -142,6 +142,7 @@ class Faa:
         self.airports, self.rx, self.log, self.write, self.ua = airports, rx, log, write, ua
         self.do_status, self.do_tfrs = status, tfrs
         self.delays, self.tfrs = [], []
+        self.known = False  # the airport status has been read
         self.extra = None   # a callable giving more delays: TFMS programs from swim.py
         self.details = {}          # id -> (last modified, details)
         self.errors = {}
@@ -165,6 +166,7 @@ class Faa:
     def update_status(self):
         try:
             self.delays = parse_status(self.get(STATUS_URL), self.icao)
+            self.known = True
             self.errors.pop("status", None)
         except Exception as e:
             self.failed("status", e)

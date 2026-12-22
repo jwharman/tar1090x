@@ -274,6 +274,7 @@ def send_alert(title, text, hexid=""):
 class Extras:
     def __init__(self):
         self.db = AircraftDB()
+        self.ap_rows = None                    # flights.json's airports: ATIS, runway configuration
         self.book = None                       # the flight log, once started (a SWIM diversion may come before)
         self.rx = None
         self.rx_read = 0
@@ -284,7 +285,7 @@ class Extras:
         self.load_state()
         self.swim = None
         self.start_swim()
-        self.goarounds = None
+        self.goarounds = self.faa = None
         for start in (self.start_faa, self.start_goarounds):
             try:
                 start()
@@ -324,7 +325,23 @@ class Extras:
             plans = self.swim.flights
             with self.swim.lock:
                 events = [dict(e) for e in self.swim.events.values()]
-        self.book.flush(plans, events)
+        self.book.flush(plans, events, self.board_info())
+
+    def board_info(self):
+        """what the airport boards show besides the movements, for the board's replay (flightlog.INFO)"""
+        info, js = {}, lambda x: json.dumps(x, separators=(",", ":"))
+        if self.ap_rows is not None:
+            info["atis"] = {r[0]: js(r[1:4]) for r in self.ap_rows if r[3]}
+            info["rvr"] = {r[0]: r[4] for r in self.ap_rows if r[4]}
+            info["cfg"] = {r[0]: r[5] for r in self.ap_rows if r[5]}
+        if self.faa and self.faa.known:
+            delays = {}
+            for d in self.faa.snapshot()["delays"]:
+                at = self.faa.airports.get(d[0])
+                if at and self.rx and dist_nm(self.rx[0], self.rx[1], at[0], at[1]) <= 330:   # as far as the movements
+                    delays.setdefault(d[0], []).append([d[1], d[2]])
+            info["faa"] = {ap: js(l) for ap, l in delays.items()}
+        return info
 
     def start_faa(self):
         if not (FAA_STATUS or FAA_TFR):
@@ -970,6 +987,7 @@ class Extras:
                     log("nas.json:", e)
                 try:
                     snap = self.swim.snapshot()
+                    self.ap_rows = snap["airports"]
                     off = self.route_offsets()
                     for row in snap["flights"]:   # nm from the filed route's line, -1 when not known
                         row.append(off.get(row[1], -1) if row[1] else -1)
