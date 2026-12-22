@@ -27,13 +27,13 @@ rm -rf /opt/tar1090x-extras-venv
 install -d /usr/local/share/tar1090/extras
 install -m 0755 wasm1090-extras.py /usr/local/share/tar1090/extras/
 install -m 0644 swim.py nas.py faa.py approach.py nasr.py flightlog.py /usr/local/share/tar1090/extras/
-install -m 0755 swim-capture.py /usr/local/share/tar1090/extras/
+install -m 0755 swim-capture.py flightlog-backup.py /usr/local/share/tar1090/extras/
 # a Python of its own, with the Solace client the FAA SWIM feeds need
 if [[ ! -x /opt/wasm1090-extras-venv/bin/python ]]; then
     python3 -m venv /opt/wasm1090-extras-venv || { apt-get install -y python3-venv && python3 -m venv /opt/wasm1090-extras-venv; }
 fi
 /opt/wasm1090-extras-venv/bin/pip install --quiet --upgrade solace-pubsubplus
-install -m 0644 wasm1090-extras.service /etc/systemd/system/
+install -m 0644 wasm1090-extras.service wasm1090-flightlog-backup.service wasm1090-flightlog-backup.timer /etc/systemd/system/
 if [[ ! -f /etc/default/wasm1090-extras ]]; then
     install -m 0600 wasm1090-extras.default /etc/default/wasm1090-extras
     echo "settings: /etc/default/wasm1090-extras (alerts and the aggregator comparison are off until set there)"
@@ -50,6 +50,7 @@ if [[ -d /etc/lighttpd/conf-enabled ]]; then
 fi
 systemctl daemon-reload
 systemctl enable wasm1090-extras
+systemctl enable --now wasm1090-flightlog-backup.timer
 systemctl restart wasm1090-extras  # also after an update, so the new code runs
 sleep 3
 systemctl --no-pager --lines=5 status wasm1090-extras || true

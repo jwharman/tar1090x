@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the wasm1090 flight log each night
+
+[Timer]
+OnCalendar=*-*-* 09:15:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

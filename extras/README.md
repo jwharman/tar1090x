@@ -97,6 +97,7 @@ because it can hold an SMTP password.
 | `FAA_TFR` | `1` | fetch FAA TFRs (tfr.faa.gov) every 15 minutes; `0` off |
 | `HISTORY_DAYS` | `30` | days of each aircraft's flights kept for "Seen here"; `0` off |
 | `LOG_DAYS` | `365` | days kept in the flight log; `0` off |
+| `LOG_BACKUPS` | `7` | nightly copies of the flight log kept |
 | `LOG_PORT` | `30981` | the port on 127.0.0.1 that answers its searches; the web server's config names it too |
 | `ALERT_WATCH` | empty | registrations, callsigns or hex codes, comma separated |
 | `ALERT_NTFY` | empty | an ntfy topic URL, e.g. `https://ntfy.sh/<a-long-random-name>` |
@@ -139,6 +140,23 @@ stopped after six seconds. For nginx, add this before the `extras/` location:
 location = /wasm1090/extras/log {
     proxy_pass http://127.0.0.1:30981;
 }
+```
+
+#### Backups
+
+`wasm1090-flightlog-backup.timer` copies the log each night (09:15 UTC) to
+`/var/backups/wasm1090-extras/`, checked and compressed, and keeps the newest
+seven. They are on the same disk as the log: to survive the loss of the server,
+copy that folder elsewhere too. To make one now:
+`sudo systemctl start wasm1090-flightlog-backup`. To restore one:
+
+```sh
+sudo systemctl stop wasm1090-extras
+sudo sh -c 'cd /var/lib/private/wasm1090-extras &&
+  mkdir -p /root/flightlog-old && mv flightlog.db* /root/flightlog-old/ &&
+  zcat /var/backups/wasm1090-extras/flightlog-<date>.db.gz > flightlog.db &&
+  chown --reference=. flightlog.db'
+sudo systemctl start wasm1090-extras
 ```
 
 ### Alerts

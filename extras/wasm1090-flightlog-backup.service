@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the wasm1090 flight log
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/wasm1090-extras
+ExecStart=/usr/bin/python3 /usr/local/share/tar1090/extras/flightlog-backup.py
+Nice=15
+IOSchedulingClass=idle
